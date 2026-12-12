@@ -14,7 +14,7 @@ The non-negotiable properties — do not weaken them to make a test pass or a fe
 4. Evidence references that do not exist in the trajectory are rejected, with the reason shown to the user.
 5. API keys never reach `config.json`, logs, exports, error messages or this repository.
 6. Side effects that may have happened are never replayed (`uncertain`).
-7. Reports do not claim a learning effect without evidence.
+7. Reports do not claim a learning effect without evidence — and do not call "nothing was there to measure" an "inconclusive" result. When the no-memory group is already at the ceiling, say so.
 
 ## Setup and test
 
@@ -26,6 +26,8 @@ python -m pytest tests -q
 
 - The suite needs no network and no API key; it runs in well under a minute.
 - Always run tests with a hard time limit in automated contexts (e.g. `timeout 120 python -m pytest tests -q`). An infinite loop has hidden behind a "slow test" before.
+- To test a packaged build (Windows): build it with `python packaging/build_exe.py`, then run the CLI integration tests against it with `LEARNING_HARNESS_EXE=<path to learning-harness.exe> python -m pytest tests/integration/test_cli.py -q`. Do this whenever imports or dependencies change — modules loaded dynamically (`uvicorn`, `anyio`) are the usual casualties. CI does the same in `.github/workflows/windows-exe.yml` when packaging-related files change, and attaches the build to a release when one is published.
+- Tests must not write into the repository directory: use `tmp_path`. Result files contain local paths.
 - `tests/integration/test_cli.py` starts a local mock OpenAI-compatible HTTP server and drives the real `learning-harness` executable through `setup → doctor → run → proposals → approve → memory`. Mock responses are strict: when the script is exhausted the mock returns HTTP 500, so a test cannot pass by accident.
 
 ## Layout
@@ -39,7 +41,7 @@ src/learning_harness/
   memory/         retriever (ranking, scope, expiry), vector interface
   learning/       trajectory, reflector, proposal validation, declarative skills
   governance/     approve / reject / revoke / rollback / retire / promote, expiry
-  evaluation/     acceptance criteria, metrics, paired experiments, regression detector
+  evaluation/     acceptance criteria, metrics, paired experiments, benchmark execution policy, regression detector
   persistence/    SQLite schema + migrations, repositories, event store, replay, export, backup
   application/    run_service: the tested main path shared by CLI and API
   api/, ui/       local FastAPI app and single-page dashboard
@@ -47,6 +49,7 @@ src/learning_harness/
 tests/
   unit/           safety rules, parser, provider, learning and memory logic
   integration/    controlled loop, full learning loop, crash recovery, API, real CLI end-to-end
+packaging/        PyInstaller spec, build script and the Windows beginner launcher files
 docs/             architecture, tutorial (en / zh-CN), implementation status, benchmark results
 ```
 

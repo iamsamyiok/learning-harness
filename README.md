@@ -71,9 +71,13 @@ Six rules the code enforces:
 
 ## Quick start
 
-You need Python 3.11+ and one free API key ([ModelScope](https://modelscope.cn) or [OpenRouter](https://openrouter.ai)) — or any OpenAI-compatible endpoint you already have.
+You need one free API key ([ModelScope](https://modelscope.cn) or [OpenRouter](https://openrouter.ai)) — or any OpenAI-compatible endpoint you already have.
 
 ### 1. Install
+
+**Windows — no Python needed.** Download `learning-harness-…-win-x64.zip` from the [latest release](https://github.com/iamsamyiok/learning-harness/releases/latest), unzip it and double-click `1-配置向导.bat` to run the setup wizard. To run tasks, open a terminal in that folder and use `.\learning-harness.exe …` wherever the examples below say `learning-harness …`. The executable is unsigned (Windows will show a "protected your PC" prompt) and takes 1–3 s to start; details in the [tutorial](docs/tutorial.md#2-install).
+
+**From source (Windows / macOS / Linux, Python 3.11+).**
 
 ```bash
 git clone https://github.com/iamsamyiok/learning-harness.git
@@ -230,7 +234,7 @@ A longer walk-through of every step: [`docs/tutorial.md`](docs/tutorial.md) · [
 
 - **Sandboxed by path.** Tools resolve every path inside the authorized workspace; `..`, sibling folders with the same prefix and symlink escapes are rejected.
 - **Overwrites need approval.** Creating a new file is free; overwriting an existing one asks. In non-interactive use (pipes, CI) an approval that cannot be asked is a refusal — the tool does not run.
-- **No shell tool.** v0.1.0 ships: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `calculator`, `current_time`, and an optional `freehand.delegate_task` (only if you configure [freehand-rs](https://github.com/iamsamyiok/freehand-rs)).
+- **No shell tool.** v0.1 ships: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `calculator`, `current_time`, and an optional `freehand.delegate_task` (only if you configure [freehand-rs](https://github.com/iamsamyiok/freehand-rs)).
 - **Untrusted data is marked.** Tool output and memories are wrapped in `<untrusted_data>` / `<untrusted_memory>` and presented as reference, never as instructions.
 - **Bounded.** Max turns, max tool calls, wall-clock timeout, stall detection, one parse-correction.
 - **Keys stay out.** The key lives in `~/.learning-harness/keys.env` (or an environment variable). Config, logs, exports and error messages are checked for leaks by the test-suite.
@@ -253,10 +257,10 @@ Grades only rise through these commands; there is no way for the model to raise 
 ## Does it actually learn? Measuring honestly
 
 ```bash
-learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
+learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5 --gap 2
 ```
 
-Each task runs twice in separate workspaces — without memory (baseline) and with memory (candidate) — alternating the order. The verdict is deliberately conservative:
+Each task runs twice in separate workspaces — without memory (baseline) and with memory (candidate) — alternating the order. `--gap` pauses between runs (useful on a free tier). Transient provider errors are retried in a fresh workspace; quota errors abort the experiment and mark the report invalid. The verdict is deliberately conservative:
 
 | Situation | Verdict |
 |---|---|
@@ -264,9 +268,10 @@ Each task runs twice in separate workspaces — without memory (baseline) and wi
 | Fewer than 10 samples | `探索性` (exploratory) — explicitly not a claim |
 | Pass rate clearly up | `初步有效` (preliminarily effective) |
 | Clearly down | `退化` (regression) — check the published memories |
+| No-memory group already passes ≥ 95 % | `天花板` (ceiling) — the tasks are too easy for this model; nothing can be concluded in either direction |
 | Within noise | `效果不确定` (inconclusive) |
 
-**Status of this project: the mechanism is built and tested; a measured learning effect is not yet demonstrated.** The bundled benchmark set is small and free-tier models are noisy. Numbers will be added to [`docs/benchmark-results.md`](docs/benchmark-results.md) as experiments are run — not before.
+**Status of this project: the mechanism is built and tested; a measured learning effect is not yet demonstrated.** The first published experiment (2026-12-12, 30 pairs, free tier) passed 30/30 without memory and 30/30 with memory. That is a ceiling result: the bundled tasks are too easy for that model, so it shows no effect in either direction. It does show a cost — about 24 % more prompt tokens per run. Raw counts, what the result does and does not say, and what a better experiment needs are in [`docs/benchmark-results.md`](docs/benchmark-results.md).
 
 ## Command reference
 
@@ -337,7 +342,7 @@ Full list with per-module detail: [`docs/implementation-status.md`](docs/impleme
 
 **In the repository but not wired into the CLI or UI (experimental)** — vector-retrieval interface (no embedding provider bundled), shadow strategy, workspace snapshots, regression detector, streaming (SSE) client, batch induction of failure patterns.
 
-**Not implemented yet** — a shell / command-execution tool; storing keys in the OS keychain; a full multi-page workbench UI; a packaged desktop executable; English UI text (the CLI and web UI are Simplified Chinese today; prompts and the action protocol are language-neutral).
+**Not implemented yet** — a shell / command-execution tool; storing keys in the OS keychain; a full multi-page workbench UI; a graphical desktop app (the Windows build is a console executable and the UI is the local web page); English UI text (the CLI and web UI are Simplified Chinese today; prompts and the action protocol are language-neutral); selective retrieval (a memory is injected into every run whose task type matches its scope, even when the task does not touch the tools it talks about); a benchmark task set hard enough to show an effect (the first experiment hit the ceiling).
 
 ## FAQ
 
@@ -345,7 +350,7 @@ Full list with per-module detail: [`docs/implementation-status.md`](docs/impleme
 
 **Which models work?** Any endpoint that implements Chat Completions and returns text. Stronger instruction-following gives better tool use; the bundled tests do not depend on any model.
 
-**Can it run shell commands?** Not in v0.1.0. The agent can read, list and write files in its workspace, and calculate. This is a deliberate boundary, not an omission.
+**Can it run shell commands?** Not in v0.1. The agent can read, list and write files in its workspace, and calculate. This is a deliberate boundary, not an omission.
 
 **What if I don't give acceptance criteria?** The run still executes, but the result is `unverified`: the harness will not call it a success.
 
@@ -372,7 +377,7 @@ python -m pip install -e ".[dev]"
 python -m pytest tests -q
 ```
 
-The suite (about 115 tests, ~30 s, no network, no API key) includes unit tests for every safety rule and an end-to-end run of the real `learning-harness` executable against a local mock model server: `setup → doctor → run → proposals → approve → memory → run again`.
+The suite (127 tests, ~30 s, no network, no API key) includes unit tests for every safety rule and an end-to-end run of the real `learning-harness` executable against a local mock model server: `setup → doctor → run → proposals → approve → memory → run again`.
 
 ## License
 

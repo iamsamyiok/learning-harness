@@ -373,3 +373,13 @@ def test_effect_report_refuses_to_claim_learning_without_evidence():
     assert learning_effectiveness_report(base, with_mem)["verdict"].startswith("初步有效")
     worse = [{"passed": False, "memory_injected": True}] * 12
     assert learning_effectiveness_report(base, worse)["verdict"].startswith("退化")
+    ceiling = [{"passed": True, "memory_injected": False}] * 12          # 两组都全过 = 任务太简单
+    top = learning_effectiveness_report(ceiling, with_mem)
+    assert top["verdict"].startswith("天花板") and "测不出记忆的作用" in top["verdict"]
+    assert learning_effectiveness_report(
+        ceiling, [{"passed": p, "memory_injected": True} for p in [True] * 6 + [False] * 6]
+    )["verdict"].startswith("退化")                                   # 从天花板掉下来仍是退化
+    noisy = [{"passed": p, "memory_injected": False} for p in [True] * 8 + [False] * 4]  # 67% → 75%: 未达 ±10%
+    flat = learning_effectiveness_report(noisy, [{"passed": p, "memory_injected": True}
+                                                 for p in [True] * 9 + [False] * 3])
+    assert flat["verdict"].startswith("效果不确定")                   # 基线不在天花板时, 小变化仍叫"效果不确定"

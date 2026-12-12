@@ -15,12 +15,16 @@ class ExperimentRunner:
         self.results_dir = results_dir
         os.makedirs(results_dir, exist_ok=True)
 
-    async def run_paired(self, execute, runs_per_task: int = 1, label: str = "paired") -> dict:
+    async def run_paired(self, execute, runs_per_task: int = 1, label: str = "paired",
+                         sink: dict | None = None) -> dict:
         """execute(goal, acceptance, use_memory, task_id, repeat) -> awaitable dict
         返回记录需含 passed / latency_ms / memory_injected / error_code。
-        同一任务集、同一模型、每轮各自独立工作区: 唯一差别是候选组注入 active 记忆。"""
+        同一任务集、同一模型、每轮各自独立工作区: 唯一差别是候选组注入 active 记忆。
+        sink(可选): 放入两组记录的实时引用, 实验中途被中止时已跑完的部分不丢。"""
         baseline: list[dict] = []
         candidate: list[dict] = []
+        if sink is not None:
+            sink["baseline"], sink["candidate"] = baseline, candidate
         for task in self.dataset.tasks:
             for repeat in range(runs_per_task):
                 # 交替先后顺序, 抵消限速/缓存随时间的漂移

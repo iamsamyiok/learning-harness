@@ -98,7 +98,9 @@ FINAL = json.dumps({"type": "final", "content": "created notes/todo.md"})
 @pytest.fixture
 def lh(tmp_path, mock_model):
     home, ws = tmp_path / "home", tmp_path / "ws"
-    exe = Path(sys.executable).parent / ("learning-harness.exe" if os.name == "nt" else "learning-harness")
+    default = Path(sys.executable).parent / ("learning-harness.exe" if os.name == "nt" else "learning-harness")
+    # LEARNING_HARNESS_EXE: 指定要测的可执行文件(用于验证 PyInstaller 打包产物), 默认测环境里安装的那个
+    exe = Path(os.environ["LEARNING_HARNESS_EXE"]) if os.environ.get("LEARNING_HARNESS_EXE") else default
     cmd = [str(exe)] if exe.is_file() else [sys.executable, "-c", "from learning_harness.main import main; main()"]
     env = {**os.environ, "LEARNING_HARNESS_HOME": str(home), "PYTHONIOENCODING": "utf-8"}
     env.pop("LH_MOCK_KEY", None)
@@ -112,8 +114,55 @@ def lh(tmp_path, mock_model):
                                  f"stdout:\n{p.stdout}\nstderr:\n{p.stderr}")
         return p
 
-    run.env = env
+    run.env, run.cmd = env, cmd
     return run, home, ws, mock_model
+
+
+def _kill_tree(p) -> None:
+    """结束 serve 进程及其子进程(单文件 exe 是"引导进程 + 真正进程"两层, 只杀父进程会留下孤儿)。"""
+    if p.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+    else:
+        p.terminate()
+    try:
+        p.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        p.kill()
+
+
+def test_cli_serve_starts_a_real_server(lh):
+    """真实启动 serve 进程。打包成 exe 后, 动态导入的依赖(uvicorn / anyio)和网页资源最容易在这里缺失。"""
+    import time
+    import urllib.request
+    run, home, ws, srv = lh
+    run("setup", "--preset", "custom", "--base-url", f"http://127.0.0.1:{srv.server_address[1]}/v1",
+        "--model", "mock-model", "--env-name", "LH_MOCK_KEY", "--key-stdin", "--workspace", str(ws),
+        stdin="unit-test-key\n")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    p = subprocess.Popen(run.cmd + ["serve", "--port", str(port)], env=run.env, cwd=str(home),
+                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        base = f"http://127.0.0.1:{port}"
+        page = None
+        for _ in range(120):                      # 单文件 exe 先解压再启动, 最多等 60 秒
+            if p.poll() is not None:
+                raise AssertionError(f"serve 进程提前退出({p.returncode}): "
+                                     f"{p.stderr.read().decode('utf-8', 'replace')[-600:]}")
+            try:
+                page = urllib.request.urlopen(base + "/", timeout=2).read().decode("utf-8")
+                break
+            except OSError:
+                time.sleep(0.5)
+        assert page and "<html" in page.lower() and "learning-" in page
+        assert urllib.request.urlopen(base + "/api/docs", timeout=5).status == 200
+        settings = json.loads(urllib.request.urlopen(base + "/api/settings", timeout=5).read().decode("utf-8"))
+        assert settings["approval_policy"] == "dangerous" and "unit-test-key" not in json.dumps(settings)
+    finally:
+        _kill_tree(p)
 
 
 def test_cli_survives_a_non_utf8_console(lh):

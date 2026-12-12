@@ -37,6 +37,7 @@ def compute_all_metrics(runs: list[dict]) -> dict:
 
 
 MIN_SAMPLE = 10
+CEILING_RATE = 0.95      # 无记忆组通过率已到这个水平 = 没有提升空间, 这组任务测不出记忆的作用
 
 
 def learning_effectiveness_report(baseline: list[dict], candidate: list[dict]) -> dict:
@@ -56,6 +57,11 @@ def learning_effectiveness_report(baseline: list[dict], candidate: list[dict]) -
             report["verdict"] = "初步有效(通过率 +{:.0%})".format(delta)
         elif delta <= -0.10:
             report["verdict"] = "退化(通过率 {:.0%}): 需要检查已发布的记忆".format(delta)
+        elif (b["verified_rate"] or 0) >= CEILING_RATE:
+            # 两组几乎全过: 是任务太简单, 不是"可能有效只是被噪声盖住" —— 两个方向都不能下结论
+            report["verdict"] = ("天花板: 无记忆组通过率已达 {:.0%}, 没有提升空间 —— 这组任务对这个模型太简单, "
+                                 "测不出记忆的作用(既不能说有效, 也不能说没用); 换更难或验收更严的任务再测"
+                                 ).format(b["verified_rate"])
         else:
             report["verdict"] = "效果不确定: 变化在噪声范围内(Δ={:+.0%})".format(delta)
         report["delta"] = round(delta, 3)

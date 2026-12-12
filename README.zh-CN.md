@@ -71,9 +71,13 @@ learning-harness 建立在一个更严格的主张上：**Agent 学到的每一�
 
 ## 快速上手
 
-你需要 Python 3.11+，以及一把免费的 API Key（[魔搭 ModelScope](https://modelscope.cn) 或 [OpenRouter](https://openrouter.ai)）——或者任何你已有的 OpenAI 兼容接口。
+你需要一把免费的 API Key（[魔搭 ModelScope](https://modelscope.cn) 或 [OpenRouter](https://openrouter.ai)）——或者任何你已有的 OpenAI 兼容接口。
 
 ### 1. 安装
+
+**Windows 免安装版（不需要 Python）。** 在 [最新 Release](https://github.com/iamsamyiok/learning-harness/releases/latest) 下载 `learning-harness-…-win-x64.zip`，解压后双击 `1-配置向导.bat` 完成配置。跑任务时在该文件夹打开终端，把下文示例里的 `learning-harness …` 换成 `.\learning-harness.exe …`。这个可执行文件没有数字签名（Windows 会提示「已保护你的电脑」），每次启动需 1–3 秒；详见[教程](docs/tutorial.zh-CN.md#2-下载并安装)。
+
+**从源码安装（Windows / macOS / Linux，Python 3.11+）。**
 
 ```bash
 git clone https://github.com/iamsamyiok/learning-harness.git
@@ -221,7 +225,7 @@ learning-harness serve              # http://127.0.0.1:8765  (只监听本机)
 
 - **路径沙箱。** 所有路径都会被解析到授权工作区之内；`..`、同前缀的兄弟目录、符号链接逃逸都会被拒绝。
 - **覆盖需审批。** 新建文件不需要审批，覆盖已有文件需要。在非交互环境（管道、CI）里问不到你，就等于拒绝——工具不会执行。
-- **没有 shell 工具。** v0.1.0 自带：`workspace.list_files`、`workspace.read_file`、`workspace.write_file`、`calculator`、`current_time`，以及可选的 `freehand.delegate_task`（仅当你配置了 [freehand-rs](https://github.com/iamsamyiok/freehand-rs) 时可用）。
+- **没有 shell 工具。** v0.1 自带：`workspace.list_files`、`workspace.read_file`、`workspace.write_file`、`calculator`、`current_time`，以及可选的 `freehand.delegate_task`（仅当你配置了 [freehand-rs](https://github.com/iamsamyiok/freehand-rs) 时可用）。
 - **不可信数据有标记。** 工具输出与记忆分别用 `<untrusted_data>` / `<untrusted_memory>` 包裹，只作参考，绝不当指令。
 - **有界。** 最大轮数、最大工具调用数、墙钟超时、停滞检测、仅一次格式纠正。
 - **密钥不落地。** Key 存在 `~/.learning-harness/keys.env`（或环境变量）里；配置、日志、导出物、报错信息中的泄漏检查写进了测试。
@@ -244,10 +248,10 @@ learning-harness serve              # http://127.0.0.1:8765  (只监听本机)
 ## 它到底有没有学到东西？——诚实地测量
 
 ```bash
-learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
+learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5 --gap 2
 ```
 
-每个任务在各自独立的工作区里跑两遍——无记忆（基线）和有记忆（候选），并交替先后顺序。结论刻意保守：
+每个任务在各自独立的工作区里跑两遍——无记忆（基线）和有记忆（候选），并交替先后顺序。`--gap` 让两次运行之间停一会儿（免费档建议加上）。模型服务的瞬时错误会换一个干净的工作区重跑；额度不足则中止实验，并把报告标为无效。结论刻意保守：
 
 | 情形 | 结论 |
 |---|---|
@@ -255,9 +259,10 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
 | 样本少于 10 个 | `探索性`——明确声明这不算结论 |
 | 通过率明显上升 | `初步有效` |
 | 明显下降 | `退化`——去检查已发布的记忆 |
+| 无记忆组的通过率已经在 95% 以上 | `天花板`——任务对这个模型太简单，两个方向都下不了结论 |
 | 变化在噪声范围内 | `效果不确定` |
 
-**本项目现状：机制已建成并通过测试；但「学习带来了提升」这件事尚未被测量证明。** 自带的基准任务集很小，免费档模型的波动也大。实验数据会随实验进度写入 [`docs/benchmark-results.md`](docs/benchmark-results.md)——不会提前写。
+**本项目现状：机制已建成并通过测试；但「学习带来了提升」这件事尚未被测量证明。** 第一次公开实验（2026-12-12，30 对样本，免费档）的结果是：无记忆 30/30 通过，有记忆 30/30 通过。这是「天花板」结果——自带的任务对这个模型太简单，所以既不能说明记忆有用，也不能说明没用。它能说明的是成本：有记忆的每次运行多花约 24% 的提示词 token。原始数字、这个结果能说什么不能说什么、下一轮实验要怎么改，见 [`docs/benchmark-results.md`](docs/benchmark-results.md)（英文）。
 
 ## 命令速查
 
@@ -328,7 +333,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
 
 **仓库里有、但尚未接入命令行或界面（实验性）**——向量检索接口（未捆绑嵌入模型）、影子策略、工作区快照、回归检测、流式（SSE）客户端、失败模式的批量归纳。
 
-**尚未实现**——shell / 命令执行工具；把密钥存进系统钥匙串；完整的多页面工作台界面；打包的桌面可执行文件；英文界面（命令行与网页目前只有简体中文；提示词与行动协议本身与语言无关）。
+**尚未实现**——shell / 命令执行工具；把密钥存进系统钥匙串；完整的多页面工作台界面；图形界面桌面程序（Windows 版是控制台可执行文件，界面是本地网页）；英文界面（命令行与网页目前只有简体中文；提示词与行动协议本身与语言无关）；有选择性的检索（只要任务类型匹配，记忆就会被注入，即使这次任务根本用不到它提到的那几个工具）；一套难得能测出差异的基准任务（第一轮实验撞上了天花板）。
 
 ## 常见问题
 
@@ -336,7 +341,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
 
 **哪些模型能用？** 任何实现了 Chat Completions 且返回文本的接口。指令遵循能力越强，工具使用越好；自带的测试不依赖任何模型。
 
-**它能执行 shell 命令吗？** v0.1.0 不能。Agent 可以读取、列出、写入工作区里的文件，以及做计算。这是有意划定的边界，不是遗漏。
+**它能执行 shell 命令吗？** v0.1 不能。Agent 可以读取、列出、写入工作区里的文件，以及做计算。这是有意划定的边界，不是遗漏。
 
 **不给验收标准会怎样？** 任务照常执行，但结果是 `unverified`：框架不会称之为成功。
 
@@ -363,7 +368,7 @@ python -m pip install -e ".[dev]"
 python -m pytest tests -q
 ```
 
-测试集（约 115 条，约 30 秒，不联网、不需要 Key）包含每一条安全规则的单元测试，以及用真正的 `learning-harness` 可执行程序对着本地模拟模型服务跑的端到端流程：`setup → doctor → run → proposals → approve → memory → 再 run`。
+测试集（127 条，约 30 秒，不联网、不需要 Key）包含每一条安全规则的单元测试，以及用真正的 `learning-harness` 可执行程序对着本地模拟模型服务跑的端到端流程：`setup → doctor → run → proposals → approve → memory → 再 run`。
 
 ## 许可证
 

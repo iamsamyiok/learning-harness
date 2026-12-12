@@ -2,13 +2,13 @@
 
 > A local-first agent harness (Python 3.11+, SQLite, MIT) in which **learning is a proposal, not an event**. It runs tasks through any OpenAI-compatible Chat Completions endpoint (free tiers included), verifies results with deterministic acceptance criteria instead of trusting the model, reflects on the trajectory, and files learning candidates that become memory **only after human approval**. Memory is evidence-graded (E0–E4), versioned and rollback-able. Whether memory helps is measured by a paired benchmark that refuses to overstate weak evidence.
 >
-> Repository: https://github.com/iamsamyiok/learning-harness · License: MIT · Status: alpha (v0.1.0) · Author: iamsamyiok
+> Repository: https://github.com/iamsamyiok/learning-harness · License: MIT · Status: alpha (v0.1.1) · Author: iamsamyiok
 
 ## When to use it
 
 - Use learning-harness when you need an agent whose learned experience must be reviewable, approvable, revocable and measurable — e.g. repeated file-oriented tasks where you want to accumulate rules without letting the model self-publish.
-- Do not expect a general-purpose autonomous coding agent: v0.1.0 has no shell tool by design (workspace file read/list/write, calculator, current time only).
-- Do not expect a proven learning gain yet: the mechanism is built and tested, but no benchmark result is published (see docs/benchmark-results.md).
+- Do not expect a general-purpose autonomous coding agent: v0.1 has no shell tool by design (workspace file read/list/write, calculator, current time only).
+- Do not expect a proven learning gain: the first published experiment (2026-12-12, 30 pairs, free tier) passed 30/30 without memory and 30/30 with memory — a ceiling result that shows no effect in either direction, at about 24 % more prompt tokens per run (see docs/benchmark-results.md).
 
 ## Core concepts
 
@@ -20,11 +20,13 @@
 - **Memory**: an approved candidate, published at evidence grade E1 with a scope (`task_types` / `tools` / `preconditions`). Statuses: `active | monitored | deprecated | rolled_back`.
 - **Evidence grades**: E0 directly observed (reserved, not auto-assigned) · E1 single-run inference (ceiling for any approval) · E2 ≥ 3 independent supporting runs · E3 controlled experiment · E4 sustained validation. Grades rise only through the `promote` command, never by model claim.
 - **Injected ≠ used ≠ effective**: usage count, verified-after-injection count and support runs are tracked separately; "effective" is only claimed by a benchmark.
-- **Paired benchmark**: every task runs without memory (baseline) and with memory (candidate) in separate workspaces. Verdicts: `无法评估` (nothing was injected), `探索性` (fewer than 10 samples), `初步有效`, `退化`, `效果不确定`.
+- **Paired benchmark**: every task runs without memory (baseline) and with memory (candidate) in separate workspaces. Provider-side errors are retried or abort the experiment; a report has a `valid` flag. Verdicts: `无法评估` (nothing was injected), `探索性` (fewer than 10 samples), `初步有效`, `退化`, `天花板` (the no-memory group already passes ≥ 95 %: the task set is too easy, nothing can be concluded either way), `效果不确定`.
 
 ## Install
 
-Requires Python 3.11+.
+Windows without Python: download `learning-harness-…-win-x64.zip` from the latest release, unzip, run `1-配置向导.bat` (setup wizard); the executable is unsigned.
+
+From source (Python 3.11+):
 
 ```bash
 git clone https://github.com/iamsamyiok/learning-harness.git
@@ -86,7 +88,7 @@ learning-harness promote MEMORY_ID --to E3 --experiment EXP_ID
 learning-harness runs                       # run records
 learning-harness show RUN_ID                # full event timeline
 learning-harness feedback RUN_ID ok|bad
-learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
+learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5 --gap 2
 learning-harness export                     # redacted JSON export
 learning-harness backup
 learning-harness restore FILE
@@ -98,7 +100,7 @@ learning-harness serve --port 8765          # web UI + HTTP API on http://127.0.
 - All tool paths resolve inside the authorized workspace; `..`, same-prefix sibling directories and symlink escapes are rejected.
 - Overwriting an existing file requires approval. When approval cannot be asked (non-interactive), the call is not executed.
 - Approval modes: `dangerous` (default; ask only for risky operations), `all`, `yolo`.
-- No shell/command-execution tool exists in v0.1.0. Tools: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `calculator`, `current_time`, optional `freehand.delegate_task`.
+- No shell/command-execution tool exists in v0.1. Tools: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `calculator`, `current_time`, optional `freehand.delegate_task`.
 - Tool results and memories are wrapped as `<untrusted_data>` / `<untrusted_memory>`.
 - Budgets: `max_turns` 50, `max_tool_calls` 100, `run_timeout_s` 1800, `tool_timeout_s` 120; stall detection after repeated identical calls; at most one parse correction.
 - Crash recovery marks in-flight tool calls `uncertain` and never replays side effects.
@@ -116,13 +118,15 @@ learning-harness serve --port 8765          # web UI + HTTP API on http://127.0.
 
 Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/openapi.json`. Main endpoints: `GET /api/settings`, `GET /api/tools`, `GET /api/metrics`, `GET|POST /api/runs`, `GET /api/runs/{id}` (+ `/events`, `/replay`), `POST /api/runs/{id}/cancel|resume|feedback`, `GET /api/proposals`, `POST /api/proposals/{id}/approve|reject|revoke`, `GET /api/memory`, `POST /api/memory/{id}/rollback|retire|promote`, `POST /api/export`.
 
-## Known limitations (v0.1.0)
+## Known limitations (v0.1.1)
 
 - CLI and web UI text is Simplified Chinese only.
 - Memory retrieval is keyword / full-text based; the vector-retrieval interface has no bundled embedding provider.
+- Retrieval is not selective yet: a memory is injected into every run whose task type matches its scope, even when the task does not touch the tools it talks about.
+- The bundled benchmark tasks are too easy for capable models (ceiling result above); a harder task set with stricter acceptance is the next step.
 - Vector retrieval, shadow strategy, workspace snapshots, regression detector, SSE streaming and batch induction exist as library modules but are not wired into the CLI or UI.
-- No shell tool, no OS-keychain key storage, no packaged desktop executable, no MCP server.
-- No published evidence that memory improves success rates yet.
+- No shell tool, no OS-keychain key storage, no graphical desktop app (the Windows build is a console executable), no MCP server.
+- The Windows executable is unsigned (SmartScreen warning) and may trigger antivirus false positives; build it yourself with `python packaging/build_exe.py`.
 
 ## Documentation
 

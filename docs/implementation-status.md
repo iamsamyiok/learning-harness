@@ -26,7 +26,7 @@ Legend: **✓ tested** — covered by an automated test that fails if the behavi
 | Scope | task-type matching; keyword fallback; out-of-scope memory not injected and the reason reported | `test_scope_rules`, CLI flow step 7 |
 | Ranking | separate dimensions; utility smoothing; regression penalty | `test_expiry_and_ranking_dimensions` |
 | Value gate | trivial one-step successes are not reflected; no reflection when the model never answered | `test_should_reflect_value_gate`, `test_single_step_success_is_not_reflected` |
-| Paired benchmark | honest verdicts for no-injection, small-sample, effective, regressing cases | `test_effect_report_refuses_to_claim_learning_without_evidence`, CLI benchmark test |
+| Paired benchmark | honest verdicts for no-injection, small-sample, effective, regressing and ceiling cases | `test_effect_report_refuses_to_claim_learning_without_evidence`, CLI benchmark test |
 | Crash recovery | dead owner ⇒ `interrupted`, in-flight calls `uncertain`, nothing replayed; live owner untouched | `test_crash_recovery_marks_interrupted_and_never_replays` |
 | Backup / restore / export / replay | restore returns to the backup state; exports contain no key | `test_backup_restore_replay_and_export_without_keys` |
 | Provider adapter | capability filtering, vendor usage variants, `"unknown"` instead of estimates | `test_capabilities_filter_request_params`, `test_cached_tokens_read_from_vendor_variants` |
@@ -35,8 +35,11 @@ Legend: **✓ tested** — covered by an automated test that fails if the behavi
 | CLI first-run flow | real executable: `setup → doctor → run → proposals → approve → memory → run` against a local mock model server | `test_first_time_user_flow` |
 | CLI failure modes | missing key explained without a traceback; quota hint; non-zero exit on failure | `test_missing_key_is_explained_not_crashed`, `test_cli_quota_exhausted_tells_a_beginner_what_to_do` |
 | HTTP API | UI served, foreign host 400, cross-site write 403, form post 415, run / events / feedback / metrics | `test_api_serves_ui_and_runs_with_guardrails` |
+| Real `serve` process | a real server process starts and serves the UI, `/api/docs` and redacted settings | `test_cli_serve_starts_a_real_server` |
+| Benchmark execution policy | transient provider errors retried in a fresh workspace; quota / auth errors abort and keep partial results as invalid; `valid` flag written into the report | `tests/unit/test_benchmark_runner.py` (7 tests) |
+| Windows standalone build | the packaged single-file executable passes the CLI integration suite and reaches the real provider over HTTPS | CLI integration tests run with `LEARNING_HARNESS_EXE` (6 passed, 2026-12-12) |
 
-Verified by hand against real free-tier providers on 2026-12-12 (Windows 11, Python 3.13): OpenRouter — `setup`, `doctor` with real chat probe, a verified task run, and a full learning cycle (candidate → approve → 1 memory injected on the next task); ModelScope — `setup` / `doctor` reachable, and quota exhaustion correctly reported as `MODEL_QUOTA_EXHAUSTED`.
+Verified by hand against real free-tier providers on 2026-12-12 (Windows 11, Python 3.13): OpenRouter — `setup`, `doctor` with real chat probe, a verified task run, and a full learning cycle (candidate → approve → 1 memory injected on the next task); ModelScope — `setup` / `doctor` reachable, and quota exhaustion correctly reported as `MODEL_QUOTA_EXHAUSTED`. The Windows standalone executable built with `packaging/build_exe.py` passed the same CLI flow against the mock server and a real `doctor` against OpenRouter over HTTPS.
 
 ## In the repository but not wired into the CLI or UI (experimental)
 
@@ -57,8 +60,9 @@ Verified by hand against real free-tier providers on 2026-12-12 (Windows 11, Pyt
 | OS keychain for keys | keys are in `keys.env` (0600 where supported) or environment variables |
 | Full multi-page workbench UI | a single-page dashboard exists |
 | English UI text | CLI and web UI are Simplified Chinese; prompts and action protocol are language-neutral |
-| Packaged desktop executable | install with `pip` |
+| Graphical desktop application | the CLI ships as a Windows standalone executable; the UI is the local web page |
 | MCP server | HTTP API + `llms.txt` are the agent-facing surfaces |
 | Automatic evidence promotion | E2–E4 are raised only by the `promote` command |
 | Regression-driven automatic demotion | `regression_count` lowers a memory's rank; demotion is manual (`rollback` / `retire`) |
-| Published benchmark numbers | none yet — see [`benchmark-results.md`](benchmark-results.md) |
+| A benchmark that can show an effect | the one published experiment hit the ceiling (30/30 with and without memory); a harder task set with stricter acceptance is still to be built — see [`benchmark-results.md`](benchmark-results.md) |
+| Selective retrieval | a memory is injected into every run whose task type matches, even when the task does not touch the tools it talks about |

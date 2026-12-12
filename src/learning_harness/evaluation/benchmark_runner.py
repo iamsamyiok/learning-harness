@@ -1,0 +1,96 @@
+# -*- coding: utf-8 -*-
+"""benchmark_runner — 基准实验的执行策略(EVA-005)。
+
+模型服务侧的错误(额度耗尽 / 限速 / 网络 / 空响应)不是 Agent 的表现:
+- 瞬时错误 → 指数退避后重跑该次运行;
+- 致命错误(额度、鉴权) → 中止整个实验, 已跑完的部分标为"无效"保留;
+- 重试后仍未恢复 → 这次运行记下来, 整个实验标为无效。
+绝不能把它们混进"任务失败"里污染结论。
+"""
+from __future__ import annotations
+
+import asyncio
+import datetime
+import json
+import os
+import time
+
+from ..core import errors
+from .experiments import ExperimentRunner
+
+PROVIDER_FATAL = frozenset({"MODEL_QUOTA_EXHAUSTED", "MODEL_AUTH_ERROR"})          # 重试没有意义
+PROVIDER_TRANSIENT = frozenset({"MODEL_RATE_LIMIT", "MODEL_UNAVAILABLE", "MODEL_TIMEOUT",
+                                "MODEL_BAD_RESPONSE"})                            # 通常是限速 / 空响应
+
+
+class BenchmarkAborted(errors.HarnessError):
+    code = "BENCHMARK_ABORTED"
+    retryable = False
+
+
+async def run_experiment(harness, dataset, runs_per_task: int, base_dir: str, gap_s: float = 0.0,
+                         max_retries: int = 3, backoff_s: float = 20.0, log=print, sleep=None) -> dict:
+    """跑一次 有/无记忆 配对实验。返回 ExperimentRunner 的结果, 另附:
+    valid(是否有未恢复的服务侧错误) 与 provider_errors(重试统计)。"""
+    sleep = sleep or asyncio.sleep
+    retried = 0
+    sink: dict = {}
+
+    async def execute(goal, acceptance, use_memory, task_id, repeat):
+        nonlocal retried
+        task_type = next((t.get("task_type") for t in dataset.tasks if t["task_id"] == task_id), None)
+        phase = "mem" if use_memory else "base"
+        attempt = 0
+        while True:
+            suffix = "" if attempt == 0 else f"-retry{attempt}"      # 重跑用新的工作区, 不留上一次的半成品
+            try:
+                out = await harness.execute(goal, acceptance, task_type, use_memory=use_memory, learn=False,
+                                             workspace=os.path.join(base_dir, f"{task_id}-{phase}-{repeat}{suffix}"))
+            except errors.HarnessError as e:                          # 运行还没开始就失败(如缺密钥)
+                if e.code in PROVIDER_FATAL:
+                    raise BenchmarkAborted(f"模型服务错误, 实验中止: {e.code}: {e.message_safe}") from e
+                raise
+            code = out.get("error_code", "")
+            if code in PROVIDER_FATAL:
+                raise BenchmarkAborted(f"模型服务错误, 实验中止: {code}: {out.get('reply', '')[:160]}")
+            if code in PROVIDER_TRANSIENT and attempt < max_retries:
+                retried += 1
+                wait = backoff_s * 2 ** attempt
+                log(f"    ! 模型服务瞬时错误({code}), {wait:.0f}s 后重跑({attempt + 1}/{max_retries})")
+                await sleep(wait)
+                attempt += 1
+                continue
+            break
+        verdict = "通过" if out["passed"] else "未通过"
+        log(f"  {task_id:<22} {'有记忆' if use_memory else '无记忆'} #{repeat + 1}: {verdict} · "
+            f"{out['latency_ms'] / 1000:.1f}s · 注入 {len(out['memory_injected'])} 条"
+            + (f" · {code}" if code else "") + ("  (重跑后)" if attempt else ""))
+        if gap_s:
+            await sleep(gap_s)
+        return {"passed": out["passed"], "latency_ms": out["latency_ms"],
+                "memory_injected": bool(out["memory_injected"]), "error_code": code,
+                "retried": attempt > 0}
+
+    runner = ExperimentRunner(dataset, os.path.join(base_dir, "results"))
+    try:
+        result = await runner.run_paired(execute, runs_per_task=runs_per_task, label="memory", sink=sink)
+    except BenchmarkAborted as e:
+        partial = {"label": "memory", "aborted": True, "valid": False, "abort_reason": e.message_safe,
+                   "started_note": time.strftime("%Y-%m-%d %H:%M:%S"),
+                   "baseline_runs": sink.get("baseline", []), "candidate_runs": sink.get("candidate", [])}
+        path = os.path.join(runner.results_dir, f"experiment-{_stamp()}-memory-ABORTED.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(partial, f, ensure_ascii=False, indent=1, default=str)
+        raise BenchmarkAborted(f"{e.message_safe} (已跑完的部分已存为无效实验: {path})") from e
+
+    unresolved = sum(1 for r in result["baseline_runs"] + result["candidate_runs"]
+                     if r.get("error_code") in PROVIDER_TRANSIENT)
+    result["valid"] = unresolved == 0
+    result["provider_errors"] = {"retried_then_ok": retried, "unresolved": unresolved}
+    with open(result["path"], "w", encoding="utf-8") as f:             # 把有效性标记写回结果文件
+        json.dump(result, f, ensure_ascii=False, indent=1, default=str)
+    return result
+
+
+def _stamp() -> str:
+    return datetime.datetime.now().strftime("%Y%m%d-%H%M%S")

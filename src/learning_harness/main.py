@@ -24,7 +24,7 @@ from .application.run_service import Harness
 from .core import errors
 from .core.config import PRESETS, HarnessConfig, ProviderConfig, config_path, keys_path, load_keys_env
 from .evaluation.benchmark import BenchmarkDataset
-from .evaluation.experiments import ExperimentRunner
+from .evaluation.benchmark_runner import BenchmarkAborted, run_experiment
 from .providers.openai_compatible_chat import ChatProvider
 
 OK, BAD, WARN = "✓", "✗", "!"
@@ -485,37 +485,44 @@ def cmd_feedback(args) -> None:
 
 
 # ── 实验 ──
-def cmd_benchmark(args) -> None:
-    cfg = _cfg(args)
-    dataset = BenchmarkDataset(json.load(open(args.tasks, encoding="utf-8")))
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    base_dir = os.path.join(cfg.resolved_data_dir(), "bench", stamp)
-    h = Harness(cfg)
-    try:
-        async def execute(goal, acceptance, use_memory, task_id, repeat):
-            phase = "mem" if use_memory else "base"
-            task_type = next((t.get("task_type") for t in dataset.tasks if t["task_id"] == task_id), None)
-            out = await h.execute(goal, acceptance, task_type, use_memory=use_memory, learn=False,
-                                  workspace=os.path.join(base_dir, f"{task_id}-{phase}-{repeat}"))
-            print(f"  {task_id:<22} {'有记忆' if use_memory else '无记忆'} #{repeat + 1}: "
-                  f"{'通过' if out['passed'] else '未通过'} · {out['latency_ms'] / 1000:.1f}s · "
-                  f"注入 {len(out['memory_injected'])} 条", flush=True)
-            return {"passed": out["passed"], "latency_ms": out["latency_ms"],
-                    "memory_injected": bool(out["memory_injected"]), "error_code": out["error_code"]}
-        runner = ExperimentRunner(dataset, os.path.join(base_dir, "results"))
-        result = asyncio.run(runner.run_paired(execute, runs_per_task=args.runs, label="memory"))
-    finally:
-        h.close()
+def _print_experiment(result: dict) -> None:
     report = result["report"]
     print("\n═══ 配对实验结果 ═══")
     for phase, key in (("无记忆(baseline)", "baseline"), ("有记忆(candidate)", "candidate")):
         m = report[key]
         print(f"  {phase}: 通过 {m['verified']}/{m['total']} · 平均 {m['avg_latency_ms']} ms")
     print(f"  样本量: {report['sample_size']}")
+    provider_errors = result.get("provider_errors") or {}
+    if provider_errors.get("retried_then_ok"):
+        print(f"  模型服务瞬时错误后重跑成功: {provider_errors['retried_then_ok']} 次")
+    if not result.get("valid", True):
+        print(f"  {BAD} 实验无效: 有 {provider_errors.get('unresolved')} 次运行因模型服务错误未能完成, "
+              "下面的结论不可用, 请稍后重跑。")
     print(f"  结论: {report['verdict']}")
     if report.get("negative_cases"):
         print(f"  有记忆时未通过的任务: {', '.join(report['negative_cases'])}")
     print(f"  明细: {result['path']}")
+
+
+def cmd_benchmark(args) -> None:
+    cfg = _cfg(args)
+    dataset = BenchmarkDataset(json.load(open(args.tasks, encoding="utf-8")))
+    base_dir = os.path.join(cfg.resolved_data_dir(), "bench", time.strftime("%Y%m%d-%H%M%S"))
+    h = Harness(cfg)
+    try:
+        active = len(h.memory.list_items(status="active"))
+        print(f"基准任务 {len(dataset)} 个 × 每条件 {args.runs} 次 · 记忆库 active {active} 条", flush=True)
+        if active == 0:
+            print(f"  {WARN} 记忆库为空: 有记忆组将注入 0 条, 结论必然是「无法评估」。"
+                  "先跑几个任务并 approve 其候选。")
+        result = asyncio.run(run_experiment(h, dataset, args.runs, base_dir, gap_s=args.gap,
+                                            max_retries=args.max_retries,
+                                            log=lambda line: print(line, flush=True)))   # 重定向到文件时也逐行可见
+    except BenchmarkAborted as e:
+        _fail(e.message_safe)
+    finally:
+        h.close()
+    _print_experiment(result)
 
 
 # ── 数据管理 / 服务 ──
@@ -656,7 +663,10 @@ A local agent harness that proposes what it learns — and only publishes it wit
 
     sp = add("benchmark", "在有/无记忆两组条件下跑基准任务集(配对实验)", cmd_benchmark)
     sp.add_argument("--tasks", required=True, help="基准任务 JSON 文件")
-    sp.add_argument("--runs", type=int, default=1, help="每任务每条件重复次数")
+    sp.add_argument("--runs", type=int, default=1, help="每任务每条件重复次数(结论要 ≥10 个样本)")
+    sp.add_argument("--gap", type=float, default=0.0, help="每次运行之间等待的秒数(给免费档限速留余量)")
+    sp.add_argument("--max-retries", type=int, default=3,
+                    help="模型服务瞬时错误(限速/网络/空响应)时最多重跑几次; 额度或鉴权错误会直接中止")
 
     sp = add("export", "脱敏导出数据", cmd_export)
     sp.add_argument("--run", help="只导出某次运行")

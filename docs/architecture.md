@@ -108,7 +108,8 @@ Retrieval: load `active` items → drop expired → **scope check** → rank →
 
 - `AcceptanceCriteria.evaluate` runs every criterion against the workspace and the reply; an evaluator crash counts as a failed check. `verified_success` only when all pass; no criteria ⇒ `passed = None`.
 - `ExperimentRunner.run_paired` runs each benchmark task twice per repeat — baseline without memory, candidate with memory — in separate workspaces and alternating order, then writes a JSON report.
-- `learning_effectiveness_report` refuses weak claims: `无法评估` (nothing injected), `探索性` (n < 10), `初步有效` / `退化` / `效果不确定`.
+- `benchmark_runner.run_experiment` is the execution policy: provider-side failures are not agent failures. Transient ones (`MODEL_RATE_LIMIT`, `MODEL_UNAVAILABLE`, `MODEL_TIMEOUT`, `MODEL_BAD_RESPONSE`) are retried with exponential backoff in a fresh workspace; quota and authentication errors abort the experiment, and what already ran is saved as an invalid result. Reports carry `valid` and `provider_errors`.
+- `learning_effectiveness_report` refuses weak claims: `无法评估` (nothing injected), `探索性` (n < 10), `初步有效` / `退化` (pass rate moved by ≥ 10 points), `天花板` (the no-memory group already passes ≥ 95 %: the task set is too easy, nothing can be concluded either way), `效果不确定`. Published experiments: [`benchmark-results.md`](benchmark-results.md).
 
 ## Persistence (`persistence/`)
 

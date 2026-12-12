@@ -27,6 +27,20 @@ Treat the key like a password. Free quotas run out; the harness tells you when t
 
 ## 2. Install
 
+**Option A — Windows standalone build (recommended; no Python needed).**
+
+1. Open the [latest release](https://github.com/iamsamyiok/learning-harness/releases/latest) and download `learning-harness-…-win-x64.zip`.
+2. Unzip it into a permanent folder (for example `D:\learning-harness`). Do not run it from inside the zip.
+3. Double-click **`1-配置向导.bat`** (the setup wizard). If Windows says "protected your PC", click **More info → Run anyway** — the executable is unsigned (see below). What to enter in the wizard is step 3.
+4. To run tasks: `Shift` + right-click inside that folder → *Open PowerShell window here*, and replace every `learning-harness` in this tutorial with `.\learning-harness.exe`.
+5. Web UI: double-click **`2-启动网页界面.bat`**.
+
+Each start takes 1–3 s (the single file unpacks itself first). If an antivirus flags it, use option B.
+
+Why the "protected your PC" prompt: Windows shows it for any downloaded program without a digital signature, and code-signing certificates cost money this hobby project does not spend. The build comes from the public source, and you can build the same thing yourself with option B.
+
+**Option B — from source (Windows / macOS / Linux).**
+
 ```bash
 git clone https://github.com/iamsamyiok/learning-harness.git
 cd learning-harness
@@ -43,7 +57,7 @@ source .venv/bin/activate         # macOS / Linux
 
 ```bash
 python -m pip install .
-learning-harness --version        # learning-harness 0.1.0
+learning-harness --version        # learning-harness 0.1.1 (or newer)
 ```
 
 <details>
@@ -55,6 +69,8 @@ learning-harness --version        # learning-harness 0.1.0
 </details>
 
 ## 3. Configure (once)
+
+> On the standalone build, `1-配置向导.bat` opens this same wizard; the notes below apply to it too. On a source install, start it with the command below.
 
 ```bash
 learning-harness setup
@@ -232,10 +248,10 @@ Reset: delete the folder and run `learning-harness setup` again. Uninstall: dele
 | `注入记忆 0 条 [未注入: 适用范围不符]` | Memory is scoped to another task type | Pass the matching `--task-type` |
 | status `waiting_user` | The agent asked a question | `learning-harness resume <run-id> --answer "…"` |
 
-## 12. What it does not do (v0.1.0)
+## 12. What it does not do (v0.1.1)
 
 - **No shell commands.** It lists, reads and writes files in its workspace and calculates. This boundary is deliberate.
-- **Approval ≠ proof.** Whether memory helps is a benchmark question; no results are published yet.
+- **Approval ≠ proof.** Whether memory helps is a benchmark question. The first published experiment found no difference with and without memory — because its tasks were too easy for the model, which is reported as a ceiling result, not as success or failure (see [benchmark results](benchmark-results.md)).
 - **UI text is Chinese only.**
 
 More: [README](../README.md) · [Implementation status](implementation-status.md) · [Architecture](architecture.md)

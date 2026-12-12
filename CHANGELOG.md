@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-12
+
+### Added
+
+- **Windows standalone build** — `packaging/build_exe.py` produces a single-file `learning-harness.exe` and a beginner zip (the executable, two double-click `.bat` launchers, a Chinese quick-start note). No Python needed. Verified by running the CLI integration tests against the packaged executable, including a real `serve` process and a real HTTPS call to the model provider.
+- **Benchmark execution policy** (`evaluation/benchmark_runner.py`) — provider-side errors no longer count as task failures. Transient errors (rate limit, network, empty response) are retried with backoff in a fresh workspace; quota and authentication errors abort the experiment and keep what was already run as an *invalid* result; every report carries a `valid` flag and retry statistics. New flags: `--gap`, `--max-retries`.
+- **Ceiling verdict** — when the no-memory group already passes ≥ 95 % of the runs, a flat result is reported as `天花板` ("the task set is too easy for this model; nothing can be concluded either way") instead of "within noise". Found by the first published experiment, which printed the older wording.
+- **First published benchmark experiment** (2026-12-12, 30 pairs, free tier): 30/30 without memory, 30/30 with memory — no detectable effect, about 24 % more prompt tokens per run. Method, raw counts and what the result does and does not say: [`docs/benchmark-results.md`](docs/benchmark-results.md).
+- **Windows build in CI** — publishing a release builds the standalone executable on a clean Windows runner, runs the CLI integration tests against the packaged exe and attaches the exe, the beginner zip and `SHA256SUMS.txt` to that release (`.github/workflows/windows-exe.yml`).
+
+### Changed
+
+- `benchmark` reports how many memories are active before it starts and warns when there are none (the verdict would then be "cannot be evaluated").
+- `LEARNING_HARNESS_EXE` lets the integration tests target a specific executable; this is how the packaged build is tested.
+- `benchmark` output is flushed line by line, so progress is visible when redirected to a file.
+
+### Fixed
+
+- The benchmark unit tests no longer write result files (which contain local paths) into the repository root.
+
 ## [0.1.0] - 2026-12-12
 
 First public release. **Alpha:** the mechanism is complete and tested; a measured learning effect is not yet demonstrated (see [`docs/benchmark-results.md`](docs/benchmark-results.md)).
@@ -35,5 +55,6 @@ First public release. **Alpha:** the mechanism is complete and tested; a measure
 - Vector retrieval, shadow strategy, workspace snapshots, regression detection, SSE streaming and batch induction are library modules not yet wired into the CLI or UI.
 - Keys are stored in a local file, not the OS keychain. No packaged desktop executable. No MCP server.
 
-[Unreleased]: https://github.com/iamsamyiok/learning-harness/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/iamsamyiok/learning-harness/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/iamsamyiok/learning-harness/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/iamsamyiok/learning-harness/releases/tag/v0.1.0

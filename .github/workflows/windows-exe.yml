@@ -1,0 +1,55 @@
+name: Windows exe
+
+# 在干净的 Windows 环境里构建免安装版 exe, 用打包出来的 exe 跑命令行集成测试。
+# 源码或打包配置变动时运行, 提前发现动态加载模块(uvicorn / anyio)漏打包这类问题;
+# 发布 Release 时再通过后, 把 exe、新手 zip 和校验和附到该 Release。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "packaging/**"
+      - "pyproject.toml"
+      - "tests/integration/test_cli.py"
+      - ".github/workflows/windows-exe.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "packaging/**"
+      - "pyproject.toml"
+      - "tests/integration/test_cli.py"
+      - ".github/workflows/windows-exe.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build, test and attach the Windows standalone executable
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: |
+          python -m pip install --disable-pip-version-check pyinstaller
+          python -m pip install --disable-pip-version-check -e ".[dev]"
+      - name: Build
+        run: python packaging/build_exe.py
+      - name: Test the packaged executable (real CLI flow + a real serve process, mock model server)
+        run: |
+          $env:LEARNING_HARNESS_EXE = (Resolve-Path dist/exe/learning-harness.exe).Path
+          python -m pytest tests/integration/test_cli.py -q -p no:cacheprovider
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.ref_name }}" dist/exe/learning-harness.exe dist/exe/*.zip dist/exe/SHA256SUMS.txt --clobber

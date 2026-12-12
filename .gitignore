@@ -31,3 +31,6 @@ bench/
 Thumbs.db
 .DS_Store
 *.log
+
+# ── 本地试跑遗留(含本机路径) ──
+results/

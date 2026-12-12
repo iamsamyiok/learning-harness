@@ -42,6 +42,20 @@ python --version
 
 ## 2. 下载并安装
 
+**方式 A：Windows 免安装版（推荐，不需要 Python）**
+
+1. 打开 [Releases 页面](https://github.com/iamsamyiok/learning-harness/releases/latest)，下载 `learning-harness-…-win-x64.zip`。
+2. 解压到一个固定文件夹（例如 `D:\learning-harness`）。不要直接在压缩包里运行。
+3. 双击 **`1-配置向导.bat`**。如果 Windows 提示「已保护你的电脑」，点 **更多信息** → **仍要运行**（这个程序没有数字签名，见下文说明）。向导怎么填见第 3 步。
+4. 之后跑任务：在该文件夹里按住 `Shift` 点右键 →「在此处打开 Powershell 窗口」，把本教程里的 `learning-harness` 换成 `.\learning-harness.exe`。
+5. 网页界面：双击 **`2-启动网页界面.bat`**。
+
+程序每次启动需要 1–3 秒（单文件要先自解压），属正常现象。杀毒软件如果误报，请改用方式 B。
+
+为什么会有「已保护你的电脑」提示：Windows 对从网上下载、且没有数字签名的程序都会这样提醒。代码签名证书需要购买，这个个人开源项目没有。安装包是从公开源码构建的，你也可以用方式 B 自己从源码安装。
+
+**方式 B：从源码安装（Windows / macOS / Linux）**
+
 在终端里逐行执行（`#` 后面是说明，不用输入）：
 
 ```bash
@@ -74,7 +88,7 @@ source .venv/bin/activate
 
 ```bash
 python -m pip install .
-learning-harness --version        # 应显示 learning-harness 0.1.0
+learning-harness --version        # 应显示 learning-harness 0.1.1（或更新的版本号）
 ```
 
 <details>
@@ -86,6 +100,8 @@ learning-harness --version        # 应显示 learning-harness 0.1.0
 </details>
 
 ## 3. 配置（只需做一次）
+
+> 用免安装版的话，双击 `1-配置向导.bat` 进入的就是同一个向导，下面的说明同样适用；命令行版用下面的命令启动它。
 
 ```bash
 learning-harness setup
@@ -308,10 +324,10 @@ C:\Users\<你>\.learning-harness\        （macOS / Linux: ~/.learning-harness/�
 | 状态 `waiting_user` | Agent 向你提问了 | `learning-harness resume <运行id> --answer "你的回答"` |
 | 模型输出不是合法 JSON | 模型没按格式回答 | 程序会自动纠正一次；仍失败则换一个指令遵循更好的模型 |
 
-## 12. 它不能做什么（v0.1.0）
+## 12. 它不能做什么（v0.1.1）
 
 - **不能执行 shell 命令**。它只能列出、读取、写入工作区里的文件，以及做计算。这是有意划定的安全边界。
-- **批准 ≠ 证明有效**。批准只是「你认为合理」；是否真的有帮助，要靠 `benchmark` 实验。目前**还没有**公布任何实验数据。
+- **批准 ≠ 证明有效**。批准只是「你认为合理」；是否真的有帮助，要靠 `benchmark` 实验。第一次公开实验（30 对样本）里，有没有记忆都是全部通过——任务对这个模型太简单，测不出差异，程序会把这种情况报告为「天花板」，而不是算成功或失败。详见 [benchmark-results.md](benchmark-results.md)（英文）。
 - **界面文字只有中文**（提示词和行动协议与语言无关）。
 
 更多：[README](../README.zh-CN.md) · [实现状态明细](implementation-status.md) · [架构说明](architecture.md)
