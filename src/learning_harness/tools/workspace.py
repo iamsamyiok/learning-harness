@@ -1,0 +1,213 @@
+# -*- coding: utf-8 -*-
+"""workspace — 内置安全工具(§15.3)。
+
+MVP 工具面(§13): 只读文件工具 + 安全计算器 + 时钟 + 受控写入 + freehand 委托。
+不注册任意 shell —— 这是规范的 MVP 要求, 不是遗漏。
+工具输出一律视为不可信数据; 工具函数只返回字符串或抛 ToolError/ToolUncertain。
+"""
+from __future__ import annotations
+
+import ast
+import datetime
+import math
+import os
+import subprocess
+from pathlib import Path
+
+TOOLS: dict[str, dict] = {}
+
+
+class ToolError(Exception):
+    """工具执行失败(结果确定)。"""
+
+
+class ToolUncertain(Exception):
+    """副作用无法确认(超时/中断)。调用方不得自动重放。"""
+
+
+def tool(name, description, args=None, risk="low", side_effects=False,
+         approval="never", idempotent=True):
+    """approval: never | overwrite(覆盖已有文件时) | always"""
+    def deco(fn):
+        TOOLS[name] = {
+            "fn": fn, "description": description, "args": args or {}, "risk": risk,
+            "side_effects": side_effects, "approval": approval, "idempotent": idempotent,
+        }
+        return fn
+    return deco
+
+
+def validate_args(spec: dict, args: dict) -> tuple[dict, list[str], list[str]]:
+    """按工具参数 Schema 校验(§23.1): 未知字段剔除; 缺必填/类型不符 → 错误。
+    返回 (干净参数, 错误列表, 被剔除的字段)。"""
+    clean: dict = {}
+    errors: list[str] = []
+    dropped: list[str] = []
+    checks = {
+        "str": lambda v: isinstance(v, str),
+        "int": lambda v: isinstance(v, int) and not isinstance(v, bool),
+        "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+        "bool": lambda v: isinstance(v, bool),
+        "dict": lambda v: isinstance(v, dict),
+        "list": lambda v: isinstance(v, list),
+    }
+    for key, value in (args or {}).items():
+        if key not in spec:
+            dropped.append(key)
+            continue
+        typ, _req = spec[key]
+        if not checks[typ](value):
+            errors.append(f"参数 {key} 应为 {typ}")
+            continue
+        clean[key] = value
+    for key, (_typ, required) in spec.items():
+        if required and key not in clean:
+            errors.append(f"缺少必填参数 {key}")
+    return clean, errors, dropped
+
+
+def resolve_in_workspace(workspace_root: str, rel: str, must_exist: bool = False) -> Path:
+    """把相对路径解析到授权工作区内; 拒绝目录穿越、绝对路径越界、符号链接逃逸(TOOL-005)。"""
+    root = Path(workspace_root).resolve()
+    candidate = Path(rel)
+    target = (candidate if candidate.is_absolute() else root / candidate).resolve()
+    if target != root and not target.is_relative_to(root):
+        raise ToolError(f"路径超出授权工作区: {rel}")
+    if must_exist and not target.exists():
+        raise ToolError(f"文件不存在: {rel}")
+    return target
+
+
+@tool("workspace.list_files", "列出授权工作区内的文件(相对路径 + 大小)。可用 subdir 限定子目录。",
+      args={"subdir": ("str", False), "limit": ("int", False)})
+def list_files(workspace_root: str, args: dict) -> str:
+    root = Path(workspace_root).resolve()
+    base = resolve_in_workspace(workspace_root, args.get("subdir", "."), must_exist=True)
+    limit = max(1, min(int(args.get("limit", 200)), 1000))
+    out: list[str] = []
+    for r, ds, fs in os.walk(base):
+        ds[:] = [d for d in ds if d not in (".git", "node_modules", "__pycache__", ".venv")]
+        for f in sorted(fs):
+            p = Path(r) / f
+            try:
+                size = p.stat().st_size
+            except OSError:
+                continue
+            out.append(f"{p.relative_to(root).as_posix()} ({size} B)")
+            if len(out) >= limit:
+                return "\n".join(out)
+    return "\n".join(out) if out else "(空目录)"
+
+
+@tool("workspace.read_file", "读取授权工作区内的文本文件。limit 为最多读取的字符数。",
+      args={"path": ("str", True), "limit": ("int", False)})
+def read_file(workspace_root: str, args: dict) -> str:
+    target = resolve_in_workspace(workspace_root, args["path"], must_exist=True)
+    if not target.is_file():
+        raise ToolError(f"不是文件: {args['path']}")
+    limit = max(1, min(int(args.get("limit", 20_000)), 200_000))
+    text = target.read_text(encoding="utf-8", errors="replace")
+    if len(text) > limit:
+        return text[:limit] + f"\n[…已截断, 共 {len(text)} 字符…]"
+    return text
+
+
+@tool("workspace.write_file", "在授权工作区内新建文本文件(UTF-8)。覆盖已有文件必须显式传 overwrite=true, "
+      "且默认需要用户审批。",
+      args={"path": ("str", True), "content": ("str", True), "overwrite": ("bool", False)},
+      risk="medium", side_effects=True, approval="overwrite", idempotent=True)
+def write_file(workspace_root: str, args: dict) -> str:
+    target = resolve_in_workspace(workspace_root, args["path"])
+    if target.exists() and not args.get("overwrite", False):
+        raise ToolError(f"文件已存在: {args['path']}。覆盖需要 overwrite=true(并会触发审批)。")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = args["content"].encode("utf-8")
+    tmp = target.with_name(target.name + ".lh-tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, target)  # 原子替换, 避免写一半
+    return f"wrote {len(data)} bytes → {args['path']}"
+
+
+# ── 安全计算器: AST 白名单, 禁止属性访问/导入/任意函数 ──
+_ALLOWED_NODES = (ast.Expression, ast.Constant, ast.BinOp, ast.UnaryOp, ast.Load,
+                  ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow,
+                  ast.USub, ast.UAdd, ast.Call, ast.Name)
+_ALLOWED_NAMES = {"pi": math.pi, "e": math.e, "tau": math.tau}
+_ALLOWED_FUNCS = {"abs": abs, "round": round, "min": min, "max": max, "sqrt": math.sqrt,
+                  "floor": math.floor, "ceil": math.ceil, "log": math.log, "log10": math.log10}
+
+
+def safe_eval(expr: str) -> float:
+    """只接受数值字面量、算术运算、白名单常量与白名单函数。"""
+    if len(expr) > 500:
+        raise ValueError("表达式过长")
+    tree = ast.parse(expr, mode="eval")
+    for node in ast.walk(tree):
+        if not isinstance(node, _ALLOWED_NODES):
+            raise ValueError(f"禁止的表达节点: {type(node).__name__}")
+        if isinstance(node, ast.Constant) and (isinstance(node.value, bool)
+                                               or not isinstance(node.value, (int, float))):
+            raise ValueError("只允许数值常量")
+        if isinstance(node, ast.Name) and node.id not in _ALLOWED_NAMES \
+                and node.id not in _ALLOWED_FUNCS:
+            raise ValueError(f"未知名称: {node.id}")
+        if isinstance(node, ast.Call):
+            if not (isinstance(node.func, ast.Name) and node.func.id in _ALLOWED_FUNCS):
+                raise ValueError("禁止的函数调用")
+            if node.keywords:
+                raise ValueError("禁止关键字参数")
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow) \
+                and isinstance(node.right, ast.Constant) \
+                and abs(node.right.value) > 1000:
+            raise ValueError("指数过大")
+    env = {**_ALLOWED_NAMES, **_ALLOWED_FUNCS}
+    result = eval(compile(tree, "<calculator>", "eval"), {"__builtins__": {}}, env)
+    if isinstance(result, complex) or (isinstance(result, float) and
+                                       (math.isnan(result) or math.isinf(result))):
+        raise ValueError("结果不是有限实数")
+    return result
+
+
+@tool("calculator", "安全数值计算: 四则运算、幂、min/max/abs/round/sqrt/floor/ceil/log。"
+      "不允许任何代码执行。",
+      args={"expression": ("str", True)})
+def calculator(workspace_root: str, args: dict) -> str:
+    try:
+        value = safe_eval(str(args["expression"]).strip())
+    except (ValueError, SyntaxError, ZeroDivisionError, OverflowError) as e:
+        raise ToolError(f"calculator error: {e}")
+    return repr(value) if isinstance(value, float) else str(value)
+
+
+@tool("current_time", "返回当前 UTC 时间与本机本地时间(ISO 8601)。", args={})
+def current_time(workspace_root: str, args: dict) -> str:
+    now = datetime.datetime.now(datetime.timezone.utc)
+    local = now.astimezone()
+    return f"UTC: {now.isoformat()}\nLocal({local.tzinfo}): {local.isoformat()}"
+
+
+@tool("freehand.delegate_task", "把一个自包含的编码任务委托给 freehand-rs agent 执行(分钟级, 可能修改工作区文件)。"
+      "prompt 必须完整自包含。freehead 自带危险命令门禁。",
+      args={"prompt": ("str", True), "timeout_s": ("int", False)},
+      risk="medium", side_effects=True, approval="never", idempotent=False)
+def delegate_task(workspace_root: str, args: dict) -> str:
+    ctx = args.get("_ctx", {})
+    exe = ctx.get("freehand_exe", "")
+    if not exe or not os.path.isfile(exe):
+        raise ToolError("freehand-rs 未配置: 请在 config.json 设置 freehand_exe, "
+                        "或改用本 harness 的文件工具完成任务。")
+    timeout = max(10, min(int(args.get("timeout_s", 600)), 1800))
+    env = {**os.environ, "FREEHAND_NTFY": "0", "FREEHAND_DEPTH": "1"}
+    try:
+        proc = subprocess.run(
+            [exe, "-p", str(args["prompt"])], cwd=workspace_root, env=env,
+            capture_output=True, text=True, errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise ToolUncertain(f"freehand-rs 超过 {timeout}s 未返回; 它可能已修改工作区文件, 结果不确定, 不会自动重放。")
+    except OSError as e:
+        raise ToolError(f"freehand-rs 启动失败: {e}")
+    out = (proc.stdout + "\n" + proc.stderr).strip()
+    if len(out) > 8000:
+        out = out[:4000] + "\n[…省略…]\n" + out[-3800:]
+    tail = f"\n[freehand exit code: {proc.returncode}]"
+    return (out or "[freehand 无输出]") + tail

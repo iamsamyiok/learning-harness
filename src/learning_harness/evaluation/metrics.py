@@ -1,0 +1,65 @@
+# -*- coding: utf-8 -*-
+"""metrics — 指标计算与学习效果报告(EVA-001~009)。
+
+每个 run 记录的字段: outcome / passed / status / error_code / latency_ms /
+memory_injected(bool/list)。样本不足时报告写"探索性", 不宣称显著提升。
+"""
+from __future__ import annotations
+
+from collections import Counter
+
+
+def compute_all_metrics(runs: list[dict]) -> dict:
+    total = len(runs)
+    if total == 0:
+        return {"total": 0, "note": "无样本", "verified": 0, "verified_rate": None,
+                "evaluated": 0, "unverified": 0, "errors": {}, "avg_latency_ms": None,
+                "memory_injected_runs": 0, "cached_tokens": "unknown"}
+    evaluated = [r for r in runs if r.get("passed") is not None]
+    verified = sum(1 for r in runs if r.get("passed") is True)
+    errors = Counter(r["error_code"] for r in runs if r.get("error_code"))
+    latencies = [r["latency_ms"] for r in runs if isinstance(r.get("latency_ms"), (int, float))]
+    cached = [r.get("cached_tokens") for r in runs]
+    known_cached = [c for c in cached if isinstance(c, int)]
+    return {
+        "total": total,
+        "evaluated": len(evaluated),
+        "unverified": sum(1 for r in runs if r.get("passed") is not True),
+        "verified": verified,
+        "verified_rate": round(verified / total, 3),
+        "repeat_errors": {k: v for k, v in errors.items() if v > 1},
+        "avg_latency_ms": round(sum(latencies) / len(latencies), 1) if latencies else None,
+        "memory_injected_runs": sum(1 for r in runs if r.get("memory_injected")),
+        "cached_tokens": (f"{sum(known_cached)}/{sum(r.get('prompt_tokens') or 0 for r in runs)}"
+                          if known_cached else "unknown"),
+        "cost_usd": "unknown",  # 免费档无价格, 不估算
+    }
+
+
+MIN_SAMPLE = 10
+
+
+def learning_effectiveness_report(baseline: list[dict], candidate: list[dict]) -> dict:
+    """EVA-006/009: 同一基准任务集、有/无记忆 配对比较。"""
+    b, c = compute_all_metrics(baseline), compute_all_metrics(candidate)
+    n = min(b["total"], c["total"])
+    report = {"baseline": b, "candidate": c, "sample_size": n}
+    if n == 0:
+        report["verdict"] = "无法评估: 无样本"
+    elif c["memory_injected_runs"] == 0:
+        report["verdict"] = "无法评估: 候选组没有注入任何记忆(知识库为空或都不适用)"
+    elif n < MIN_SAMPLE:
+        report["verdict"] = f"探索性: 样本不足(n={n} < {MIN_SAMPLE}), 不能据此宣称学习效果"
+    else:
+        delta = (c["verified_rate"] or 0) - (b["verified_rate"] or 0)
+        if delta >= 0.10:
+            report["verdict"] = "初步有效(通过率 +{:.0%})".format(delta)
+        elif delta <= -0.10:
+            report["verdict"] = "退化(通过率 {:.0%}): 需要检查已发布的记忆".format(delta)
+        else:
+            report["verdict"] = "效果不确定: 变化在噪声范围内(Δ={:+.0%})".format(delta)
+        report["delta"] = round(delta, 3)
+    report["conditions"] = "同一基准任务集 / 同一模型与参数 / 每任务独立工作区 / 候选组注入 active 记忆"
+    report["negative_cases"] = sorted({
+        r.get("task_id") for r in candidate if r.get("passed") is False})
+    return report

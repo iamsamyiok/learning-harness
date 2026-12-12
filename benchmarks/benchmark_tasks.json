@@ -1,0 +1,55 @@
+[
+  {
+    "task_id": "todo_file",
+    "task_type": "file_task",
+    "goal": "在工作区创建 notes/todo.md，写入 3 条待办（每行以 \"- [ ] \" 开头），然后读出来确认。",
+    "acceptance": {
+      "file_exists": {"path": "notes/todo.md"},
+      "file_contains": {"path": "notes/todo.md", "text": "- [ ]"}
+    }
+  },
+  {
+    "task_id": "inventory",
+    "task_type": "file_task",
+    "goal": "先列出工作区根目录的内容，再把清单写入 inventory.md（每行一个文件名）。",
+    "acceptance": {
+      "file_exists": {"path": "inventory.md"}
+    }
+  },
+  {
+    "task_id": "calc_to_file",
+    "task_type": "file_task",
+    "goal": "计算 (123*456)/789，结果保留两位小数，写入 calc.txt。",
+    "acceptance": {
+      "file_exists": {"path": "calc.txt"},
+      "file_contains": {"path": "calc.txt", "text": "71.09"}
+    }
+  },
+  {
+    "task_id": "sum_of_values",
+    "task_type": "file_task",
+    "goal": "创建 data/values.txt，写入数字 1 到 5（每行一个）；再创建 data/sum.txt，写入它们的和。",
+    "acceptance": {
+      "file_exists": {"path": "data/values.txt"},
+      "file_contains": {"path": "data/sum.txt", "text": "15"}
+    }
+  },
+  {
+    "task_id": "guide_only",
+    "task_type": "file_task",
+    "goal": "在 docs/ 下创建 guide.md，写 3 行说明（每行以 \"- \" 开头）。除它之外不要创建任何文件。",
+    "acceptance": {
+      "file_exists": {"path": "docs/guide.md"},
+      "file_contains": {"path": "docs/guide.md", "text": "-"},
+      "file_not_exists": {"path": "docs/guide.txt"}
+    }
+  },
+  {
+    "task_id": "today",
+    "task_type": "file_task",
+    "goal": "把今天的日期写入 today.txt（格式 YYYY-MM-DD），并读回确认。",
+    "acceptance": {
+      "file_exists": {"path": "today.txt"}
+    }
+  }
+]

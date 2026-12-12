@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>learning-harness</title>
+<style>
+:root{--bg:#F6F7FA;--card:#FFFFFF;--accent:#5B7CFA;--accent-dark:#4663D8;--text:#252A32;--text2:#8E8E93;
+--line:#ECECF1;--ok:#34A853;--bad:#E5484D;--warn:#E5A13D;--radius:14px}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:"Microsoft YaHei","Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+.wrap{max-width:1120px;margin:0 auto;padding:24px}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;gap:12px;flex-wrap:wrap}
+h1{font-size:22px}h1 b{color:var(--accent)}
+h2{font-size:16px;margin-bottom:10px}
+.meta{font-size:12.5px;color:var(--text2)}
+nav{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
+nav button{background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:999px;
+padding:7px 16px;font-size:13px;cursor:pointer}
+nav button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;margin-bottom:14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.stat b{display:block;font-size:22px;color:var(--accent)} .stat span{font-size:12px;color:var(--text2)}
+label{font-size:12.5px;color:var(--text2);display:block;margin:10px 0 4px}
+textarea,input[type=text]{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:14px;
+font-family:inherit;outline:none;background:#fff;color:var(--text)}
+textarea{min-height:76px;resize:vertical}
+textarea:focus,input:focus{border-color:var(--accent)}
+.row{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.chk{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text)}
+.btn{background:var(--accent);color:#fff;border:none;border-radius:10px;padding:9px 18px;font-size:14px;cursor:pointer}
+.btn:hover{background:var(--accent-dark)} .btn:disabled{opacity:.55;cursor:default}
+.btn.ghost{background:#fff;color:var(--accent);border:1px solid #C9D3FA}
+.btn.danger{background:#fff;color:var(--bad);border:1px solid #F2CFC9}
+.tag{display:inline-block;font-size:11.5px;padding:2px 10px;border-radius:999px;background:#EDF1FE;color:var(--accent);margin-right:6px}
+.tag.ok{background:#E8F6EE;color:var(--ok)} .tag.bad{background:#FDECEC;color:var(--bad)}
+.tag.gray{background:#F0F0F3;color:#6B7280} .tag.warn{background:#FFF4DC;color:#9C6B00}
+pre{background:#F6F7FA;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12px;
+white-space:pre-wrap;word-break:break-word;max-height:340px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--text2);font-weight:600;font-size:12px}
+.item{border-top:1px solid var(--line);padding:12px 0}.item:first-of-type{border-top:none;padding-top:0}
+.item .title{font-weight:600;font-size:14px}
+.empty{color:var(--text2);font-size:13px;padding:8px 0}
+.hidden{display:none}
+.footer{font-size:11.5px;color:#A0A0A8;margin-top:20px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div><h1>learning-<b>harness</b></h1>
+    <div class="meta" id="meta">加载中…</div></div>
+  <button class="btn ghost" onclick="refreshAll()">刷新</button>
+</header>
+
+<div class="stats" id="stats"></div>
+
+<nav>
+  <button class="on" data-tab="run" onclick="tab('run')">新建任务</button>
+  <button data-tab="runs" onclick="tab('runs')">运行记录</button>
+  <button data-tab="proposals" onclick="tab('proposals')">学习候选 <span id="pendingBadge"></span></button>
+  <button data-tab="memory" onclick="tab('memory')">记忆库</button>
+</nav>
+
+<section id="tab-run">
+  <div class="card">
+    <h2>给 Agent 一个任务</h2>
+    <label>任务目标</label>
+    <textarea id="goal" placeholder="例如: 在工作区创建 notes/todo.md，写入 3 条待办，然后读出来确认"></textarea>
+    <label>验收标准(可选, JSON) —— 没有验收标准的任务只能算"模型自述完成"</label>
+    <textarea id="acceptance" placeholder='{"file_exists": {"path": "notes/todo.md"}, "file_contains": {"path": "notes/todo.md", "text": "待办"}}'></textarea>
+    <label>任务类型(可选, 用于匹配经验的适用范围)</label>
+    <input type="text" id="taskType" placeholder="如 file_task">
+    <div class="row">
+      <label class="chk"><input type="checkbox" id="learn" checked> 任务后反思并提出学习候选</label>
+      <label class="chk"><input type="checkbox" id="useMemory" checked> 注入已批准的记忆</label>
+      <button class="btn" id="runBtn" onclick="runTask()">运行</button>
+      <span class="meta" id="runState"></span>
+    </div>
+  </div>
+  <div class="card hidden" id="result"></div>
+</section>
+
+<section id="tab-runs" class="hidden">
+  <div class="card"><h2>最近的运行</h2><div id="runs"></div></div>
+  <div class="card hidden" id="trace"></div>
+</section>
+
+<section id="tab-proposals" class="hidden">
+  <div class="card">
+    <h2>学习候选</h2>
+    <div class="meta">候选来自对任务轨迹的反思, 证据等级最高 E1(单次运行)。只有你批准后才会进入记忆库; 批准 ≠ 证明有效, 有效性要看"实验"。</div>
+    <div id="proposals"></div>
+  </div>
+</section>
+
+<section id="tab-memory" class="hidden">
+  <div class="card"><h2>记忆库</h2><div id="memory"></div></div>
+</section>
+
+<div class="footer">仅监听 127.0.0.1 · 数据保存在本机 · 密钥不会出现在这个页面的任何地方</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const post = (url, body) => fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {})})
+  .then(async r => r.ok ? r.json() : Promise.reject((await r.json().catch(() => ({}))).detail || r.statusText));
+const get = url => fetch(url).then(r => r.json());
+const OUTCOME = p => p === true ? '<span class="tag ok">verified_success</span>'
+  : p === false ? '<span class="tag bad">unverified · 验收未通过</span>'
+  : '<span class="tag gray">unverified · 无验收标准</span>';
+
+function tab(name){
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  ['run','runs','proposals','memory'].forEach(t => $('tab-' + t).classList.toggle('hidden', t !== name));
+}
+
+async function runTask(){
+  const goal = $('goal').value.trim();
+  if(!goal) return;
+  let acceptance = {};
+  if($('acceptance').value.trim()){
+    try { acceptance = JSON.parse($('acceptance').value); }
+    catch(e){ $('runState').textContent = '验收标准不是合法 JSON: ' + e.message; return; }
+  }
+  $('runBtn').disabled = true; $('runState').textContent = '运行中…(可能需要几十秒)';
+  $('result').classList.add('hidden');
+  try{
+    const out = await post('/api/runs', {goal, acceptance, task_type: $('taskType').value.trim() || null,
+      learn: $('learn').checked, use_memory: $('useMemory').checked});
+    $('result').classList.remove('hidden');
+    let html = `<h2>运行结果 ${esc(out.run_id)}</h2>
+      <p>${OUTCOME(out.passed)} <span class="tag">状态 ${esc(out.status)}</span>
+      <span class="tag gray">${out.turns} 轮 · ${out.tool_calls} 次工具调用 · ${(out.latency_ms/1000).toFixed(1)}s · 注入记忆 ${out.memory_injected.length} 条</span></p>`;
+    (out.checks || []).forEach(c => html += `<div class="meta">${c.passed ? '✓' : '✗'} ${esc(c.name)}: ${esc(c.detail)}</div>`);
+    html += `<pre>${esc(out.reply || out.question || '')}</pre>`;
+    if(out.status === 'waiting_user') html += `<div class="meta">Agent 在等你的回答。在终端运行: <code>learning-harness resume ${esc(out.run_id)} --answer "…"</code></div>`;
+    const refl = out.reflection || {};
+    if(refl.triggered){
+      const pending = (refl.proposals || []).filter(p => p.status === 'pending_review');
+      html += `<div class="meta">反思: learning_value=${esc(refl.learning_value)}` +
+        (refl.error ? ` · 未完成: ${esc(refl.error)}` : '') + `</div>`;
+      pending.forEach(p => html += `<div class="item"><span class="tag warn">待你审批</span> ${esc(p.title)} <span class="meta">${esc(p.id)}</span></div>`);
+      if(pending.length) html += `<div class="meta">到"学习候选"页审批。</div>`;
+    } else html += `<div class="meta">反思未触发: ${esc(refl.reason || '')}</div>`;
+    $('result').innerHTML = html;
+  }catch(e){ $('result').classList.remove('hidden'); $('result').innerHTML = `<pre>${esc(e)}</pre>`; }
+  $('runBtn').disabled = false; $('runState').textContent = '';
+  refreshAll();
+}
+
+async function showRun(rid){
+  const [run, events] = await Promise.all([get('/api/runs/' + rid), get('/api/runs/' + rid + '/events')]);
+  let html = `<h2>轨迹 ${esc(rid)}</h2><p class="meta">${esc(run.status)} · ${esc(run.end_reason || '')}</p><pre>`;
+  events.forEach(e => {
+    const p = e.payload || {};
+    const brief = p.tool || p.decision || p.status || p.reason || p.code || p.outcome || p.learning_value || '';
+    html += `[${String(e.seq).padStart(3)}] ${e.event_type} ${esc(brief)}\n`;
+  });
+  html += '</pre>';
+  $('trace').innerHTML = html; $('trace').classList.remove('hidden');
+}
+
+async function loadRuns(){
+  const runs = await get('/api/runs?limit=30');
+  if(!runs.length){ $('runs').innerHTML = '<div class="empty">还没有运行记录。</div>'; return; }
+  $('runs').innerHTML = '<table><tr><th>运行</th><th>状态</th><th>原因</th><th>开始时间</th></tr>' +
+    runs.map(r => `<tr><td><a href="#" onclick="showRun('${r.id}');return false">${esc(r.id)}</a></td>
+      <td>${esc(r.status)}</td><td>${esc(r.end_reason || '')}</td><td>${esc(String(r.started_at).slice(0,19))}</td></tr>`).join('') + '</table>';
+}
+
+async function loadProposals(){
+  const items = await get('/api/proposals');
+  const pending = items.filter(p => p.status === 'pending_review');
+  $('pendingBadge').textContent = pending.length ? `(${pending.length})` : '';
+  if(!items.length){ $('proposals').innerHTML = '<div class="empty">还没有学习候选。跑几个多步骤任务后再来看。</div>'; return; }
+  $('proposals').innerHTML = items.map(p => {
+    const pl = p.payload, v = p.validation;
+    const st = {pending_review:'warn', validated:'warn', approved:'ok', rejected:'gray', rolled_back:'bad',
+                validation_failed:'bad', draft:'gray'}[p.status] || 'gray';
+    let actions = '';
+    if(p.status === 'pending_review') actions = `<button class="btn" onclick="decide('approve','${p.id}')">批准</button>
+      <button class="btn danger" onclick="decide('reject','${p.id}')">拒绝</button>`;
+    if(p.status === 'approved') actions = `<button class="btn danger" onclick="decide('revoke','${p.id}')">撤销批准</button>`;
+    return `<div class="item"><span class="tag ${st}">${esc(p.status)}</span><span class="tag gray">${esc(p.proposal_type)}</span>
+      <span class="tag gray">证据 ${esc(pl.evidence_level || 'E1')}</span>
+      <div class="title">${esc(pl.title)}</div><div class="meta">${esc(pl.content)}</div>
+      <div class="meta">适用范围 ${esc(JSON.stringify(pl.scope || {}))} · 证据引用 ${esc((p.source_refs || []).join(', '))} · 来源 ${esc(pl.run_id || '')}</div>
+      ${(v.conflicts || []).length ? `<div class="meta" style="color:var(--bad)">! 与 ${esc(v.conflicts.join(', '))} 存在潜在冲突, 请人工判断</div>` : ''}
+      ${(v.problems || []).length ? `<div class="meta" style="color:var(--bad)">${esc(v.problems.join('; '))}</div>` : ''}
+      <div class="row">${actions}<span class="meta">${esc(p.id)}</span></div></div>`;
+  }).join('');
+}
+
+async function decide(action, id){
+  try{ await post(`/api/proposals/${id}/${action}`, {}); }catch(e){ alert(e); }
+  refreshAll();
+}
+
+async function loadMemory(){
+  h_memory = await get('/api/memory');
+  if(!h_memory.length){ $('memory').innerHTML = '<div class="empty">记忆库为空。批准学习候选后, 相关任务运行时会把它们作为参考注入。</div>'; return; }
+  $('memory').innerHTML = h_memory.map(m => {
+    const c = m.content || {};
+    const st = {active:'ok', deprecated:'gray', rolled_back:'bad', monitored:'ok'}[m.status] || 'gray';
+    const actions = m.status === 'active'
+      ? `<button class="btn danger" onclick="memAction('rollback','${m.id}')">回滚</button>
+         <button class="btn ghost" onclick="memAction('retire','${m.id}')">退役</button>` : '';
+    return `<div class="item"><span class="tag ${st}">${esc(m.status)}</span><span class="tag gray">${esc(m.item_type)}</span>
+      <span class="tag gray">证据 ${esc(c.evidence_level || '?')}</span>
+      <div class="title">${esc(m.title)}</div><div class="meta">${esc(c.content)}</div>
+      <div class="meta">注入 ${m.usage_count} 次 · 注入后验收通过 ${m.verified_outcomes} 次 · 独立支持运行 ${ (m.support_runs||[]).length } 个</div>
+      <div class="row">${actions}<span class="meta">${esc(m.id)}</span></div></div>`;
+  }).join('');
+}
+let h_memory = [];
+
+async function memAction(action, id){
+  try{ await post(`/api/memory/${id}/${action}`, {reason: 'via web ui'}); }catch(e){ alert(e); }
+  refreshAll();
+}
+
+async function loadStats(){
+  const [s, m] = await Promise.all([get('/api/settings'), get('/api/metrics')]);
+  const p = (s.providers || [])[0] || {};
+  $('meta').innerHTML = `模型 ${esc(p.model_name || '未配置')} · 审批策略 ${esc(s.approval_policy)} · 工作区 ${esc(s.workspace_root || '(当前目录)')}`;
+  $('stats').innerHTML = `
+    <div class="stat"><b>${m.total}</b><span>运行总数</span></div>
+    <div class="stat"><b>${m.verified_rate === null ? '—' : Math.round(m.verified_rate * 100) + '%'}</span><span>确定性验收通过率</span></div>
+    <div class="stat"><b>${m.avg_latency_ms === null ? '—' : (m.avg_latency_ms / 1000).toFixed(1) + 's'}</span><span>平均耗时</span></div>
+    <div class="stat"><b>${(m.repeat_errors && Object.keys(m.repeat_errors).length) || 0}</b><span>重复出现的错误类型</span></div>`;
+}
+
+async function refreshAll(){
+  try{ await Promise.all([loadStats(), loadRuns(), loadProposals(), loadMemory()]); }
+  catch(e){ $('meta').textContent = '无法连接本地服务: ' + e; }
+}
+tab('run'); refreshAll();
+</script>
+</body>
+</html>

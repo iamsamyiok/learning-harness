@@ -1,0 +1,139 @@
+# learning-harness
+
+> A local-first agent harness (Python 3.11+, SQLite, MIT) in which **learning is a proposal, not an event**. It runs tasks through any OpenAI-compatible Chat Completions endpoint (free tiers included), verifies results with deterministic acceptance criteria instead of trusting the model, reflects on the trajectory, and files learning candidates that become memory **only after human approval**. Memory is evidence-graded (E0–E4), versioned and rollback-able. Whether memory helps is measured by a paired benchmark that refuses to overstate weak evidence.
+>
+> Repository: https://github.com/iamsamyiok/learning-harness · License: MIT · Status: alpha (v0.1.0) · Author: iamsamyiok
+
+## When to use it
+
+- Use learning-harness when you need an agent whose learned experience must be reviewable, approvable, revocable and measurable — e.g. repeated file-oriented tasks where you want to accumulate rules without letting the model self-publish.
+- Do not expect a general-purpose autonomous coding agent: v0.1.0 has no shell tool by design (workspace file read/list/write, calculator, current time only).
+- Do not expect a proven learning gain yet: the mechanism is built and tested, but no benchmark result is published (see docs/benchmark-results.md).
+
+## Core concepts
+
+- **Run**: one task execution. Result status is one of `done | waiting_user | cancelled | budget | stalled | error`. The stored run record uses the state machine `queued → running → succeeded | failed | cancelled | interrupted` (+ `waiting_user`, `waiting_approval`).
+- **Acceptance criteria**: deterministic checks evaluated against the real workspace and the final reply. Kinds: `file_exists`, `file_not_exists`, `file_contains`, `file_not_contains`, `output_contains`, `output_not_contains`, `output_regex`, `deterministic_check`. All must pass for `verified_success`; with no criteria the run is `unverified`.
+- **Action protocol**: the model must answer with exactly one JSON object per turn — `{"type":"tool_call","name":…,"arguments":{…}}`, `{"type":"final","content":…}` or `{"type":"ask_user","content":…}`. No native tool-calling is used.
+- **Reflection**: one extra model call after runs worth learning from (failed, unverified, or ≥ 2 executed tool calls). It returns observations, hypotheses and proposals.
+- **Learning candidate (proposal)**: a proposal that passed validation and waits in `pending_review`. Invalid candidates (evidence refs not present in the trajectory, skill without steps, unknown tool) are stored as `validation_failed` and the reason is printed.
+- **Memory**: an approved candidate, published at evidence grade E1 with a scope (`task_types` / `tools` / `preconditions`). Statuses: `active | monitored | deprecated | rolled_back`.
+- **Evidence grades**: E0 directly observed (reserved, not auto-assigned) · E1 single-run inference (ceiling for any approval) · E2 ≥ 3 independent supporting runs · E3 controlled experiment · E4 sustained validation. Grades rise only through the `promote` command, never by model claim.
+- **Injected ≠ used ≠ effective**: usage count, verified-after-injection count and support runs are tracked separately; "effective" is only claimed by a benchmark.
+- **Paired benchmark**: every task runs without memory (baseline) and with memory (candidate) in separate workspaces. Verdicts: `无法评估` (nothing was injected), `探索性` (fewer than 10 samples), `初步有效`, `退化`, `效果不确定`.
+
+## Install
+
+Requires Python 3.11+.
+
+```bash
+git clone https://github.com/iamsamyiok/learning-harness.git
+cd learning-harness
+python -m venv .venv
+# Windows:   .venv\Scripts\activate        macOS/Linux: source .venv/bin/activate
+python -m pip install .
+learning-harness --version
+```
+
+## Configure
+
+Interactive: `learning-harness setup` (choose provider, paste key with hidden input, choose workspace; ends with `doctor`).
+
+Non-interactive:
+
+```bash
+learning-harness setup --preset modelscope --key-stdin --workspace ./ws < key.txt
+```
+
+- `--preset modelscope` → `https://api-inference.modelscope.cn/v1`, model `deepseek-ai/DeepSeek-V4.1-Flash-1017`, key variable `MODELSCOPE_API_TOKEN`.
+- `--preset openrouter` → `https://openrouter.ai/api/v1`, model `nvidia/nemotron-3-ultra-550b-a55b:free`, key variable `OPENROUTER_API_KEY`.
+- `--preset custom --base-url https://host/v1 --model NAME --env-name VAR` for any other OpenAI-compatible endpoint.
+- Keys are stored only in `keys.env` (or an environment variable named by `api_key_env`), never in `config.json`, logs or exports.
+- `learning-harness doctor` checks config, key presence, model connectivity and sends one tiny real chat request.
+
+## Run a task
+
+```bash
+learning-harness run "在工作区创建 notes/todo.md，写入 3 条待办，然后读出来确认" --acceptance "{\"file_exists\": {\"path\": \"notes/todo.md\"}}" --task-type file_task
+learning-harness run "task" --json              # machine-readable result object
+learning-harness resume RUN_ID --answer "…"     # continue a run that is waiting for the user
+```
+
+Useful flags: `--acceptance-file FILE`, `--task-type TYPE` (matches memory scope), `--no-learn`, `--no-memory`, `--skills DIR` (inject `*.md` as instructions), `--yolo` (skip approvals; isolated environments only), `--workspace DIR`.
+
+Exit code 0 means the task finished (`done`); 1 means waiting for the user, failed, over budget, stalled or error.
+
+JSON result keys: `run_id, status, error_code, reply, question, artifacts, turns, tool_calls, model_calls, outcome, passed, checks, latency_ms, memory_injected, memory_skipped, reflection{triggered, reason, learning_value, error, proposals}`.
+
+## Review learning
+
+```bash
+learning-harness proposals                 # pending candidates
+learning-harness proposals --all
+learning-harness approve PROPOSAL_ID --note "looks right"
+learning-harness reject PROPOSAL_ID --reason "…"
+learning-harness revoke PROPOSAL_ID --reason "…"      # undo an approval; memory stops being injected
+learning-harness memory                      # list memory with evidence grade and usage
+learning-harness rollback MEMORY_ID --reason "…"
+learning-harness retire MEMORY_ID
+learning-harness promote MEMORY_ID --to E2               # needs ≥ 3 independent supporting runs
+learning-harness promote MEMORY_ID --to E3 --experiment EXP_ID
+```
+
+## Inspect and maintain
+
+```bash
+learning-harness runs                       # run records
+learning-harness show RUN_ID                # full event timeline
+learning-harness feedback RUN_ID ok|bad
+learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
+learning-harness export                     # redacted JSON export
+learning-harness backup
+learning-harness restore FILE
+learning-harness serve --port 8765          # web UI + HTTP API on http://127.0.0.1:8765
+```
+
+## Safety rules enforced in code
+
+- All tool paths resolve inside the authorized workspace; `..`, same-prefix sibling directories and symlink escapes are rejected.
+- Overwriting an existing file requires approval. When approval cannot be asked (non-interactive), the call is not executed.
+- Approval modes: `dangerous` (default; ask only for risky operations), `all`, `yolo`.
+- No shell/command-execution tool exists in v0.1.0. Tools: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `calculator`, `current_time`, optional `freehand.delegate_task`.
+- Tool results and memories are wrapped as `<untrusted_data>` / `<untrusted_memory>`.
+- Budgets: `max_turns` 50, `max_tool_calls` 100, `run_timeout_s` 1800, `tool_timeout_s` 120; stall detection after repeated identical calls; at most one parse correction.
+- Crash recovery marks in-flight tool calls `uncertain` and never replays side effects.
+- The web UI binds to `127.0.0.1` only and rejects foreign hosts and cross-site writes.
+
+## Files and configuration
+
+- `~/.learning-harness/config.json` — settings; never contains the key. Override the directory with `LEARNING_HARNESS_HOME`; alternative keys file with `LEARNING_HARNESS_KEYS`.
+- `~/.learning-harness/keys.env` — `KEY=VALUE` lines; loaded at the start of every command; existing environment variables are never overwritten.
+- `~/.learning-harness/data/harness.db` — SQLite (runs, events, tool calls, model calls, proposals, approvals, memory, evaluations, retrieval logs, experiments).
+- `data/backups/`, `data/exports/`, `data/bench/` — backups, redacted exports, benchmark results.
+
+## HTTP API (local only)
+
+Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/openapi.json`. Main endpoints: `GET /api/settings`, `GET /api/tools`, `GET /api/metrics`, `GET|POST /api/runs`, `GET /api/runs/{id}` (+ `/events`, `/replay`), `POST /api/runs/{id}/cancel|resume|feedback`, `GET /api/proposals`, `POST /api/proposals/{id}/approve|reject|revoke`, `GET /api/memory`, `POST /api/memory/{id}/rollback|retire|promote`, `POST /api/export`.
+
+## Known limitations (v0.1.0)
+
+- CLI and web UI text is Simplified Chinese only.
+- Memory retrieval is keyword / full-text based; the vector-retrieval interface has no bundled embedding provider.
+- Vector retrieval, shadow strategy, workspace snapshots, regression detector, SSE streaming and batch induction exist as library modules but are not wired into the CLI or UI.
+- No shell tool, no OS-keychain key storage, no packaged desktop executable, no MCP server.
+- No published evidence that memory improves success rates yet.
+
+## Documentation
+
+- [README (English)](https://github.com/iamsamyiok/learning-harness/blob/main/README.md): overview, quick start, feature comparison, FAQ
+- [README (简体中文)](https://github.com/iamsamyiok/learning-harness/blob/main/README.zh-CN.md): Chinese overview
+- [Tutorial (English)](https://github.com/iamsamyiok/learning-harness/blob/main/docs/tutorial.md): step-by-step first use
+- [教程 (简体中文)](https://github.com/iamsamyiok/learning-harness/blob/main/docs/tutorial.zh-CN.md): 中文逐步教程
+- [Architecture](https://github.com/iamsamyiok/learning-harness/blob/main/docs/architecture.md): modules, state machines, data model, events
+- [Implementation status](https://github.com/iamsamyiok/learning-harness/blob/main/docs/implementation-status.md): what is implemented, tested, experimental or missing
+- [Benchmark results](https://github.com/iamsamyiok/learning-harness/blob/main/docs/benchmark-results.md): how to measure learning effect; published results
+- [Development plan (design document, Chinese)](https://github.com/iamsamyiok/learning-harness/blob/main/docs/development-plan-v2.md): the specification this project implements
+- [AGENTS.md](https://github.com/iamsamyiok/learning-harness/blob/main/AGENTS.md): guidance for coding agents
+- [OpenAPI schema](https://github.com/iamsamyiok/learning-harness/blob/main/docs/openapi.json): HTTP API
+- [Changelog](https://github.com/iamsamyiok/learning-harness/blob/main/CHANGELOG.md)
+- [Benchmark tasks](https://github.com/iamsamyiok/learning-harness/blob/main/benchmarks/benchmark_tasks.json): sample task set

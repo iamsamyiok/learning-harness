@@ -1,0 +1,212 @@
+# -*- coding: utf-8 -*-
+"""config — 配置加载、密钥文件、Provider 预设。
+
+密钥纪律(MOD-001): 密钥只存在于环境变量或 ~/.learning-harness/keys.env,
+配置文件里只记"密钥所在变量名"(api_key_env), 永不保存密钥本体。
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, Field, field_validator
+
+from .schema import ProviderCapabilities
+
+APP_DIR_NAME = ".learning-harness"
+CONFIG_VERSION = 1
+
+# 免费档预设: 小白只需选一个渠道并粘贴 key
+PRESETS: dict[str, dict] = {
+    "modelscope": {
+        "label": "ModelScope 魔搭(有免费额度)",
+        "base_url": "https://api-inference.modelscope.cn/v1",
+        "model_name": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "key_env": "MODELSCOPE_API_TOKEN",
+        "key_hint": "modelscope.cn → 登录 → 头像/账号菜单 → 访问令牌(Access Token)",
+    },
+    "openrouter": {
+        "label": "OpenRouter(免费模型池)",
+        "base_url": "https://openrouter.ai/api/v1",
+        "model_name": "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "key_env": "OPENROUTER_API_KEY",
+        "key_hint": "openrouter.ai → 注册 → 右上角头像 → Keys → Create Key",
+    },
+}
+
+
+def app_dir() -> Path:
+    env = os.environ.get("LEARNING_HARNESS_HOME")
+    return Path(env).expanduser() if env else Path.home() / APP_DIR_NAME
+
+
+def config_path() -> Path:
+    return app_dir() / "config.json"
+
+
+def keys_path() -> Path:
+    override = os.environ.get("LEARNING_HARNESS_KEYS")
+    return Path(override).expanduser() if override else app_dir() / "keys.env"
+
+
+def default_data_dir() -> Path:
+    return app_dir() / "data"
+
+
+def load_keys_env() -> list[str]:
+    """把 keys.env 里的 KEY=VALUE 装入环境变量(不覆盖已存在的真实环境变量)。
+    返回 keys.env 提供的变量名列表——只返回名字, 永不返回值。"""
+    path = keys_path()
+    if not path.is_file():
+        return []
+    loaded: list[str] = []
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):]
+        name, _, value = line.partition("=")
+        name, value = name.strip(), value.strip().strip('"').strip("'")
+        if name and value:
+            if name not in os.environ:
+                os.environ[name] = value
+            loaded.append(name)
+    return loaded
+
+
+def normalize_base_url(base_url: str) -> str:
+    """Base URL 规范化(§10): 裸域名补 /v1; /v1、/v1/chat/completions、尾斜杠、
+    自定义代理路径均归一为可直接拼接 /chat/completions 的形式。"""
+    u = base_url.strip().rstrip("/")
+    u = re.sub(r"/chat/completions/?$", "", u).rstrip("/")
+    if not re.search(r"/v\d+$", u):
+        parts = [p for p in u.replace("://", "/").split("/") if p]
+        if len(parts) > 2:
+            return u  # 自定义代理路径: 保留原样
+        u = u + "/v1"
+    return u.rstrip("/")
+
+
+class ProviderConfig(BaseModel):
+    id: str = "default"
+    role: str = "executor"  # executor | reflector | evaluator
+    base_url: str
+    model_name: str
+    api_key: str = ""       # 仅供测试直接注入; 日常使用请留空并配置 api_key_env
+    api_key_env: str = ""   # 密钥所在环境变量名(推荐)
+    temperature: float = 0.2
+    max_tokens: int = 2048
+    timeout_s: int = 120
+    param_whitelist: list[str] = Field(
+        default_factory=lambda: ["temperature", "max_tokens", "stream", "top_p"])
+    capabilities: ProviderCapabilities = Field(default_factory=ProviderCapabilities)
+
+    @field_validator("base_url")
+    @classmethod
+    def _norm(cls, v: str) -> str:
+        return normalize_base_url(v)
+
+    @property
+    def resolved_api_key(self) -> str:
+        """运行时解析密钥: 优先直填(测试), 否则读 api_key_env 指向的环境变量。"""
+        if self.api_key:
+            return self.api_key
+        return os.environ.get(self.api_key_env, "") if self.api_key_env else ""
+
+    @property
+    def endpoint(self) -> str:
+        return self.base_url + "/chat/completions"
+
+
+class HarnessConfig(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    version: int = CONFIG_VERSION
+    workspace_root: str = ""   # 授权工作区(空=当前目录)
+    data_dir: str = ""         # 空=~/.learning-harness/data
+    max_turns: int = 50
+    max_tool_calls: int = 100
+    request_timeout_s: int = 120
+    tool_timeout_s: int = 120
+    run_timeout_s: int = 1800
+    retry_max: int = 2
+    retry_backoff_s: float = 2.0
+    context_limit_tokens: int = 32_000
+    reserved_output_tokens: int = 2048
+    memory_budget_chars: int = 3000
+    reflection_enabled: bool = True
+    reflection_max_calls: int = 3
+    approval_policy: str = "dangerous"  # dangerous | all | yolo
+    providers: list[ProviderConfig] = Field(default_factory=list)
+    freehand_exe: str = ""  # 可选: 委托编码任务给 freehand-rs
+    disabled_tools: list[str] = Field(default_factory=list)  # 用户禁用的工具
+
+    @field_validator("approval_policy")
+    @classmethod
+    def _policy(cls, v: str) -> str:
+        if v not in ("dangerous", "all", "yolo"):
+            raise ValueError("approval_policy 必须是 dangerous | all | yolo")
+        return v
+
+    # ── 读写 ──
+    @classmethod
+    def load(cls, path: str | None = None) -> "HarnessConfig":
+        candidates = [path] if path else [
+            os.environ.get("LEARNING_HARNESS_CONFIG"), str(config_path())]
+        for c in candidates:
+            if c and os.path.isfile(c):
+                raw = json.load(open(c, encoding="utf-8"))
+                cfg = cls(**raw)
+                cfg._source_path = c
+                return cfg
+        cfg = cls()
+        cfg._source_path = None
+        return cfg
+
+    def save(self, path: str | None = None) -> str:
+        """写配置文件。直填的 api_key 一律清空——密钥不落配置文件。"""
+        target = path or str(config_path())
+        data = self.model_dump()
+        for p in data.get("providers", []):
+            p["api_key"] = ""
+        target_path = Path(target)
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        target_path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        self._source_path = target
+        return target
+
+    # ── 派生 ──
+    def resolved_workspace(self) -> str:
+        return str(Path(self.workspace_root or os.getcwd()).resolve())
+
+    def resolved_data_dir(self) -> str:
+        return self.data_dir or str(default_data_dir())
+
+    def executor(self) -> ProviderConfig | None:
+        for p in self.providers:
+            if p.role == "executor":
+                return p
+        return self.providers[0] if self.providers else None
+
+    def reflector(self) -> ProviderConfig | None:
+        """独立反思模型(MOD-006): 未配置则回退执行模型。"""
+        for p in self.providers:
+            if p.role == "reflector":
+                return p
+        return self.executor()
+
+    def redacted(self) -> dict:
+        d = self.model_dump()
+        for p in d.get("providers", []):
+            if p.get("api_key"):
+                p["api_key"] = "***REDACTED***"
+        return d
+
+    @property
+    def source_path(self):
+        return getattr(self, "_source_path", None)

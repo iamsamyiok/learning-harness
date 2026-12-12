@@ -1,0 +1,156 @@
+# Architecture
+
+How learning-harness is put together: modules, state machines, data model, events and extension points. Requirement identifiers (`RUN-008`, `MEM-005`, …) refer to [`development-plan-v2.md`](development-plan-v2.md).
+
+## One path, two front-ends
+
+```
+            CLI (main.py)                 Web UI + HTTP API (api/app.py)
+                   └──────────────┬──────────────┘
+                                  ▼
+                    application/run_service.py  — Harness
+              (the tested main path; both front-ends call exactly this)
+                                  │
+      ┌───────────────┬───────────┼──────────────┬──────────────────┐
+      ▼               ▼           ▼             ▼                  ▼
+  memory/retriever  harness/   evaluation/   learning/        governance/
+  (inject approved  orchestrator acceptance   trajectory →     approve · reject
+   memories)        + policy   (deterministic) reflector →      · revoke · rollback
+                    engine +   verification   proposals         · retire · promote
+                    tools/                                        · expiry
+      │                                                            │
+      └──────────────────────┬─────────────────────────────────────┘
+                             ▼
+                 persistence/  — SQLite (WAL), versioned migrations,
+                                 append-only events, repositories,
+                                 export · backup · replay
+```
+
+`Harness.execute()` is the whole loop: task → retrieval → controlled execution → acceptance → experience record → reflection → candidate proposals. `Harness.resume()` continues a run that is waiting for the user from a saved message snapshot.
+
+## Execution loop (`harness/orchestrator.py`)
+
+Each turn:
+
+1. Check budgets (turns, wall-clock) and the cancel flag.
+2. Trim old tool results if the context estimate exceeds `context_limit_tokens` (system prompt and goal are never trimmed).
+3. Call the model. Retryable provider errors are retried up to `retry_max` with exponential backoff; non-retryable ones (auth, quota, bad response) fail immediately.
+4. Parse the answer as exactly one JSON action. Malformed output gets one correction request, then the run fails (`ACTION_PARSE_ERROR`).
+5. `final` → done. `ask_user` → ask the confirm callback; without an answer the run returns `waiting_user`.
+6. `tool_call` → the three-step gate:
+   - **Registered?** Unknown tools do not run.
+   - **Policy** (`PolicyEngine.decide`): `deny` / `allow` / `approval_required`. In non-interactive use an approval that cannot be asked is a refusal.
+   - **Replay guard**: a call whose previous result was `uncertain` is not repeated automatically; the model is told to verify with a read-only tool first.
+7. Emit `tool.execution_intended` and `tool.execution_started` *before* running the tool, then exactly one of `tool.execution_succeeded | failed | uncertain`. A side-effecting tool that times out is `uncertain`, not `failed`.
+8. Return the observation wrapped in `<untrusted_data>`. Identical repeated calls and results trigger stall detection.
+
+The reported `tool_calls` counts calls that actually started executing; calls the model proposed but that were refused do not inflate it (they still consume the proposal budget).
+
+## Three independent gates
+
+| Gate | Question | Where |
+|---|---|---|
+| Action permission | May this tool call run now? | `PolicyEngine` + user approval |
+| Learning publish | May this candidate become memory? | `GovernanceService.approve` (human only) |
+| Policy safety | Is the candidate itself valid and non-conflicting? | `ProposalService` (evidence, skill structure, novelty, conflict) |
+
+Passing one never implies passing another: a perfectly executed run can produce an invalid candidate; an approved candidate can be revoked later without touching the run record.
+
+## State machines (`core/enums.py`)
+
+**Run** (stored record): `queued → running → succeeded | failed | cancelled | interrupted`, with `running ↔ waiting_user`, `running → waiting_approval` and `recovery_pending` for restart handling. `RunRepo.set_status` rejects any transition not in `RUN_TRANSITIONS` (`RUN_ILLEGAL_TRANSITION`).
+
+**ToolCall**: `proposed → permission_denied | pending_approval | approved → execution_intended → execution_started → succeeded | failed | uncertain`.
+
+**Proposal**: `draft → validating → validated | validation_failed`; `validated | pending_review → approved | rejected | revision_requested`; `approved → active | monitored | rolled_back`; `active → deprecated | rolled_back`.
+
+The orchestrator's *result status* is a separate vocabulary — `done | waiting_user | cancelled | budget | stalled | error` — mapped to run states in `run_service.STATUS_TO_RUN`.
+
+## Learning pipeline
+
+```
+timeline + tool calls ──► build_trajectory()  ──► "[step_N] event …" / "[call <id>] tool …" / "[result] …"
+                                                   valid_ref_set = every citable id
+       should_reflect()?  value gate: failed / unverified / ≥ 2 executed tool calls; no reflection when the model never answered
+                                                   │
+                              Reflector.reflect() ─┤ one model call; output validated against ReflectionOutput;
+                                                   │ refs not in valid_ref_set are dropped and recorded as dropped_refs
+                                                   ▼
+                           ProposalService.submit()
+                             ├─ check_evidence          observations must cite real refs
+                             ├─ check_proposal_evidence candidate must cite real refs, have content and a scope
+                             ├─ _check_skill           skill ⇒ ≥ 1 step, every step uses a registered tool
+                             ├─ check_novelty          duplicate of existing memory ⇒ "merged_support", not a new entry
+                             ├─ check_conflict         opposite type + overlapping topic ⇒ flagged for the human
+                             └─ evidence_level capped at E1
+                                                   ▼
+                                   pending_review  ──approve──►  active memory (version 1)
+```
+
+`BatchInduction` (library only, not wired into the CLI) generalises failure signatures across runs at support ≥ 3.
+
+## Memory and retrieval (`memory/retriever.py`)
+
+A memory item has a type (`fact | constraint | heuristic | failure_pattern | preference`), a scope (`task_types`, `tools`, `preconditions`), a version, and per-version content (`content`, `evidence_level`, promotion record).
+
+Retrieval: load `active` items → drop expired → **scope check** → rank → pack into `memory_budget_chars` → log.
+
+- With an explicit `--task-type`, `task_types` must contain it. Without one, scope keywords are matched against the goal text.
+- Ranking keeps the dimensions separate instead of collapsing them into one "trust" number:
+  `score = 0.40·relevance + 0.25·evidence + 0.15·utility + 0.20·support − risk_penalty`
+  with `utility = (verified + 1) / (verified + regressions + 2)` (0.5 when nothing is recorded), and `risk_penalty = 0.5` after any observed regression.
+- Injected text is wrapped in `<untrusted_memory>` and introduced as reference, not instruction.
+- "Injected", "verified after injection" and "independent support runs" are three different counters.
+
+`memory/vector.py` defines a `VectorRetriever` interface with a full-text fallback; no embedding provider is bundled.
+
+## Evaluation (`evaluation/`)
+
+- `AcceptanceCriteria.evaluate` runs every criterion against the workspace and the reply; an evaluator crash counts as a failed check. `verified_success` only when all pass; no criteria ⇒ `passed = None`.
+- `ExperimentRunner.run_paired` runs each benchmark task twice per repeat — baseline without memory, candidate with memory — in separate workspaces and alternating order, then writes a JSON report.
+- `learning_effectiveness_report` refuses weak claims: `无法评估` (nothing injected), `探索性` (n < 10), `初步有效` / `退化` / `效果不确定`.
+
+## Persistence (`persistence/`)
+
+SQLite in WAL mode. Schema changes are append-only migrations in `database.MIGRATIONS`; idempotent extra columns are declared in `EXTRA_COLUMNS`.
+
+| Table | Purpose |
+|---|---|
+| `runs`, `run_steps` | Run records and status history |
+| `events` | Append-only timeline (the source of truth for what happened) |
+| `tool_calls`, `tool_observations` | Every proposed call and its outcome text |
+| `model_calls` | Per-call model, usage, latency |
+| `learning_proposals` | Candidates with payload, source refs, status and validation result |
+| `approvals` | Approve / reject / revoke / rollback / retire / promote audit trail |
+| `memory_items`, `memory_versions` | Memory and its full version history (FTS5 trigram index with LIKE fallback) |
+| `retrieval_logs` | What was ranked, injected and skipped per run |
+| `evaluations`, `experiences` | Acceptance results and user feedback; one experience per run |
+| `experiments` | Paired benchmark runs |
+
+`export` redacts sensitive keys and writes JSON; `backup` copies the database through the SQLite backup API and records its SHA-256; `restore` verifies the hash first and keeps the pre-restore file; `replay` rebuilds a read-only view of a run.
+
+### Crash recovery
+
+`Harness.recover()` runs at CLI start-up. For each run still `running`, it looks at the last `run.owner` event (`pid`, `host`). If the owner is a live process on this machine, the run is left alone; otherwise in-flight tool calls are marked `uncertain`, a `run.interrupted` event is written and the run becomes `interrupted`. No side effect is ever replayed.
+
+## Providers (`providers/`)
+
+`ChatProvider` speaks only `POST {base_url}/chat/completions` with `messages` and `stream=false`. Request parameters are the intersection of a whitelist and the provider's declared capabilities. `usage` is reported as given; missing fields are `"unknown"`, never estimated.
+
+HTTP errors are classified by status **and** the server's message: a 429 whose body says `insufficient balance` is `MODEL_QUOTA_EXHAUSTED` (not retried, with a "switch provider" hint); other 429s are `MODEL_RATE_LIMIT` (retried with backoff). Error objects carry `message_safe` only.
+
+`sse.py` provides a streaming client (tested, not wired into the CLI).
+
+## Security boundaries
+
+- **Path scope** — `resolve_in_workspace` resolves the real path and requires it to be a child of the workspace root (blocks `..`, same-prefix siblings, symlink escapes).
+- **No arbitrary code** — `safe_eval` walks a whitelisted AST only; `calculator` is the only expression evaluator; there is no shell tool.
+- **Approval** — overwriting needs it; free-form arguments containing dangerous text need it; `--yolo` disables it for one run.
+- **Local API** — `TrustedHostMiddleware` (localhost only), writes must be `application/json` and same-origin.
+- **Secrets** — `ProviderConfig` stores `api_key_env`, not the key; `HarnessConfig.save()` strips any `api_key`; exports redact; the test-suite asserts that keys never appear in config, logs, exports or error messages.
+
+## Extending
+
+- **A tool**: decorate a function with `@tool(...)` in `tools/workspace.py` or pass it in `ToolRegistry(extra_tools=…)`. Declare `risk`, `side_effects`, `approval` and `idempotent` honestly — the policy engine and the uncertain-timeout rule depend on them.
+- **A provider**: any OpenAI-compatible endpoint via `--preset custom` or `config.json` `providers[]`; declare `capabilities` for incompatible parameters.
+- **A front-end**: call `learning_harness.application.run_service.Harness` — the same path the CLI and API use — and inject `provider_factory` / `reflector_factory` for tests.

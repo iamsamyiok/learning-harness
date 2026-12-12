@@ -1,0 +1,223 @@
+# -*- coding: utf-8 -*-
+"""真实命令行端到端: 起一个本地的 OpenAI 兼容模拟服务, 用真正的 learning-harness 命令走完
+小白第一次上手的完整流程: setup → doctor → run → proposals → approve → memory → 再 run(注入)。
+不使用脚本化对象 —— 配置文件、keys.env、SQLite、HTTP 请求全是真实发生的。"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+
+class _MockModel(BaseHTTPRequestHandler):
+    """按调用顺序返回预设内容; 反思请求(轨迹里带 [step_N])按轨迹生成一条带真实证据的候选。"""
+
+    def log_message(self, *a):  # 安静
+        pass
+
+    def _send(self, code: int, payload: dict) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path.rstrip("/").endswith("/models"):
+            return self._send(200, {"object": "list", "data": [{"id": "mock-model", "object": "model"}]})
+        self._send(404, {"error": {"message": "not found"}})
+
+    def do_POST(self):
+        raw = self.rfile.read(int(self.headers.get("Content-Length", 0) or 0))
+        if self.headers.get("Authorization") != "Bearer unit-test-key":
+            return self._send(401, {"error": {"message": "bad key"}})
+        req = json.loads(raw or b"{}")
+        self.server.requests.append(req)
+        if req.get("max_tokens", 999) <= 16:          # doctor 的极小对话探测: 不消耗剧本
+            return self._send(200, {"choices": [{"message": {"role": "assistant", "content": "pong"}}]})
+        last = str(req["messages"][-1].get("content", "")) if req.get("messages") else ""
+        if last.startswith("TRAJECTORY:"):            # 反思请求(注意: 工具结果里也有 [step_N], 不能用它判断)
+            if not self.server.reflection_title:
+                return self._send(500, {"error": {"message": "unexpected second reflection call"}})
+            ref = re.search(r"\[(step_\d+)\]", last).group(1)
+            content = json.dumps({
+                "summary": "s", "learning_value": "low",
+                "observations": [{"claim": "tool ran", "claim_type": "observed", "evidence_refs": [ref]}],
+                "hypotheses": [],
+                "proposals": [{"type": "rule", "title": self.server.reflection_title,
+                               "content": "写入文件前先用 workspace.list_files 确认目录结构",
+                               "scope": {"task_types": ["file_task"], "tools": ["workspace.write_file"]},
+                               "evidence_refs": [ref], "counterexamples": [], "evidence_level": "E1"}]},
+                ensure_ascii=False)
+            self.server.reflection_title = ""          # 只反射一次
+        else:
+            if not self.server.script:                # 剧本用完 = 程序发出了预期外的请求, 不许碰巧通过
+                return self._send(500, {"error": {"message": "mock script exhausted"}})
+            item = self.server.script.pop(0)
+            if isinstance(item, tuple):               # ("http 错误", 状态码, 响应体): 模拟真实渠道的错误
+                return self._send(item[0], item[1])
+            content = item
+        self._send(200, {"id": "mock", "object": "chat.completion", "model": "mock-model",
+                         "choices": [{"index": 0, "finish_reason": "stop",
+                                      "message": {"role": "assistant", "content": content}}],
+                         "usage": {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150}})
+
+
+@pytest.fixture
+def mock_model():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    srv = ThreadingHTTPServer(("127.0.0.1", port), _MockModel)
+    srv.daemon_threads = True
+    srv.requests, srv.script, srv.reflection_title = [], [], ""
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        yield srv
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def tool_call(name, **arguments):
+    return json.dumps({"type": "tool_call", "name": name, "arguments": arguments})
+
+
+FINAL = json.dumps({"type": "final", "content": "created notes/todo.md"})
+
+
+@pytest.fixture
+def lh(tmp_path, mock_model):
+    home, ws = tmp_path / "home", tmp_path / "ws"
+    exe = Path(sys.executable).parent / ("learning-harness.exe" if os.name == "nt" else "learning-harness")
+    cmd = [str(exe)] if exe.is_file() else [sys.executable, "-c", "from learning_harness.main import main; main()"]
+    env = {**os.environ, "LEARNING_HARNESS_HOME": str(home), "PYTHONIOENCODING": "utf-8"}
+    env.pop("LH_MOCK_KEY", None)
+
+    def run(*args, stdin: str | None = None, check=True):
+        p = subprocess.run(cmd + list(args), input=stdin, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", env=env, timeout=90, cwd=str(tmp_path))
+        if check and p.returncode != 0:
+            raise AssertionError(f"`learning-harness {' '.join(args)}` 退出码 {p.returncode}\n"
+                                 f"stdout:\n{p.stdout}\nstderr:\n{p.stderr}")
+        return p
+
+    return run, home, ws, mock_model
+
+
+def test_first_time_user_flow(lh):
+    run, home, ws, srv = lh
+    url = f"http://127.0.0.1:{srv.server_address[1]}/v1"
+
+    # 1) 配置: 密钥从标准输入进入, 只落在本机 keys.env
+    p = run("setup", "--preset", "custom", "--base-url", url, "--model", "mock-model",
+            "--env-name", "LH_MOCK_KEY", "--key-stdin", "--workspace", str(ws), stdin="unit-test-key\n")
+    assert "unit-test-key" not in p.stdout + p.stderr                     # 屏幕上绝不回显密钥
+    assert "unit-test-key" not in (home / "config.json").read_text(encoding="utf-8")
+    assert "LH_MOCK_KEY=unit-test-key" in (home / "keys.env").read_text(encoding="utf-8")
+    assert "一切正常" in p.stdout                                        # setup 末尾自动做了体检
+
+    # 2) 体检
+    assert "一切正常" in run("doctor").stdout
+
+    # 3) 第一次任务: 模型写文件 → 读回 → 结束; 之后反思产生一条学习候选
+    srv.script += [tool_call("workspace.write_file", path="notes/todo.md", content="- [ ] demo"),
+                   tool_call("workspace.read_file", path="notes/todo.md"), FINAL]
+    srv.reflection_title = "写文件前先确认目录"
+    p = run("run", "在工作区创建 notes/todo.md, 写入一条待办, 再读出来确认",
+            "--acceptance", json.dumps({"file_exists": {"path": "notes/todo.md"},
+                                        "file_contains": {"path": "notes/todo.md", "text": "demo"}}),
+            "--task-type", "file_task")
+    out_text = p.stdout
+    assert (ws / "notes" / "todo.md").read_text(encoding="utf-8") == "- [ ] demo"
+    assert "verified_success" in out_text and "注入记忆 0 条" in out_text
+    assert "1 条学习候选待审" in out_text and "写文件前先确认目录" in out_text
+    assert "learning-harness approve" in out_text                       # 告诉新手下一步做什么
+    assert srv.requests[0]["model"] == "mock-model" and "tools" not in srv.requests[0]   # 纯文本协议, 不用原生 tool_calls
+    assert (ws / ".lh-write-probe").exists() is False                   # 体检探针已清理
+    rid1 = re.search(r"(run_[0-9a-f]+)", out_text).group(1)
+    shown = run("show", rid1).stdout
+    assert "action.rejected" not in shown                                # 严格按剧本走完, 没有靠"纠正"蒙混
+    assert shown.count("tool.execution_succeeded") == 2
+
+    # 4) 审批之前: 候选待审, 记忆库为空
+    listing = run("proposals").stdout
+    assert "[pending_review]" in listing and "写文件前先确认目录" in listing and "证据 E1" in listing
+    assert "记忆库为空" in run("memory").stdout                 # 没批准 → 什么都没发布
+
+    # 5) 批准 → 进入记忆库
+    pid = re.search(r"^\s*(\S+)\s+\[pending_review\]", listing, re.M).group(1)
+    run("approve", pid, "--note", "看起来靠谱")
+    mem = run("memory").stdout
+    assert "写文件前先确认目录" in mem and "[active]" in mem and "证据 E1" in mem
+
+    # 6) 第二次同类任务: 经验被注入, 模型真的在请求里看到了它
+    srv.script += [FINAL]
+    p = run("run", "再创建一个 notes/other.md", "--task-type", "file_task", "--no-learn", "--json")
+    out = json.loads(p.stdout)
+    assert out["status"] == "done" and out["memory_injected"] and out["memory_skipped"] == {}
+    assert "<untrusted_memory>" in json.dumps(srv.requests[-1], ensure_ascii=False)
+    assert "unit-test-key" not in p.stdout                                        # JSON 输出里也没有密钥
+
+    # 7) 范围不符的任务: 说明为什么没注入, 而不是沉默
+    srv.script += [FINAL]
+    p = run("run", "分析这份数据", "--task-type", "data_analysis", "--no-learn")
+    assert "注入记忆 0 条" in p.stdout and "适用范围不符" in p.stdout and "--task-type" in p.stdout
+
+    # 8) 记录 / 导出 / 备份 都能用, 且导出物里没有密钥
+    rid = out["run_id"]
+    assert "evaluation.completed" in run("show", rid).stdout
+    run("export")
+    run("backup")
+    leaks = [str(f) for f in home.rglob("*") if f.is_file()
+             and f.name != "keys.env" and "unit-test-key" in f.read_bytes().decode("utf-8", "replace")]
+    assert leaks == []
+
+
+def test_cli_reports_model_errors_without_leaking_key_and_exits_nonzero(lh):
+    run, home, ws, srv = lh
+    run("setup", "--preset", "custom", "--base-url", f"http://127.0.0.1:{srv.server_address[1]}/v1",
+        "--model", "mock-model", "--env-name", "LH_MOCK_KEY", "--key-stdin", "--workspace", str(ws),
+        stdin="unit-test-key\n")
+    srv.script += [FINAL]
+    p = run("run", "hello", "--no-learn", "--json", check=False)
+    assert p.returncode == 0
+    # 模型连续两次输出非法内容 → 明确失败, 退出码非 0, 不假装完成
+    srv.script += ["garbage", "still garbage"]
+    p = run("run", "hello again", "--no-learn", check=False)
+    assert p.returncode != 0 and "ACTION_PARSE_ERROR" in p.stdout
+    assert "unit-test-key" not in p.stdout + p.stderr
+
+
+def test_cli_quota_exhausted_tells_a_beginner_what_to_do(lh):
+    run, home, ws, srv = lh
+    run("setup", "--preset", "custom", "--base-url", f"http://127.0.0.1:{srv.server_address[1]}/v1",
+        "--model", "mock-model", "--env-name", "LH_MOCK_KEY", "--key-stdin", "--workspace", str(ws),
+        stdin="unit-test-key\n")
+    srv.script += [(429, {"error": {"message": "insufficient balance"}})]   # 真实渠道额度用完时的响应
+    p = run("run", "hello", check=False)
+    assert p.returncode != 0 and "MODEL_QUOTA_EXHAUSTED" in p.stdout
+    assert "insufficient balance" in p.stdout and "重试没有用" in p.stdout and "--preset" in p.stdout
+    assert "no_model_response" in p.stdout
+    task_calls = [r for r in srv.requests if r.get("max_tokens", 999) > 16]   # 不算 setup/doctor 的探测
+    assert len(task_calls) == 1                  # 不重试、不反思: 不白白消耗时间
+
+
+def test_missing_key_is_explained_not_crashed(lh):
+    run, home, ws, srv = lh
+    run("setup", "--preset", "custom", "--base-url", f"http://127.0.0.1:{srv.server_address[1]}/v1",
+        "--model", "mock-model", "--env-name", "LH_GONE_KEY", "--key-stdin", "--workspace", str(ws),
+        stdin="unit-test-key\n")
+    os.remove(home / "keys.env")           # 密钥文件丢了
+    p = run("run", "hello", "--no-learn", check=False)
+    assert p.returncode != 0 and "LH_GONE_KEY" in p.stderr + p.stdout and "--setup" in p.stderr + p.stdout
+    assert "Traceback" not in p.stderr

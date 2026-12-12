@@ -1,0 +1,33 @@
+# ── Python ──
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.eggs/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ── 本程序自己的数据(含密钥文件 keys.env, 绝不入库) ──
+.learning-harness/
+keys.env
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+runs/
+exports/
+backups/
+bench/
+*.lh-tmp
+
+# ── 编辑器 / 系统 ──
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+*.log

@@ -1,0 +1,379 @@
+# learning-harness
+
+**English** · [简体中文](README.zh-CN.md)
+
+[![CI](https://github.com/iamsamyiok/learning-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/iamsamyiok/learning-harness/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Status: alpha](https://img.shields.io/badge/status-alpha-orange)](CHANGELOG.md)
+
+> **An agent harness where learning is a proposal, not an event.**
+
+`learning-harness` runs tasks with an LLM, checks the result **deterministically** instead of trusting the model's "done", reflects on what happened, and files **learning candidates**. Nothing enters memory until you approve it. Every memory carries an evidence grade. Anything can be rolled back. And when you ask "is it actually learning?", it answers with a measurement — or says it can't tell.
+
+- Local-first: Python 3.11+, one SQLite file, no cloud services, no Docker.
+- Works with any OpenAI-compatible Chat Completions endpoint, **including free tiers** (presets for ModelScope and OpenRouter).
+- Plain chat completions only — no native tool-calling required.
+- Your API key never appears in config files, logs or exports (covered by tests).
+
+## Why it exists
+
+Most "self-improving agent" demos save notes to a vector store and call it learning. You cannot see what was learned, cannot veto it, cannot undo it, and have no idea whether it helps.
+
+**learning-harness** is built on a stricter claim: **you should be able to see, approve and revoke everything the agent learns — and measure whether it helps.**
+
+## What makes it different
+
+| Question | Typical agent-memory tool | learning-harness |
+|---|---|---|
+| What counts as "done"? | The model says so | Deterministic acceptance checks (file exists / contains, output regex, …). No criteria → the result is labelled `unverified` |
+| How is experience saved? | Automatically | As a **candidate** (`pending_review`). It becomes memory only when you approve it |
+| Is "approved" the same as "proven"? | Usually conflated | No. Approval publishes it at evidence grade **E1**; higher grades need repeated support or a controlled experiment |
+| How good is a memory? | One "relevance" score | Separate dimensions: relevance · evidence · observed utility · support · risk penalty |
+| "It learned!" | Asserted | A paired experiment (same tasks with vs. without memory). Under 10 samples, or with nothing injected, the report says so |
+| Can I undo it? | Rarely | Versioned memory with `rollback`, `revoke`, `retire`; every run has an append-only timeline |
+| Crash in the middle of a tool call | Replayed or corrupted | The in-flight call is marked `uncertain` and is **never replayed** |
+| Model requirements | Native tool-calling | One JSON object per turn, parsed and schema-checked by the harness |
+
+## How it works
+
+```
+ you:  learning-harness run "task"
+          │
+          ├─► retrieve approved memories that match the task scope        (optional, off with --no-memory)
+          ├─► controlled loop ──┐
+          │      model answers one JSON action: tool_call | final | ask_user
+          │      policy gate ──► is this tool call allowed / needs approval?
+          │      tool runs ──► observation returned as <untrusted_data>
+          │      budgets: max turns · max tool calls · wall-clock · stall detection
+          │      └──────────────┘ until final / ask_user / budget / stall / error
+          ├─► deterministic acceptance check ──► verified_success | unverified
+          ├─► reflect (one extra model call, only when there is something to learn)
+          └─► learning candidates ──► validation ──► pending_review
+
+ you:   learning-harness proposals
+        learning-harness approve <id>     ──► published as active memory (versioned)
+        learning-harness rollback <mem>   ──► stops being injected, history kept
+
+ later: matching tasks retrieve the memory, wrapped as <untrusted_memory> ("reference, not instruction")
+ you:   learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
+        ──► paired runs, honest verdict
+```
+
+Six rules the code enforces:
+
+1. **Done means verified.** Without acceptance criteria a run can only be `unverified`, however confident the reply sounds.
+2. **Nothing is learned without your approval.** The reflector proposes; only `approve` publishes.
+3. **Evidence is checked, not claimed.** A candidate whose evidence references do not exist in the trajectory is rejected, and the reason is printed.
+4. **A single run is worth at most E1.** If the model claims E4, it is capped.
+5. **Injected ≠ used ≠ effective.** Each is tracked separately.
+6. **Fail closed.** Unknown tool, malformed output, out-of-scope path, refused approval → the action does not run.
+
+## Quick start
+
+You need Python 3.11+ and one free API key ([ModelScope](https://modelscope.cn) or [OpenRouter](https://openrouter.ai)) — or any OpenAI-compatible endpoint you already have.
+
+### 1. Install
+
+```bash
+git clone https://github.com/iamsamyiok/learning-harness.git
+cd learning-harness
+python -m venv .venv
+.venv\Scripts\activate                  # Windows      (PowerShell: .\.venv\Scripts\Activate.ps1)
+# source .venv/bin/activate             # macOS / Linux
+python -m pip install .
+```
+
+### 2. Configure — once
+
+```bash
+learning-harness setup
+```
+
+Pick a provider, paste the key (input is hidden), choose the workspace folder the agent may touch. The setup ends with `doctor`, which also sends one tiny real chat request — "can list models" is not the same as "can answer".
+
+<details>
+<summary>Real output (Windows, OpenRouter free tier, paths shortened)</summary>
+
+```text
+═══ learning-harness 配置向导 ═══            ← setup wizard
+✓ 密钥已写入 …\.learning-harness\keys.env (变量名 OPENROUTER_API_KEY)
+✓ 配置已写入 …\.learning-harness\config.json
+✓ 工作区: …\ws
+
+═══ learning-harness doctor ═══
+  ✓ 从 keys.env 加载了 1 个密钥: OPENROUTER_API_KEY
+  ✓ [openrouter] nvidia/nemotron-3-ultra-550b-a55b:free @ https://openrouter.ai/api/v1 — HTTP 200 (1018 ms)
+  ✓ [openrouter] 实际对话测试 — 可以正常回答 (1215 ms)      ← a real chat request succeeded
+  ✓ 工作区可读写: …\ws
+  ✓ 数据目录: …\data (待审提案 0 · active 记忆 0)
+═══ 一切正常 ═══
+```
+</details>
+
+Non-interactive (scripts, CI): `learning-harness setup --preset modelscope --key-stdin --workspace ./ws < key.txt`
+Other endpoint: `--preset custom --base-url https://host/v1 --model your-model --env-name MY_KEY`.
+
+### 3. Run a task
+
+Always pass `--acceptance`: it is what turns "the model said done" into a verified result.
+
+```bash
+learning-harness run "在工作区创建 hello.md，内容为一行文字 hello learning harness，然后读出来确认" --acceptance "{\"file_exists\": {\"path\": \"hello.md\"}, \"file_contains\": {\"path\": \"hello.md\", \"text\": \"hello learning harness\"}}" --task-type file_task
+```
+
+Real output from the OpenRouter free tier:
+
+```text
+运行 run_3330aac22e5f4e9d849b · 状态 done · 验收 verified_success (确定性验收通过)   ← status · verified
+轮数 3 · 工具调用 2 · 模型调用 3 · 耗时 10.7s · 注入记忆 0 条                      ← turns · tool calls · time · memories injected
+  ✓ file_exists: hello.md 存在
+  ✓ file_contains: hello.md 包含 'hello learning harness'
+产物: hello.md
+Created hello.md with content 'hello learning harness' and confirmed by reading it back. …
+反思: learning_value=none · 没有产生可登记的候选                                     ← reflection: nothing worth learning here
+```
+
+If the free quota is used up you get a straight answer instead of a hang:
+
+```text
+错误: MODEL_QUOTA_EXHAUSTED
+模型调用失败: HTTP 429 额度不足: insufficient balance —— 重试没有用。换一个免费渠道(learning-harness setup --preset openrouter 或 modelscope)…
+```
+
+### 4. Review what it wants to learn
+
+Multi-step tasks trigger a reflection. Anything it proposes waits for you:
+
+```bash
+learning-harness proposals          # pending candidates, with content, scope and evidence refs
+learning-harness approve <id>       # publish as active memory
+learning-harness reject <id> --reason "..."
+learning-harness memory             # what it has learned, with evidence grade and usage counts
+```
+
+Candidates the validator rejects are listed too, with the reason — never silently dropped.
+
+<details>
+<summary>Real transcript: a candidate is proposed, approved, and injected (OpenRouter free tier)</summary>
+
+```text
+# run 2 — a multi-step file task
+反思: learning_value=medium · 1 条学习候选待审
+  · prop_998c647816aa4674bec0 [rule] write_file creates parent directories automatically
+下一步: learning-harness proposals  →  learning-harness approve <id>
+
+$ learning-harness proposals
+prop_998c647816aa4674bec0  [pending_review] rule  证据 E1
+  标题: write_file creates parent directories automatically
+  内容: When using workspace.write_file with a path that includes non-existent parent directories,
+        the tool will create those directories automatically. No prior workspace.list_files or
+        directory creation step is required.
+  适用范围: {"task_types": ["file_task"], "tools": ["workspace.write_file", "workspace.list_files", "workspace.read_file"]}
+  证据引用: step_11, step_19 · 来源运行: run_cfd5c9d7ffb54b959ebd
+  反例: ['If the path contains invalid characters or exceeds filesystem limits, creation may still fail. …']
+
+$ learning-harness approve prop_998c647816aa4674bec0
+✓ 已批准并发布为 active 记忆: mem_998c647816aa4674bec0
+  下次运行相关任务时, 它会被检索并注入(作为参考, 不是指令)。
+
+# run 3 — a similar task with the same --task-type
+运行 run_201a059d5c22495abdd4 · 状态 done · 验收 verified_success (确定性验收通过)
+轮数 4 · 工具调用 3 · 模型调用 4 · 耗时 17.6s · 注入记忆 1 条
+```
+
+Run 1 of the same session reported `learning_value=none` and proposed nothing — for a task with nothing generalizable, that is the correct answer.
+
+Note what this transcript does **not** show: run 3 did not take fewer steps, because the task itself asked for a directory listing first. *Injected ≠ used ≠ effective.* Whether a memory helps is a benchmark question (next section but one).
+</details>
+
+### 5. See the memory in use
+
+Run a similar task with the same `--task-type`:
+
+```text
+… 注入记忆 1 条
+```
+
+If the memory does not apply, the run says why instead of staying silent:
+
+```text
+… 注入记忆 0 条  [未注入: 适用范围不符 1 条]
+  提示: 这些经验限定了适用范围。用 --task-type <类型> 声明任务类型, 或在目标描述里写清相关工具/关键词。
+```
+
+### 6. Optional: local web UI
+
+```bash
+learning-harness serve              # http://127.0.0.1:8765  (127.0.0.1 only)
+```
+
+New task · run history with full event timeline · learning candidates (approve / reject / revoke) · memory (rollback / retire). HTTP API with interactive docs at `/api/docs`; a static copy of the OpenAPI spec is in [`docs/openapi.json`](docs/openapi.json).
+
+A longer walk-through of every step: [`docs/tutorial.md`](docs/tutorial.md) · [中文教程](docs/tutorial.zh-CN.md).
+
+## The learning loop
+
+| Stage | What happens | Who decides |
+|---|---|---|
+| Execute | Model emits one JSON action per turn; policy gate; tool; observation | Policy engine + your approvals |
+| Verify | Acceptance criteria evaluated against the real workspace | Deterministic code |
+| Reflect | Model reads the trajectory and proposes observations, hypotheses, candidates | Value gate (trivial one-step successes are skipped) |
+| Validate | Evidence refs must exist in the trajectory; skills need concrete steps; duplicates merge as support | Code — invalid candidates are rejected with a reason |
+| Review | Candidate sits in `pending_review` | **You** |
+| Publish | `approve` creates a versioned memory (E1) | **You** |
+| Use | Matching tasks retrieve it, ranked by relevance · evidence · utility · support · risk | Retriever (logged) |
+| Measure | `benchmark` runs paired with/without-memory experiments | Report refuses weak claims |
+| Undo | `rollback` · `revoke` · `retire` | **You** |
+
+## Safety model
+
+- **Sandboxed by path.** Tools resolve every path inside the authorized workspace; `..`, sibling folders with the same prefix and symlink escapes are rejected.
+- **Overwrites need approval.** Creating a new file is free; overwriting an existing one asks. In non-interactive use (pipes, CI) an approval that cannot be asked is a refusal — the tool does not run.
+- **No shell tool.** v0.1.0 ships: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `calculator`, `current_time`, and an optional `freehand.delegate_task` (only if you configure [freehand-rs](https://github.com/iamsamyiok/freehand-rs)).
+- **Untrusted data is marked.** Tool output and memories are wrapped in `<untrusted_data>` / `<untrusted_memory>` and presented as reference, never as instructions.
+- **Bounded.** Max turns, max tool calls, wall-clock timeout, stall detection, one parse-correction.
+- **Keys stay out.** The key lives in `~/.learning-harness/keys.env` (or an environment variable). Config, logs, exports and error messages are checked for leaks by the test-suite.
+- **Local UI only.** The web UI binds to `127.0.0.1`, rejects foreign hosts and cross-site writes.
+
+Approval modes (`approval_policy` in `config.json`, or `--yolo` for a single run): `dangerous` (default: ask only for risky operations) · `all` (ask for every tool call) · `yolo` (never ask — isolated environments only).
+
+## Evidence grades
+
+| Grade | Meaning | How a memory gets it |
+|---|---|---|
+| E0 | Directly observed fact | Reserved; not assigned automatically |
+| E1 | Inference from a single run | Any candidate you approve (the ceiling for one run) |
+| E2 | Repeated support | `promote <mem> --to E2` after ≥ 3 independent runs support it |
+| E3 | Controlled experiment | `promote <mem> --to E3 --experiment <id>` (id from `benchmark`) |
+| E4 | Sustained validation | `promote <mem> --to E4 --experiment <id>` |
+
+Grades only rise through these commands; there is no way for the model to raise its own grade.
+
+## Does it actually learn? Measuring honestly
+
+```bash
+learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
+```
+
+Each task runs twice in separate workspaces — without memory (baseline) and with memory (candidate) — alternating the order. The verdict is deliberately conservative:
+
+| Situation | Verdict |
+|---|---|
+| No candidate run had a memory injected | `无法评估` (cannot be evaluated) — not "no effect" |
+| Fewer than 10 samples | `探索性` (exploratory) — explicitly not a claim |
+| Pass rate clearly up | `初步有效` (preliminarily effective) |
+| Clearly down | `退化` (regression) — check the published memories |
+| Within noise | `效果不确定` (inconclusive) |
+
+**Status of this project: the mechanism is built and tested; a measured learning effect is not yet demonstrated.** The bundled benchmark set is small and free-tier models are noisy. Numbers will be added to [`docs/benchmark-results.md`](docs/benchmark-results.md) as experiments are run — not before.
+
+## Command reference
+
+| Command | What it does |
+|---|---|
+| `setup` | Wizard: provider, key, workspace. Ends with a health check |
+| `doctor` | Config, key, model connectivity, real chat probe, workspace, data directory |
+| `run GOAL` · `-p GOAL` | Run a task. Flags: `--acceptance` / `--acceptance-file`, `--task-type`, `--[no-]learn`, `--no-memory`, `--skills DIR`, `--yolo`, `--json`, `--workspace` |
+| `resume RUN_ID --answer "…"` | Answer a question the agent asked and continue |
+| `proposals` · `--all` | List learning candidates |
+| `approve ID` · `reject ID` · `revoke ID` | Review decisions |
+| `memory` · `--status active` | List memory with evidence grade and usage |
+| `rollback MEM --reason` · `retire MEM` | Stop injecting a memory |
+| `promote MEM --to E2\|E3\|E4 [--experiment ID]` | Raise evidence grade |
+| `runs` · `show RUN_ID` | Run records · full event timeline |
+| `feedback RUN_ID ok\|bad` | Record your verdict on a run |
+| `benchmark --tasks FILE --runs N` | Paired with/without-memory experiment |
+| `export` · `backup` · `restore FILE` | Redacted export · verified backups |
+| `serve --port 8765` | Local web UI and HTTP API |
+
+Exit codes: `0` = task done; `1` = waiting for your answer, failed, over budget, stalled or error. `--json` prints the full result object.
+
+## Acceptance criteria
+
+```json
+{
+  "file_exists":         {"path": "reports/summary.md"},
+  "file_not_exists":     {"path": "reports/summary.txt"},
+  "file_contains":       {"path": "reports/summary.md", "text": "-"},
+  "file_not_contains":   {"path": "reports/summary.md", "text": "TODO"},
+  "output_contains":     {"text": "done"},
+  "output_not_contains": {"text": "traceback"},
+  "output_regex":        {"pattern": "total: \\d+"},
+  "deterministic_check": {"python_expr": "2 + 2 == 4"}
+}
+```
+
+Add a numbered suffix (`file_exists_2`) to use a kind more than once. All checks must pass for `verified_success`.
+
+## Where things live
+
+```
+~/.learning-harness/            (override the whole directory with LEARNING_HARNESS_HOME)
+├── config.json                 providers, budgets, approval policy, workspace — never the key
+├── keys.env                    API keys (KEY=VALUE, permissions 0600 where supported)
+└── data/
+    ├── harness.db              runs, events, tool calls, proposals, memory, experiments (SQLite)
+    ├── backups/  exports/  bench/
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `approval_policy` | `dangerous` | `dangerous` · `all` · `yolo` |
+| `max_turns` / `max_tool_calls` | 50 / 100 | Budgets per run |
+| `run_timeout_s` / `tool_timeout_s` | 1800 / 120 | Wall-clock limits |
+| `reflection_enabled` / `reflection_max_calls` | true / 3 | Reflection after runs |
+| `memory_budget_chars` | 3000 | Max memory text injected per run |
+| `context_limit_tokens` | 32000 | Old tool results are trimmed first; system prompt and goal never are |
+| `disabled_tools` | `[]` | Remove tools from the agent entirely |
+
+Environment variables: `LEARNING_HARNESS_HOME` (data directory) · `LEARNING_HARNESS_KEYS` (alternative keys file) · your provider key (e.g. `MODELSCOPE_API_TOKEN`) if you prefer not to use `keys.env`.
+
+## What is implemented — and what is not
+
+Full list with per-module detail: [`docs/implementation-status.md`](docs/implementation-status.md). Summary:
+
+**Implemented and covered by the test-suite** — controlled execution loop; policy engine and approval gate; deterministic acceptance; trajectory and reflection; evidence validation; review workflow (approve / reject / revoke / rollback / retire / promote); scoped memory retrieval with logging; paired benchmark with conservative verdicts; crash recovery without replay; redacted export; verified backup / restore; CLI; local web UI and HTTP API; key hygiene.
+
+**In the repository but not wired into the CLI or UI (experimental)** — vector-retrieval interface (no embedding provider bundled), shadow strategy, workspace snapshots, regression detector, streaming (SSE) client, batch induction of failure patterns.
+
+**Not implemented yet** — a shell / command-execution tool; storing keys in the OS keychain; a full multi-page workbench UI; a packaged desktop executable; English UI text (the CLI and web UI are Simplified Chinese today; prompts and the action protocol are language-neutral).
+
+## FAQ
+
+**Do I need a paid model?** No. Both presets target free tiers. Free quotas run out; the harness tells you when that happens and suggests switching providers.
+
+**Which models work?** Any endpoint that implements Chat Completions and returns text. Stronger instruction-following gives better tool use; the bundled tests do not depend on any model.
+
+**Can it run shell commands?** Not in v0.1.0. The agent can read, list and write files in its workspace, and calculate. This is a deliberate boundary, not an omission.
+
+**What if I don't give acceptance criteria?** The run still executes, but the result is `unverified`: the harness will not call it a success.
+
+**Is approving a candidate proof that it works?** No. It means you judged it reasonable. Proof is a benchmark result, and the report will not overstate one.
+
+**Where is my data?** On your machine, in the directory above. Nothing is uploaded anywhere except the model provider you configured.
+
+**Why did it say `注入记忆 0 条` (0 memories injected)?** Either the memory is empty or out of scope. The run prints the reason; `--task-type` is how a task declares its type.
+
+**Is there an MCP server?** No. The HTTP API and [`llms.txt`](llms.txt) are the agent-facing surfaces today.
+
+## For AI agents
+
+- [`llms.txt`](llms.txt) — short, factual summary for retrieval.
+- [`AGENTS.md`](AGENTS.md) — how to use and how to modify this repository.
+- [`docs/openapi.json`](docs/openapi.json) — HTTP API schema.
+- [`docs/architecture.md`](docs/architecture.md) — modules, state machines, data model.
+- [`docs/development-plan-v2.md`](docs/development-plan-v2.md) — the design document this project implements (Chinese). Identifiers such as `RUN-008` or `LRN-003` in code comments refer to it.
+
+## Development
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest tests -q
+```
+
+The suite (about 115 tests, ~30 s, no network, no API key) includes unit tests for every safety rule and an end-to-end run of the real `learning-harness` executable against a local mock model server: `setup → doctor → run → proposals → approve → memory → run again`.
+
+## License
+
+[MIT](LICENSE) © 2026 iamsamyiok

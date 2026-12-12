@@ -1,0 +1,317 @@
+# 新手教程（简体中文）
+
+这份教程假设你**完全没有用过命令行 Agent 框架**。照着做，大约 10 分钟，你会得到：一个能执行文件任务、会提出学习候选、由你批准后才记住经验的本地 Agent。
+
+[English tutorial](tutorial.md)
+
+---
+
+## 0. 你需要准备什么
+
+| 需要 | 说明 |
+|---|---|
+| Python 3.11 或更新 | [python.org](https://www.python.org/downloads/) 下载安装。Windows 安装时请勾选 **Add python.exe to PATH** |
+| 一把免费的 API Key | 二选一：魔搭 ModelScope 或 OpenRouter（下面讲怎么拿） |
+| 一个放 Agent 工作文件的文件夹 | 例如 `D:\agent-workspace`，Agent 只能读写这个文件夹 |
+
+检查 Python 是否装好——打开终端，输入：
+
+```bash
+python --version
+```
+
+显示 `Python 3.11.x` 或更高即可。
+
+<details>
+<summary>终端怎么打开？</summary>
+
+- **Windows**：按 `Win + R`，输入 `cmd` 回车（或者 `powershell`）。
+- **macOS**：打开「终端」(Terminal)。
+- **Linux**：打开你的终端模拟器。
+</details>
+
+## 1. 拿一把免费 Key（二选一）
+
+| 渠道 | 怎么拿 Key | 适合谁 |
+|---|---|---|
+| **魔搭 ModelScope** | 打开 [modelscope.cn](https://modelscope.cn) → 注册/登录 → 右上角头像/账号菜单 → **访问令牌 (Access Token)** → 新建并复制 | 国内访问快 |
+| **OpenRouter** | 打开 [openrouter.ai](https://openrouter.ai) → 注册 → 右上角头像 → **Keys** → **Create Key** → 复制 | 有很多免费模型可选 |
+
+> Key 相当于密码。只粘贴进本程序的配置向导，不要发到聊天群或论坛。
+> 免费额度会用完；用完时程序会明确告诉你「额度不足」，而不是一直卡着。
+
+## 2. 下载并安装
+
+在终端里逐行执行（`#` 后面是说明，不用输入）：
+
+```bash
+git clone https://github.com/iamsamyiok/learning-harness.git   # 下载源码
+cd learning-harness                                              # 进入目录
+python -m venv .venv                                             # 创建独立的 Python 环境
+```
+
+激活这个环境：
+
+**Windows（cmd）**
+
+```bat
+.venv\Scripts\activate
+```
+
+**Windows（PowerShell）**
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+**macOS / Linux**
+
+```bash
+source .venv/bin/activate
+```
+
+激活成功后，命令行最前面会出现 `(.venv)`。然后安装：
+
+```bash
+python -m pip install .
+learning-harness --version        # 应显示 learning-harness 0.1.0
+```
+
+<details>
+<summary>没有 git？／ PowerShell 提示「禁止运行脚本」？</summary>
+
+**没有 git**：打开仓库页面 → 绿色 **Code** 按钮 → **Download ZIP** → 解压 → `cd` 进入解压后的目录。
+
+**PowerShell 禁止运行脚本**：最简单的办法是不激活，直接用完整路径调用程序，把后文的 `learning-harness` 全部换成 `.venv\Scripts\learning-harness.exe`。或者改用 cmd。
+</details>
+
+## 3. 配置（只需做一次）
+
+```bash
+learning-harness setup
+```
+
+你会看到：
+
+```text
+═══ learning-harness 配置向导 ═══
+两个渠道都免费, 选一个即可。密钥只写入本机 keys.env, 不会出现在配置文件或日志里。
+
+  1) ModelScope 魔搭(有免费额度)
+  2) OpenRouter(免费模型池)
+  3) 自定义 OpenAI 兼容接口
+选择 [1/2/3, 回车=1]:
+```
+
+1. **选渠道**：输入 `1` 或 `2`，回车。
+2. **拿 Key 的地址**：程序会打印一行「获取地址」，告诉你去哪里拿 Key。
+3. **粘贴 Key**：提示「粘贴 API Key(输入不回显):」时粘贴并回车。**屏幕上不会显示任何字符，这是正常的**（防止别人看到）。
+4. **工作区**：提示「授权工作区目录」时，输入第 0 步准备好的文件夹路径（例如 `D:\agent-workspace`），回车。Agent 只能读写这个文件夹。
+5. 配置结束会自动体检（`doctor`）。看到 `═══ 一切正常 ═══` 就成功了。
+
+体检长这样：
+
+```text
+═══ learning-harness doctor ═══
+  ✓ 从 keys.env 加载了 1 个密钥: OPENROUTER_API_KEY
+  ✓ [openrouter] nvidia/nemotron-3-ultra-550b-a55b:free @ https://openrouter.ai/api/v1 — HTTP 200 (1018 ms)
+  ✓ [openrouter] 实际对话测试 — 可以正常回答 (1215 ms)
+  ✓ 工作区可读写: …\ws
+  ✓ 数据目录: …\data (待审提案 0 · active 记忆 0)
+═══ 一切正常 ═══
+```
+
+注意第三行「实际对话测试」：程序真的发了一次极小的对话请求。因为「能连上」不代表「能回答」——额度用完时前者照样成功。
+
+以后随时可以再体检：`learning-harness doctor`。
+
+## 4. 跑第一个任务
+
+把下面这一整行复制到终端，回车（Windows 的 cmd 用 `^` 续行；这里写成一行最省事）：
+
+```bash
+learning-harness run "在工作区创建 hello.md，内容为一行文字 hello learning harness，然后读出来确认" --acceptance "{\"file_exists\": {\"path\": \"hello.md\"}, \"file_contains\": {\"path\": \"hello.md\", \"text\": \"hello learning harness\"}}" --task-type file_task
+```
+
+三个部分的意思：
+
+| 部分 | 作用 |
+|---|---|
+| 引号里的中文 | 任务目标 |
+| `--acceptance …` | **验收标准**：任务到底做没做成，由它用确定性规则检查，而不是听模型自己说 |
+| `--task-type file_task` | 任务类型。Agent 之后学到的经验会标注「适用于哪类任务」，靠它匹配 |
+
+这是 OpenRouter 免费模型上的真实输出：
+
+```text
+运行 run_3330aac22e5f4e9d849b · 状态 done · 验收 verified_success (确定性验收通过)
+轮数 3 · 工具调用 2 · 模型调用 3 · 耗时 10.7s · 注入记忆 0 条
+  ✓ file_exists: hello.md 存在
+  ✓ file_contains: hello.md 包含 'hello learning harness'
+产物: hello.md
+Created hello.md with content 'hello learning harness' and confirmed by reading it back. …
+反思: learning_value=none · 没有产生可登记的候选
+```
+
+怎么读：
+
+- **状态 done**：任务正常结束。
+- **验收 verified_success**：每一条验收标准都真实通过了（下面两行 ✓）。如果不写 `--acceptance`，这里会显示 **unverified（未提供验收标准 → 仅为模型自述）**。
+- **轮数 / 工具调用 / 模型调用**：这次任务用了多少资源。
+- **注入记忆 0 条**：目前记忆库是空的，所以没有可参考的经验。
+- **反思**：任务结束后，程序让模型回顾这次过程，看有没有值得记住的东西。这里它老实说「没什么可学的」。
+
+去你指定的工作区文件夹看一眼，`hello.md` 已经在那里了。
+
+## 5. 让它真的学到一条经验
+
+简单的任务学不到东西。跑一个**多步骤**任务（先看目录、再写文件、再读回）：
+
+```bash
+learning-harness run "在 notes/ 目录下新建 plan.md：先看一眼目录结构，再写入两条计划（每条以 - 开头），最后读回确认。" --acceptance "{\"file_exists\": {\"path\": \"notes/plan.md\"}}" --task-type file_task
+```
+
+这一次结尾可能变成：
+
+```text
+反思: learning_value=medium · 1 条学习候选待审
+  · prop_998c647816aa4674bec0 [rule] write_file creates parent directories automatically
+下一步: learning-harness proposals  →  learning-harness approve <id>
+```
+
+它发现了一条规律（「写文件时会自动创建父目录」），并且**只是提出了候选，没有自己记下来**。来看细节：
+
+```bash
+learning-harness proposals
+```
+
+```text
+prop_998c647816aa4674bec0  [pending_review] rule  证据 E1
+  标题: write_file creates parent directories automatically
+  内容: When using workspace.write_file with a path that includes non-existent parent directories, …
+  适用范围: {"task_types": ["file_task"], "tools": ["workspace.write_file", …]}
+  证据引用: step_11, step_19 · 来源运行: run_cfd5c9d7ffb54b959ebd
+  反例: ['If the path contains invalid characters or exceeds filesystem limits, creation may still fail. …']
+```
+
+| 字段 | 含义 |
+|---|---|
+| `[pending_review]` | 等你审批 |
+| `证据 E1` | 这条经验只来自**一次**运行。E1 是单次运行的上限，模型不能自己往上抬 |
+| `适用范围` | 只对这类任务、这些工具有参考价值 |
+| `证据引用` | 这条经验基于轨迹里的哪几步。如果模型编造了不存在的编号，这条候选会被直接拒绝 |
+| `反例` | 模型自己列出的「这条经验可能不成立的情况」 |
+
+觉得合理就批准：
+
+```bash
+learning-harness approve prop_998c647816aa4674bec0
+```
+
+```text
+✓ 已批准并发布为 active 记忆: mem_998c647816aa4674bec0
+  下次运行相关任务时, 它会被检索并注入(作为参考, 不是指令)。
+```
+
+```bash
+learning-harness memory          # 看看它学到了什么
+```
+
+不认同就拒绝：`learning-harness reject <id> --reason "不认同"`。
+
+## 6. 看到经验被用上
+
+再跑一个同类任务（**同样的 `--task-type file_task`**）：
+
+```bash
+learning-harness run "在 docs/ 目录下新建 guide.md：先看一眼目录结构，再写入两行说明（每行以 - 开头），最后读回确认。" --acceptance "{\"file_exists\": {\"path\": \"docs/guide.md\"}}" --task-type file_task --no-learn
+```
+
+```text
+运行 run_201a059d5c22495abdd4 · 状态 done · 验收 verified_success (确定性验收通过)
+轮数 4 · 工具调用 3 · 模型调用 4 · 耗时 17.6s · 注入记忆 1 条
+```
+
+**注入记忆 1 条**——你批准的那条经验，这次作为参考交给了模型。
+
+两点需要诚实说明：
+
+1. 这次并没有少走步骤，因为任务本身就要求「先看一眼目录」。**注入 ≠ 使用 ≠ 有效**。
+2. 如果换了任务类型，比如 `--task-type data_analysis`，这条经验不适用，会显示：
+   ```text
+   注入记忆 0 条  [未注入: 适用范围不符 1 条]
+     提示: 这些经验限定了适用范围。用 --task-type <类型> 声明任务类型, …
+   ```
+
+## 7. 改主意了怎么办
+
+| 你想要 | 命令 |
+|---|---|
+| 撤回一次批准（记忆停止注入，历史保留） | `learning-harness revoke <候选id> --reason "原因"` |
+| 回滚某条记忆 | `learning-harness rollback <记忆id> --reason "原因"` |
+| 让某条记忆先停用、但不删除 | `learning-harness retire <记忆id>` |
+| 看某次运行的完整过程（每一步事件） | `learning-harness show <运行id>` |
+| 看所有运行记录 | `learning-harness runs` |
+
+## 8. 网页界面（可选）
+
+```bash
+learning-harness serve
+```
+
+浏览器打开 [http://127.0.0.1:8765](http://127.0.0.1:8765)。四个标签页：
+
+- **新建任务**：填目标、验收标准（JSON）、任务类型，点「运行」。
+- **运行记录**：每次运行的状态；点运行编号可看完整事件时间线。
+- **学习候选**：批准 / 拒绝 / 撤销。
+- **记忆库**：回滚 / 退役。
+
+界面只在本机可访问（只监听 `127.0.0.1`）。按 `Ctrl + C` 停止。
+
+## 9. 常用命令速查
+
+| 命令 | 作用 |
+|---|---|
+| `learning-harness doctor` | 自检 |
+| `learning-harness -p "你的任务"` | `run` 的快捷方式 |
+| `learning-harness run "任务" --json` | 输出 JSON（给程序读） |
+| `learning-harness resume <运行id> --answer "回答"` | Agent 中途向你提问时，回答后继续 |
+| `learning-harness proposals --all` | 包括已被拒绝 / 已批准的候选 |
+| `learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5` | 测量「有没有记忆」到底差多少 |
+
+## 10. 文件都在哪
+
+```text
+C:\Users\<你>\.learning-harness\        （macOS / Linux: ~/.learning-harness/）
+├── config.json     配置（不含密钥）
+├── keys.env        你的 API 密钥 —— 不要分享这个文件
+└── data\
+    └── harness.db  所有运行记录、候选、记忆（一个 SQLite 数据库）
+```
+
+想彻底重来：关闭程序，删除整个 `.learning-harness` 文件夹，再运行一次 `learning-harness setup`。
+卸载：删除 `.learning-harness` 文件夹和 `learning-harness` 源码目录即可。
+
+## 11. 遇到问题
+
+| 现象 | 原因 | 怎么办 |
+|---|---|---|
+| `'python' 不是内部或外部命令` | Python 没装或没加入 PATH | 重新安装 Python，勾选 **Add python.exe to PATH**，重开终端 |
+| `找不到 learning-harness` | 虚拟环境没激活 | 回到第 2 步执行激活命令，或用完整路径 `.venv\Scripts\learning-harness.exe` |
+| 粘贴 Key 后屏幕没反应 | 输入不回显是设计如此 | 直接回车 |
+| `MODEL_QUOTA_EXHAUSTED … 额度不足` | 这个渠道的免费额度用完了 | **重试没用**。换渠道：`learning-harness setup --preset openrouter`（或 `modelscope`），或第二天再试 |
+| `MODEL_RATE_LIMIT … 限速` | 请求太频繁 | 程序会自动退避重试；仍失败就等一分钟再试 |
+| `MODEL_AUTH_ERROR … 认证/权限被拒` | Key 不对或过期 | 重新运行 `learning-harness setup` |
+| `未找到密钥 …` | `keys.env` 被删了 | 重新运行 `learning-harness setup` |
+| 验收显示 `unverified` | 没给 `--acceptance` | 加上验收标准（见第 4 步） |
+| `注入记忆 0 条 [未注入: 适用范围不符]` | 经验限定了任务类型，而任务类型对不上 | 运行时加上对应的 `--task-type` |
+| 状态 `waiting_user` | Agent 向你提问了 | `learning-harness resume <运行id> --answer "你的回答"` |
+| 模型输出不是合法 JSON | 模型没按格式回答 | 程序会自动纠正一次；仍失败则换一个指令遵循更好的模型 |
+
+## 12. 它不能做什么（v0.1.0）
+
+- **不能执行 shell 命令**。它只能列出、读取、写入工作区里的文件，以及做计算。这是有意划定的安全边界。
+- **批准 ≠ 证明有效**。批准只是「你认为合理」；是否真的有帮助，要靠 `benchmark` 实验。目前**还没有**公布任何实验数据。
+- **界面文字只有中文**（提示词和行动协议与语言无关）。
+
+更多：[README](../README.zh-CN.md) · [实现状态明细](implementation-status.md) · [架构说明](architecture.md)

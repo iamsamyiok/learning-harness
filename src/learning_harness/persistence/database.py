@@ -1,0 +1,160 @@
+# -*- coding: utf-8 -*-
+"""database — SQLite 持久化: WAL、外键、版本化迁移、备份/恢复连接管理(§20)。"""
+from __future__ import annotations
+
+import os
+import sqlite3
+import threading
+
+SCHEMA_VERSION = 17
+
+MIGRATIONS = [
+    "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);",
+    """CREATE TABLE IF NOT EXISTS tasks (
+        id TEXT PRIMARY KEY, goal TEXT NOT NULL, constraints_json TEXT DEFAULT '{}',
+        acceptance_json TEXT DEFAULT '{}', tags_json TEXT DEFAULT '[]', created_at TEXT NOT NULL);""",
+    """CREATE TABLE IF NOT EXISTS runs (
+        id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id),
+        status TEXT NOT NULL, started_at TEXT, ended_at TEXT, end_reason TEXT,
+        config_snapshot_json TEXT DEFAULT '{}', max_turns INTEGER);""",
+    """CREATE TABLE IF NOT EXISTS run_steps (
+        id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id),
+        seq INTEGER NOT NULL, step_type TEXT, status TEXT, started_at TEXT, ended_at TEXT,
+        UNIQUE(run_id, seq));""",
+    """CREATE TABLE IF NOT EXISTS events (
+        id TEXT PRIMARY KEY, run_id TEXT NOT NULL, seq INTEGER NOT NULL,
+        event_type TEXT NOT NULL, payload_json TEXT NOT NULL DEFAULT '{}',
+        payload_hash TEXT, created_at TEXT NOT NULL, UNIQUE(run_id, seq));""",
+    """CREATE TABLE IF NOT EXISTS model_calls (
+        id TEXT PRIMARY KEY, run_id TEXT NOT NULL, step_id TEXT, provider_id TEXT, model TEXT,
+        request_summary TEXT, response_summary TEXT, usage_json TEXT DEFAULT '{}',
+        status TEXT, latency_ms INTEGER);""",
+    """CREATE TABLE IF NOT EXISTS tool_calls (
+        id TEXT PRIMARY KEY, run_id TEXT NOT NULL, step_id TEXT, call_id TEXT,
+        tool_name TEXT NOT NULL, args_redacted_json TEXT DEFAULT '{}',
+        status TEXT NOT NULL, idempotency_key TEXT);""",
+    """CREATE TABLE IF NOT EXISTS tool_observations (
+        id TEXT PRIMARY KEY, tool_call_id TEXT NOT NULL, result_summary TEXT, result_ref TEXT,
+        error_code TEXT, verification_status TEXT DEFAULT 'unverified');""",
+    """CREATE TABLE IF NOT EXISTS experiences (
+        id TEXT PRIMARY KEY, run_id TEXT, summary TEXT, outcome TEXT,
+        scope_json TEXT DEFAULT '{}', created_at TEXT NOT NULL);""",
+    """CREATE TABLE IF NOT EXISTS memory_items (
+        id TEXT PRIMARY KEY, item_type TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft',
+        scope_json TEXT DEFAULT '{}', current_version_id TEXT, title TEXT,
+        usage_count INTEGER DEFAULT 0, verified_outcomes INTEGER DEFAULT 0,
+        regression_count INTEGER DEFAULT 0, created_at TEXT NOT NULL);""",
+    """CREATE TABLE IF NOT EXISTS memory_versions (
+        id TEXT PRIMARY KEY, memory_item_id TEXT NOT NULL REFERENCES memory_items(id),
+        version INTEGER NOT NULL, content_json TEXT NOT NULL, evidence_json TEXT DEFAULT '[]',
+        created_at TEXT NOT NULL, UNIQUE(memory_item_id, version));""",
+    """CREATE TABLE IF NOT EXISTS learning_proposals (
+        id TEXT PRIMARY KEY, proposal_type TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft',
+        payload_json TEXT NOT NULL, validation_json TEXT DEFAULT '{}',
+        source_refs_json TEXT DEFAULT '[]', created_at TEXT NOT NULL);""",
+    """CREATE TABLE IF NOT EXISTS approvals (
+        id TEXT PRIMARY KEY, target_type TEXT NOT NULL, target_id TEXT NOT NULL,
+        decision TEXT NOT NULL, actor TEXT DEFAULT 'user', scope_json TEXT DEFAULT '{}',
+        expires_at TEXT, created_at TEXT NOT NULL);""",
+    """CREATE TABLE IF NOT EXISTS evaluations (
+        id TEXT PRIMARY KEY, run_id TEXT, evaluator_type TEXT, criteria_json TEXT DEFAULT '{}',
+        result_json TEXT DEFAULT '{}', confidence_note TEXT);""",
+    """CREATE TABLE IF NOT EXISTS retrieval_logs (
+        id TEXT PRIMARY KEY, run_id TEXT, query_hash TEXT, candidates_json TEXT DEFAULT '[]',
+        injected_ids_json TEXT DEFAULT '[]', ranking_version TEXT);""",
+    """CREATE TABLE IF NOT EXISTS experiments (
+        id TEXT PRIMARY KEY, hypothesis TEXT, baseline_config TEXT, candidate_config TEXT,
+        dataset_version TEXT, result_json TEXT DEFAULT '{}');""",
+    "CREATE INDEX IF NOT EXISTS idx_events_run ON events(run_id, seq);",
+    "CREATE INDEX IF NOT EXISTS idx_runs_task ON runs(task_id);",
+    "CREATE INDEX IF NOT EXISTS idx_memory_status ON memory_items(status, item_type);",
+    "CREATE INDEX IF NOT EXISTS idx_tool_calls_run ON tool_calls(run_id, call_id);",
+]
+
+# 给旧库补列(幂等): 记忆生命周期需要 expires_at / review_after / support 信息
+EXTRA_COLUMNS = {
+    "memory_items": {
+        "expires_at": "TEXT",
+        "review_after": "TEXT",
+        "support_runs_json": "TEXT DEFAULT '[]'",
+    },
+}
+
+
+class Database:
+    def __init__(self, path: str):
+        self.path = path
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        self._lock = threading.RLock()
+        self.conn = sqlite3.connect(path, check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self._configure()
+        self.migrate()
+
+    def _configure(self) -> None:
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA foreign_keys=ON")
+
+    def migrate(self) -> None:
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("CREATE TABLE IF NOT EXISTS schema_migrations "
+                        "(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+            applied = {r[0] for r in cur.execute("SELECT version FROM schema_migrations").fetchall()}
+            for version, sql in enumerate(MIGRATIONS, start=1):
+                if version in applied:
+                    continue
+                cur.execute(sql)
+                cur.execute("INSERT INTO schema_migrations(version, applied_at) "
+                            "VALUES(?, datetime('now'))", (version,))
+            self.conn.commit()
+            for table, cols in EXTRA_COLUMNS.items():
+                existing = {r[1] for r in cur.execute(f"PRAGMA table_info({table})").fetchall()}
+                for col, decl in cols.items():
+                    if col not in existing:
+                        cur.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+            self.conn.commit()
+
+    def query(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
+        with self._lock:
+            return self.conn.execute(sql, args).fetchall()
+
+    def execute(self, sql: str, args: tuple = ()) -> None:
+        with self._lock:
+            self.conn.execute(sql, args)
+            self.conn.commit()
+
+    def transaction(self):
+        """显式事务: with db.transaction() as cur: ... (出错自动回滚)。"""
+        return _Tx(self)
+
+    def close(self) -> None:
+        with self._lock:
+            self.conn.close()
+
+    def reopen(self) -> None:
+        with self._lock:
+            self.conn = sqlite3.connect(self.path, check_same_thread=False)
+            self.conn.row_factory = sqlite3.Row
+            self._configure()
+
+
+class _Tx:
+    def __init__(self, db: Database):
+        self.db = db
+
+    def __enter__(self) -> sqlite3.Cursor:
+        self.db._lock.acquire()
+        self.cur = self.db.conn.cursor()
+        self.cur.execute("BEGIN")
+        return self.cur
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            if exc_type is None:
+                self.db.conn.commit()
+            else:
+                self.db.conn.rollback()
+        finally:
+            self.db._lock.release()
+        return False

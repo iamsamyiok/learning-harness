@@ -1,0 +1,64 @@
+# Implementation status
+
+What works, how it is verified, and what is not there yet. This page is the source of truth for claims made in the README; update it when code changes.
+
+Legend: **✓ tested** — covered by an automated test that fails if the behaviour breaks · **○ untested** — code exists but no test exercises it · **✗ missing**.
+
+## Shipped and tested
+
+| Area | Behaviour | Verified by |
+|---|---|---|
+| Execution loop | one JSON action per turn, tool then final, observations as `<untrusted_data>` | `test_loop_runs_tools_then_final` |
+| Budgets | turn limit stops an endless loop; refused calls still consume the proposal budget | `test_turn_budget_stops_an_endless_loop` |
+| Parse handling | one correction request, then fail with `ACTION_PARSE_ERROR` | `test_bad_output_is_corrected_once_then_fails_closed` |
+| Ask user | `waiting_user` pause, resume with the answer, nothing executed while waiting | `test_ask_user_pauses_and_resume_continues`, CLI `test_cli_ask_user_pauses_then_resume_finishes` |
+| Approval gate | overwrite requires approval; refusal leaves the file untouched; `all` / `yolo` modes | `test_overwrite_needs_approval_and_refusal_keeps_file`, `test_policy_modes` |
+| Path scope | `..`, same-prefix sibling, symlink escape rejected | `test_path_traversal_and_sibling_prefix_rejected`, `test_symlink_escape_rejected` |
+| Overwrite protection | explicit `overwrite=true`, atomic write, no temp-file residue | `test_write_requires_explicit_overwrite_and_is_atomic` |
+| Expression safety | AST whitelist; imports, dunder access, comprehensions rejected | `test_safe_eval_accepts`, `test_safe_eval_rejects` |
+| Executor | validates arguments before running; unknown tool blocked; side-effect timeout ⇒ `uncertain` | `test_executor_*` |
+| Acceptance | eight criteria kinds; no criteria ⇒ `unverified`; evaluator error ⇒ failed check | `test_loop_*`, `test_single_step_success_is_not_reflected`, CLI flow |
+| Learning loop | run → reflect → `pending_review` → approve → inject into matching task → rollback stops injection | `test_learning_loop_end_to_end`, real-CLI `test_first_time_user_flow` |
+| Evidence validation | non-existent refs rejected with the ref named; `call <id>` refs accepted; single run capped at E1 | `test_forged_evidence_never_reaches_memory`, `test_real_model_style_call_refs_are_accepted`, `test_evidence_checks_name_the_missing_refs` |
+| Skill candidates | need ≥ 1 step with registered tools; `steps` survives schema parsing | `test_skill_with_steps_passes_and_skill_without_steps_fails`, `test_reflection_schema_keeps_skill_steps` |
+| Novelty / conflict | duplicate ⇒ `merged_support`; conflicts detected for Chinese and English titles | `test_reproposed_rule_counts_as_support_not_a_new_memory`, `test_conflict_detection_works_for_chinese_titles` |
+| Governance | reject blocks approval; retire; revoke ⇒ `rolled_back`; rollback; promote needs support / experiment | `test_governance_lifecycle_reject_revoke_retire_rollback`, `test_evidence_grade_rises_only_with_evidence` |
+| Scope | task-type matching; keyword fallback; out-of-scope memory not injected and the reason reported | `test_scope_rules`, CLI flow step 7 |
+| Ranking | separate dimensions; utility smoothing; regression penalty | `test_expiry_and_ranking_dimensions` |
+| Value gate | trivial one-step successes are not reflected; no reflection when the model never answered | `test_should_reflect_value_gate`, `test_single_step_success_is_not_reflected` |
+| Paired benchmark | honest verdicts for no-injection, small-sample, effective, regressing cases | `test_effect_report_refuses_to_claim_learning_without_evidence`, CLI benchmark test |
+| Crash recovery | dead owner ⇒ `interrupted`, in-flight calls `uncertain`, nothing replayed; live owner untouched | `test_crash_recovery_marks_interrupted_and_never_replays` |
+| Backup / restore / export / replay | restore returns to the backup state; exports contain no key | `test_backup_restore_replay_and_export_without_keys` |
+| Provider adapter | capability filtering, vendor usage variants, `"unknown"` instead of estimates | `test_capabilities_filter_request_params`, `test_cached_tokens_read_from_vendor_variants` |
+| Error classification | quota vs. rate limit; server message shown; key scrubbed | `test_free_tier_429_distinguishes_quota_from_rate_limit`, `test_server_message_is_shown_but_never_the_key` |
+| Key hygiene | key only in `keys.env`; stripped from config; absent from output, JSON, exports | `test_config_save_never_writes_key_and_redacts`, `test_key_resolved_from_env_at_runtime`, CLI leak scans |
+| CLI first-run flow | real executable: `setup → doctor → run → proposals → approve → memory → run` against a local mock model server | `test_first_time_user_flow` |
+| CLI failure modes | missing key explained without a traceback; quota hint; non-zero exit on failure | `test_missing_key_is_explained_not_crashed`, `test_cli_quota_exhausted_tells_a_beginner_what_to_do` |
+| HTTP API | UI served, foreign host 400, cross-site write 403, form post 415, run / events / feedback / metrics | `test_api_serves_ui_and_runs_with_guardrails` |
+
+Verified by hand against real free-tier providers on 2026-12-12 (Windows 11, Python 3.13): OpenRouter — `setup`, `doctor` with real chat probe, a verified task run, and a full learning cycle (candidate → approve → 1 memory injected on the next task); ModelScope — `setup` / `doctor` reachable, and quota exhaustion correctly reported as `MODEL_QUOTA_EXHAUSTED`.
+
+## In the repository but not wired into the CLI or UI (experimental)
+
+| Module | What it is | Status |
+|---|---|---|
+| `memory/vector.py` | `VectorRetriever` interface with full-text fallback | ○ no embedding provider bundled; not used by `Harness` |
+| `l5_strategy/shadow.py` | `ShadowStrategy`: logs what a candidate strategy would decide, never acts | ○ library only |
+| `l7_env/snapshot.py` | `WorkspaceSnapshot` | ○ library only |
+| `evaluation/regression.py` | `RegressionDetector` | ○ library only; the retriever's regression counter is maintained but no detector feeds it |
+| `providers/sse.py` | streaming client | ✓ tested, not exposed |
+| `learning/skills.py` `BatchInduction` | failure-signature induction across runs | ✓ tested, not exposed as a command |
+
+## Not implemented
+
+| Item | Note |
+|---|---|
+| Shell / command-execution tool | deliberate boundary for v0.1.0 (plan §13 MVP scope) |
+| OS keychain for keys | keys are in `keys.env` (0600 where supported) or environment variables |
+| Full multi-page workbench UI | a single-page dashboard exists |
+| English UI text | CLI and web UI are Simplified Chinese; prompts and action protocol are language-neutral |
+| Packaged desktop executable | install with `pip` |
+| MCP server | HTTP API + `llms.txt` are the agent-facing surfaces |
+| Automatic evidence promotion | E2–E4 are raised only by the `promote` command |
+| Regression-driven automatic demotion | `regression_count` lowers a memory's rank; demotion is manual (`rollback` / `retire`) |
+| Published benchmark numbers | none yet — see [`benchmark-results.md`](benchmark-results.md) |

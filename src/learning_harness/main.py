@@ -1,0 +1,695 @@
+# -*- coding: utf-8 -*-
+"""main — learning-harness 命令行入口。
+
+    learning-harness --setup                 第一次使用: 选渠道、填免费 Key
+    learning-harness run "你的任务"           执行任务(自动反思并提出学习候选)
+    learning-harness proposals                查看待审候选
+    learning-harness approve <id>             批准 → 发布为可检索的记忆
+    learning-harness doctor                   自检
+
+快捷方式: learning-harness -p "你的任务"  等同于 run。
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import getpass
+import json
+import os
+import sys
+import time
+
+from . import __version__
+from .application.run_service import Harness
+from .core import errors
+from .core.config import PRESETS, HarnessConfig, ProviderConfig, config_path, keys_path, load_keys_env
+from .evaluation.benchmark import BenchmarkDataset
+from .evaluation.experiments import ExperimentRunner
+from .providers.openai_compatible_chat import ChatProvider
+
+OK, BAD, WARN = "✓", "✗", "!"
+
+
+# ── 通用 ──
+def _cfg(args) -> HarnessConfig:
+    load_keys_env()   # 每条命令都先装载本机密钥: setup 之后无需用户手动 export
+    cfg = HarnessConfig.load(getattr(args, "config", None))
+    if getattr(args, "workspace", None):
+        cfg.workspace_root = args.workspace
+    if getattr(args, "yolo", False):
+        cfg.approval_policy = "yolo"
+    return cfg
+
+
+def _terminal_confirm():
+    """交互式确认: 仅在真实终端里启用; 管道/重定向下无法确认 → 一律视为未批准。"""
+    def confirm(kind: str, question: str):
+        try:
+            if kind == "ask_user":
+                answer = input(f"\nAgent 提问: {question}\n你的回答(直接回车=稍后再答): ").strip()
+                return answer or None
+            answer = input(f"\n需要审批: {question}\n允许执行? [y/N] ").strip().lower()
+            return answer in ("y", "yes", "是")
+        except (EOFError, KeyboardInterrupt):
+            return None
+    return confirm
+
+
+def _harness(args) -> Harness:
+    h = Harness(_cfg(args))
+    h.recover()
+    return h
+
+
+def _load_acceptance(args) -> dict:
+    if getattr(args, "acceptance_file", None):
+        return json.load(open(args.acceptance_file, encoding="utf-8"))
+    if getattr(args, "acceptance", None):
+        return json.loads(args.acceptance)
+    return {}
+
+
+def _load_skills(directory: str | None) -> list[dict]:
+    if not directory:
+        return []
+    parts = []
+    for name in sorted(os.listdir(directory)):
+        if name.lower().endswith(".md"):
+            text = open(os.path.join(directory, name), encoding="utf-8", errors="replace").read()
+            parts.append(f"═══ {name} ═══\n{text[:6000]}")
+    if not parts:
+        return []
+    return [{"role": "user", "content": "[skills] 以下是用户提供的技能说明, 按需参考:\n"
+            + "\n\n".join(parts)[:20000]}]
+
+
+def _fail(message: str, code: int = 1) -> None:
+    print(f"{BAD} {message}", file=sys.stderr)
+    sys.exit(code)
+
+
+# ── setup ──
+def _write_key(name: str, value: str) -> None:
+    path = keys_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = []
+    if path.is_file():
+        lines = [ln for ln in path.read_text(encoding="utf-8", errors="replace").splitlines()
+                 if not ln.strip().startswith(f"{name}=")]
+    else:
+        lines = ["# learning-harness 密钥文件 —— 含密钥, 不要分享、不要提交到任何仓库"]
+    lines.append(f"{name}={value}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def cmd_setup(args) -> None:
+    print("═══ learning-harness 配置向导 ═══")
+    print("两个渠道都免费, 选一个即可。密钥只写入本机 keys.env, 不会出现在配置文件或日志里。\n")
+    if args.preset:
+        preset_id = args.preset
+    else:
+        print("  1) " + PRESETS["modelscope"]["label"])
+        print("  2) " + PRESETS["openrouter"]["label"])
+        print("  3) 自定义 OpenAI 兼容接口")
+        choice = input("选择 [1/2/3, 回车=1]: ").strip() or "1"
+        preset_id = {"1": "modelscope", "2": "openrouter", "3": "custom"}.get(choice, "modelscope")
+
+    if preset_id == "custom":
+        base_url = args.base_url or input("Base URL(如 https://api.example.com/v1): ").strip()
+        model_name = args.model or input("模型名: ").strip()
+        env_name = args.env_name or input("存放密钥的环境变量名 [LLM_API_KEY]: ").strip() or "LLM_API_KEY"
+        preset = {"label": "自定义", "base_url": base_url, "model_name": model_name,
+                  "key_env": env_name, "key_hint": ""}
+    else:
+        preset = dict(PRESETS[preset_id])
+    if not preset.get("base_url") or not preset.get("model_name"):
+        _fail("Base URL 和模型名不能为空")
+    if args.key_stdin:
+        key = sys.stdin.readline().strip()
+    elif sys.stdin.isatty():
+        print(f"获取地址: {preset['key_hint']}")
+        key = getpass.getpass("粘贴 API Key(输入不回显): ").strip()
+    else:
+        _fail("当前不是交互终端: 请用 `learning-harness setup --preset <渠道> --key-stdin` "
+              "并从标准输入传入密钥")
+    if not key:
+        _fail("没有收到密钥, 未做任何修改")
+
+    workspace = args.workspace or input("\n授权工作区目录(Agent 只能读写这里; 回车=当前目录): ").strip() \
+        or os.getcwd()
+    os.makedirs(workspace, exist_ok=True)
+
+    _write_key(preset["key_env"], key)
+    cfg = HarnessConfig.load(args.config)
+    cfg.workspace_root = os.path.abspath(workspace)
+    provider = ProviderConfig(id=preset_id, role="executor", base_url=preset["base_url"],
+                              model_name=preset["model_name"], api_key_env=preset["key_env"])
+    cfg.providers = [p for p in cfg.providers if p.id != preset_id] + [provider]
+    saved = cfg.save(args.config)
+    os.environ[preset["key_env"]] = key
+    print(f"\n{OK} 密钥已写入 {keys_path()} (变量名 {preset['key_env']})")
+    print(f"{OK} 配置已写入 {saved}")
+    print(f"{OK} 工作区: {cfg.workspace_root}\n")
+    cmd_doctor(args)
+
+
+# ── doctor ──
+async def _probe(p) -> tuple[dict, dict]:
+    cp = ChatProvider(p)
+    try:
+        return await cp.test_connection(), await cp.probe_chat()
+    finally:
+        await cp.client.aclose()
+
+
+def cmd_doctor(args) -> None:
+    cfg = _cfg(args)
+    loaded = load_keys_env()
+    healthy = True
+    print("═══ learning-harness doctor ═══")
+    print(f"  版本 {__version__} · Python {sys.version.split()[0]}")
+    print(f"  配置文件: {cfg.source_path or '(未找到, 使用默认值 → 先运行 learning-harness --setup)'}")
+    if loaded:
+        print(f"  {OK} 从 keys.env 加载了 {len(loaded)} 个密钥: {', '.join(loaded)}")
+    if not cfg.providers:
+        print(f"  {BAD} 没有配置任何模型")
+        sys.exit(1)
+    for p in cfg.providers:
+        if not p.resolved_api_key:
+            healthy = False
+            print(f"  {BAD} [{p.id}] 未找到密钥 {p.api_key_env or '(未指定变量名)'}")
+            continue
+        conn, probe = asyncio.run(_probe(p))
+        healthy = healthy and conn["ok"] and probe["ok"]
+        print(f"  {OK if conn['ok'] else BAD} [{p.id}] {p.model_name} @ {p.base_url} — "
+              f"{conn.get('detail') or conn.get('error_code')} ({conn['latency_ms']} ms)")
+        if conn["ok"]:
+            print(f"  {OK if probe['ok'] else BAD} [{p.id}] 实际对话测试 — "
+                  + (f"可以正常回答 ({probe['latency_ms']} ms)" if probe["ok"] else probe["error"]))
+    workspace = cfg.resolved_workspace()
+    try:
+        os.makedirs(workspace, exist_ok=True)
+        probe = os.path.join(workspace, ".lh-write-probe")
+        open(probe, "w").close()
+        os.remove(probe)
+        print(f"  {OK} 工作区可读写: {workspace}")
+    except OSError as e:
+        healthy = False
+        print(f"  {BAD} 工作区不可写: {workspace} ({e})")
+    if cfg.freehand_exe:
+        present = os.path.isfile(cfg.freehand_exe)
+        print(f"  {OK if present else WARN} freehand-rs: {cfg.freehand_exe}"
+              + ("" if present else " (文件不存在, 委托工具不可用)"))
+    else:
+        print("  · freehand-rs 未配置(可选; 配置后可把编码任务委托给它)")
+    try:
+        h = Harness(cfg)
+        pending = len(h.proposals.list(status="pending_review"))
+        active = len(h.memory.list_items(status="active"))
+        print(f"  {OK} 数据目录: {h.data_dir} (待审提案 {pending} · active 记忆 {active})")
+        h.close()
+    except Exception as e:
+        healthy = False
+        print(f"  {BAD} 数据目录不可用: {type(e).__name__}: {e}")
+    print("═══", "一切正常" if healthy else "存在问题(见上)", "═══")
+    sys.exit(0 if healthy else 1)
+
+
+# ── run ──
+SKIPPED_NAMES = {"scope_mismatch": "适用范围不符", "expired": "已过期", "budget": "超出注入预算",
+                 "not_in_fts_results": "检索未命中"}
+
+
+def _skipped_note(out: dict) -> str:
+    """记忆库里有经验却一条没注入时, 必须说清原因, 否则用户会以为学习没生效。"""
+    skipped = out.get("memory_skipped") or {}
+    if not skipped:
+        return ""
+    parts = ", ".join(f"{SKIPPED_NAMES.get(k, k)} {v} 条" for k, v in sorted(skipped.items()))
+    note = f"  [未注入: {parts}]"
+    if "scope_mismatch" in skipped:
+        note += "\n  提示: 这些经验限定了适用范围。用 --task-type <类型> 声明任务类型, 或在目标描述里写清相关工具/关键词。"
+    return note
+
+
+def _print_run(out: dict) -> None:
+    verdict = {True: "verified_success (确定性验收通过)", False: "unverified (验收未通过)",
+               None: "unverified (未提供验收标准 → 仅为模型自述)"}[out["passed"]]
+    print("\n" + "─" * 56)
+    print(f"运行 {out['run_id']} · 状态 {out['status']} · 验收 {verdict}")
+    print(f"轮数 {out['turns']} · 工具调用 {out['tool_calls']} · 模型调用 {out['model_calls']} · "
+          f"耗时 {out['latency_ms'] / 1000:.1f}s · 注入记忆 {len(out['memory_injected'])} 条"
+          + _skipped_note(out))
+    for c in out["checks"]:
+        print(f"  {OK if c['passed'] else BAD} {c['name']}: {c['detail']}")
+    if out["artifacts"]:
+        print("产物: " + ", ".join(out["artifacts"]))
+    if out.get("error_code"):
+        print(f"错误: {out['error_code']}")
+    print("─" * 56)
+    print(out["reply"] or out.get("question") or "")
+    refl = out.get("reflection") or {}
+    if refl.get("triggered"):
+        pending = [p for p in refl.get("proposals", []) if p["status"] == "pending_review"]
+        print("─" * 56)
+        print(f"反思: learning_value={refl.get('learning_value')}"
+              + (f" · {len(pending)} 条学习候选待审" if pending else " · 没有产生可登记的候选"))
+        for p in pending:
+            print(f"  · {p['id']} [{p.get('type')}] {p['title']}")
+            for cid in p.get("conflicts", []):
+                print(f"    ! 与 {cid} 存在冲突, 审批时请人工判断")
+        if refl.get("triggered") and not (pending or [p for p in refl.get("proposals", [])]):
+            print("  模型没有提出候选。")
+        for p in refl.get("proposals", []):     # 被拦下的候选也要说明原因, 不能只说"没有"
+            if p["status"] == "pending_review":
+                continue
+            why = "; ".join(p.get("problems") or []) or p.get("reason") or ""
+            print(f"  · [{p['status']}] {p.get('title', '')}" + (f" — {why}" if why else ""))
+        if refl.get("error"):
+            print(f"  反思未完成: {refl['error']}")
+        if pending:
+            print("下一步: learning-harness proposals  →  learning-harness approve <id>")
+    elif refl.get("reason"):
+        print(f"反思: 未触发 ({refl['reason']})")
+    if out["status"] == "waiting_user":
+        print(f'下一步: learning-harness resume {out["run_id"]} --answer "你的回答"')
+    print("─" * 56)
+
+
+def cmd_run(args) -> None:
+    skills = _load_skills(getattr(args, "skills", None))
+    h = _harness(args)
+    confirm = _terminal_confirm() if sys.stdin.isatty() else None
+    try:
+        out = asyncio.run(h.execute(args.goal, _load_acceptance(args), getattr(args, "task_type", None),
+                                    use_memory=not args.no_memory, learn=args.learn,
+                                    confirm_fn=confirm, extra_messages=skills))
+    finally:
+        h.close()
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2, default=str))
+    else:
+        _print_run(out)
+    sys.exit(0 if out["status"] == "done" else 1)
+
+
+def cmd_resume(args) -> None:
+    answer = args.answer
+    if not answer and sys.stdin.isatty():
+        answer = input("你的回答: ").strip()
+    if not answer:
+        _fail("请用 --answer 提供回答")
+    h = _harness(args)
+    try:
+        out = asyncio.run(h.resume(args.run_id, answer,
+                                   confirm_fn=_terminal_confirm() if sys.stdin.isatty() else None))
+    finally:
+        h.close()
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2, default=str))
+    else:
+        _print_run(out)
+    sys.exit(0 if out["status"] == "done" else 1)
+
+
+# ── 提案 / 记忆 ──
+def cmd_proposals(args) -> None:
+    h = _harness(args)
+    try:
+        closed = h.expiry.sweep_expired_proposals()
+        if closed:
+            print(f"已关闭 {len(closed)} 条超期未审理的提案")
+        items = h.proposals.list() if args.all else (
+            h.proposals.list(status="pending_review") + h.proposals.list(status="validated"))
+        if not items:
+            print("没有待审提案。")
+            return
+        for p in items:
+            payload = p["payload"]
+            conflicts = p["validation"].get("conflicts") or []
+            print(f"{p['id']}  [{p['status']}] {p['proposal_type']}  证据 {payload.get('evidence_level', 'E1')}")
+            print(f"  标题: {payload.get('title', '')}")
+            print(f"  内容: {str(payload.get('content', ''))[:300]}")
+            print(f"  适用范围: {json.dumps(payload.get('scope', {}), ensure_ascii=False)}")
+            print(f"  证据引用: {', '.join(p['source_refs'][:6]) or '(无)'}"
+                  f" · 来源运行: {payload.get('run_id', '')}")
+            if payload.get("counterexamples"):
+                print(f"  反例: {payload['counterexamples']}")
+            if conflicts:
+                print(f"  ! 与 active 记忆存在潜在冲突: {', '.join(conflicts)}")
+            if p["validation"].get("problems"):
+                print(f"  校验问题: {p['validation']['problems']}")
+            print()
+    finally:
+        h.close()
+
+
+def _gov(args, action: str, *extra):
+    h = _harness(args)
+    try:
+        return getattr(h.governance, action)(*extra)
+    finally:
+        h.close()
+
+
+def cmd_approve(args) -> None:
+    try:
+        out = _gov(args, "approve", args.id, "user", args.note or "")
+    except errors.HarnessError as e:
+        _fail(e.message_safe)
+    print((f"{OK} 之前已批准过(幂等, 未重复发布): {out['memory_item_id']}" if out.get("idempotent")
+           else f"{OK} 已批准并发布为 active 记忆: {out['memory_item_id']}\n"
+                f"  下次运行相关任务时, 它会被检索并注入(作为参考, 不是指令)。"))
+
+
+def cmd_reject(args) -> None:
+    try:
+        _gov(args, "reject", args.id, args.reason or "")
+    except errors.HarnessError as e:
+        _fail(e.message_safe)
+    print(f"{OK} 已拒绝 {args.id}")
+
+
+def cmd_revoke(args) -> None:
+    try:
+        out = _gov(args, "revoke_proposal", args.id, args.reason or "")
+    except errors.HarnessError as e:
+        _fail(e.message_safe)
+    print(f"{OK} 已撤销批准, 记忆 {out['memory_item_id']} 停止注入(历史版本保留)")
+
+
+def cmd_memory(args) -> None:
+    h = _harness(args)
+    try:
+        h.expiry.expire_memory()
+        items = h.memory.list_items(status=args.status)
+        if not items:
+            print("记忆库为空。" + ("" if args.status else " 批准学习提案后这里会出现条目。"))
+            return
+        for m in items:
+            level = m["content"].get("evidence_level", "?")
+            print(f"{m['id']}  [{m['status']}] {m['item_type']}  证据 {level}")
+            print(f"  {m['title']}")
+            print(f"  注入 {m['usage_count']} 次 · 注入后验收通过 {m['verified_outcomes']} 次 · "
+                  f"独立支持运行 {len(m['support_runs'])} 个")
+            if m.get("expires_at"):
+                print(f"  有效期至 {m['expires_at']}")
+            print()
+    finally:
+        h.close()
+
+
+def cmd_rollback(args) -> None:
+    try:
+        out = _gov(args, "rollback_memory", args.id, args.reason or "")
+    except errors.HarnessError as e:
+        _fail(e.message_safe)
+    print(f"{OK} 已回滚 {args.id} (新版本 v{out['new_version']}, 旧版本保留, 停止注入)")
+
+
+def cmd_retire(args) -> None:
+    try:
+        _gov(args, "retire_memory", args.id)
+    except errors.HarnessError as e:
+        _fail(e.message_safe)
+    print(f"{OK} 已退役 {args.id} (停止注入, 内容保留)")
+
+
+def cmd_promote(args) -> None:
+    evidence = {"experiment_id": args.experiment} if args.experiment else {}
+    try:
+        out = _gov(args, "promote_evidence", args.id, args.to, evidence)
+    except errors.HarnessError as e:
+        _fail(e.message_safe)
+    print(f"{OK} {args.id} 证据等级提升为 {out['evidence_level']} (版本 v{out['new_version']})")
+
+
+# ── 运行记录 ──
+def cmd_runs(args) -> None:
+    h = _harness(args)
+    try:
+        rows = h.runs.list(limit=args.limit, status=args.status)
+        if not rows:
+            print("没有运行记录。")
+        for r in rows:
+            print(f"{r['id']}  [{r['status']}]  {str(r['end_reason'] or '')[:70]}  "
+                  f"{str(r['started_at'])[:19]}")
+    finally:
+        h.close()
+
+
+def cmd_show(args) -> None:
+    h = _harness(args)
+    try:
+        run = h.runs.get(args.run_id)
+        if not run:
+            _fail(f"运行不存在: {args.run_id}")
+        print(f"运行 {run['id']} · 状态 {run['status']} · {run['end_reason']}")
+        print("\n时间线:")
+        for ev in h.events.timeline(run["id"]):
+            payload = {k: v for k, v in ev["payload"].items()
+                       if k in ("tool", "decision", "reason", "status", "code", "learning_value",
+                                "n_proposals", "pending_review", "outcome", "attempt", "title",
+                                "dropped", "injected", "latency_ms")}
+            print(f"  [{ev['seq']:>3}] {ev['event_type']} {json.dumps(payload, ensure_ascii=False, default=str)}")
+        calls = h.tool_calls.list_for_run(run["id"])
+        if calls:
+            print("\n工具调用:")
+            for c in calls:
+                print(f"  {c['call_id']}  {c['tool_name']}  [{c['status']}]")
+        for e in h.evaluations.for_run(run["id"]):
+            print(f"\n验收 ({e['evaluator_type']}): {json.dumps(e['result'], ensure_ascii=False, default=str)}")
+        pending = [p for p in h.proposals.list() if p["payload"].get("run_id") == run["id"]]
+        if pending:
+            print("\n本次运行提出的学习候选:")
+            for p in pending:
+                print(f"  {p['id']} [{p['status']}] {p['payload'].get('title', '')}")
+    finally:
+        h.close()
+
+
+def cmd_feedback(args) -> None:
+    h = _harness(args)
+    try:
+        if not h.runs.get(args.run_id):
+            _fail(f"运行不存在: {args.run_id}")
+        h.evaluations.record(args.run_id, "user", {}, {"user_confirmed": args.verdict == "ok"})
+        h.events.append(args.run_id, "evaluation.user_feedback", {"verdict": args.verdict})
+    finally:
+        h.close()
+    print(f"{OK} 已记录你的评价: {args.verdict}")
+
+
+# ── 实验 ──
+def cmd_benchmark(args) -> None:
+    cfg = _cfg(args)
+    dataset = BenchmarkDataset(json.load(open(args.tasks, encoding="utf-8")))
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    base_dir = os.path.join(cfg.resolved_data_dir(), "bench", stamp)
+    h = Harness(cfg)
+    try:
+        async def execute(goal, acceptance, use_memory, task_id, repeat):
+            phase = "mem" if use_memory else "base"
+            task_type = next((t.get("task_type") for t in dataset.tasks if t["task_id"] == task_id), None)
+            out = await h.execute(goal, acceptance, task_type, use_memory=use_memory, learn=False,
+                                  workspace=os.path.join(base_dir, f"{task_id}-{phase}-{repeat}"))
+            print(f"  {task_id:<22} {'有记忆' if use_memory else '无记忆'} #{repeat + 1}: "
+                  f"{'通过' if out['passed'] else '未通过'} · {out['latency_ms'] / 1000:.1f}s · "
+                  f"注入 {len(out['memory_injected'])} 条", flush=True)
+            return {"passed": out["passed"], "latency_ms": out["latency_ms"],
+                    "memory_injected": bool(out["memory_injected"]), "error_code": out["error_code"]}
+        runner = ExperimentRunner(dataset, os.path.join(base_dir, "results"))
+        result = asyncio.run(runner.run_paired(execute, runs_per_task=args.runs, label="memory"))
+    finally:
+        h.close()
+    report = result["report"]
+    print("\n═══ 配对实验结果 ═══")
+    for phase, key in (("无记忆(baseline)", "baseline"), ("有记忆(candidate)", "candidate")):
+        m = report[key]
+        print(f"  {phase}: 通过 {m['verified']}/{m['total']} · 平均 {m['avg_latency_ms']} ms")
+    print(f"  样本量: {report['sample_size']}")
+    print(f"  结论: {report['verdict']}")
+    if report.get("negative_cases"):
+        print(f"  有记忆时未通过的任务: {', '.join(report['negative_cases'])}")
+    print(f"  明细: {result['path']}")
+
+
+# ── 数据管理 / 服务 ──
+def cmd_export(args) -> None:
+    h = _harness(args)
+    try:
+        out = h.export(args.run, args.out)
+    finally:
+        h.close()
+    print(f"{OK} 已脱敏导出 {len(out['files'])} 张表 → {out['manifest']}")
+
+
+def cmd_backup(args) -> None:
+    h = _harness(args)
+    try:
+        info = h.backup()
+    finally:
+        h.close()
+    print(f"{OK} 备份完成: {info['path']} ({info['size']} bytes, sha256 {info['sha256'][:16]}…)")
+
+
+def cmd_restore(args) -> None:
+    h = _harness(args)
+    try:
+        out = h.restore(args.file)
+    except errors.HarnessError as e:
+        _fail(f"恢复被拒绝, 原数据库未改动: {e.message_safe}")
+    finally:
+        h.close()
+    print(f"{OK} 已从 {out['restored_from']} 恢复; 恢复前的库另存为 {out['previous_db_saved_as']}")
+
+
+def cmd_serve(args) -> None:
+    try:
+        import uvicorn
+        from .api.app import create_app
+    except ImportError:
+        _fail("Web 界面需要额外依赖: pip install -e \".[serve]\"")
+    cfg = _cfg(args)
+    uvicorn.run(create_app(cfg), host="127.0.0.1", port=args.port, log_level="warning")
+
+
+# ── 解析器 ──
+def build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--config", help="配置文件路径(默认 ~/.learning-harness/config.json)")
+    common.add_argument("--workspace", help="授权工作区(默认取配置)")
+
+    parser = argparse.ArgumentParser(
+        prog="learning-harness", formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="""一个会从任务中学习、但每一步学习都由你把关的本地 Agent 运行框架。
+A local agent harness that proposes what it learns — and only publishes it with your approval.
+
+第一次使用 / first time:
+  learning-harness setup            选渠道、填免费 Key、指定工作区 (pick a provider, paste a free key)
+  learning-harness doctor           自检 (check config / key / model / workspace)
+  learning-harness run "你的任务"    执行一个任务 (run a task; it reflects and files learning candidates)
+  learning-harness proposals        查看待审的学习候选 (review pending candidates)
+  learning-harness approve <id>     批准 → 发布为可检索的记忆 (approve → becomes retrievable memory)
+  learning-harness memory           查看记忆库 (list what it has learned)
+
+快捷方式 / shortcut:  learning-harness -p "你的任务"   等同于 / same as  run
+文档 / docs:  https://github.com/iamsamyiok/learning-harness   (README · tutorial · llms.txt)""")
+    parser.add_argument("--version", action="version", version=f"learning-harness {__version__}")
+    parser.add_argument("-p", "--prompt", help='快捷方式: 等同于 run, 例如 -p "你的任务"')
+    sub = parser.add_subparsers(dest="command")
+
+    def add(name: str, help_text: str, func, **kw):
+        sp = sub.add_parser(name, help=help_text, description=help_text, parents=[common], **kw)
+        sp.set_defaults(func=func)
+        return sp
+
+    sp = add("setup", "配置向导: 选渠道、填免费 Key、指定工作区", cmd_setup)
+    sp.add_argument("--preset", choices=sorted(PRESETS) + ["custom"])
+    sp.add_argument("--key-stdin", action="store_true", help="从标准输入读密钥(非交互)")
+    sp.add_argument("--base-url", help="--preset custom 时的接口地址")
+    sp.add_argument("--model", help="--preset custom 时的模型名")
+    sp.add_argument("--env-name", help="--preset custom 时存放密钥的变量名")
+
+    sp = add("run", "执行一个任务", cmd_run)
+    sp.add_argument("goal")
+    sp.add_argument("--acceptance", help='验收标准 JSON, 如 {\"output_contains\": {\"text\": \"ok\"}}')
+    sp.add_argument("--acceptance-file", help="验收标准 JSON 文件")
+    sp.add_argument("--task-type", help="任务类型(用于记忆 scope 匹配)")
+    sp.add_argument("--learn", dest="learn", action="store_true", default=None,
+                    help="任务后反思并提出学习候选(默认开启)")
+    sp.add_argument("--no-learn", dest="learn", action="store_false", help="任务后不反思")
+    sp.add_argument("--no-memory", action="store_true", help="本次不注入任何记忆")
+    sp.add_argument("--skills", help="技能目录: 其中 *.md 作为说明注入")
+    sp.add_argument("--yolo", action="store_true", help="跳过全部审批(仅建议在隔离环境使用)")
+    sp.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+
+    sp = add("resume", "回答 Agent 的提问并继续", cmd_resume)
+    sp.add_argument("run_id")
+    sp.add_argument("--answer")
+    sp.add_argument("--json", action="store_true")
+
+    sp = add("proposals", "查看学习候选(默认只看待审)", cmd_proposals)
+    sp.add_argument("--all", action="store_true")
+
+    sp = add("approve", "批准候选 → 发布为 active 记忆", cmd_approve)
+    sp.add_argument("id")
+    sp.add_argument("--note", default="")
+
+    sp = add("reject", "拒绝候选", cmd_reject)
+    sp.add_argument("id")
+    sp.add_argument("--reason", default="")
+
+    sp = add("revoke", "撤销一次批准(记忆停止注入)", cmd_revoke)
+    sp.add_argument("id")
+    sp.add_argument("--reason", default="")
+
+    sp = add("memory", "查看记忆库", cmd_memory)
+    sp.add_argument("--status", help="按状态过滤: active / deprecated / rolled_back")
+
+    sp = add("rollback", "回滚一条记忆(保留历史版本)", cmd_rollback)
+    sp.add_argument("id")
+    sp.add_argument("--reason", default="")
+
+    sp = add("retire", "退役一条记忆", cmd_retire)
+    sp.add_argument("id")
+
+    sp = add("promote", "提升记忆的证据等级(E2 需 3 个独立运行支持; E3/E4 需实验编号)", cmd_promote)
+    sp.add_argument("id")
+    sp.add_argument("--to", required=True, choices=["E2", "E3", "E4"])
+    sp.add_argument("--experiment", help="对照实验编号(E3/E4 必填)")
+
+    sp = add("runs", "查看运行记录", cmd_runs)
+    sp.add_argument("--status")
+    sp.add_argument("--limit", type=int, default=20)
+
+    sp = add("show", "查看一次运行的完整轨迹", cmd_show)
+    sp.add_argument("run_id")
+
+    sp = add("feedback", "记录你对一次运行结果的评价(ok / bad)", cmd_feedback)
+    sp.add_argument("run_id")
+    sp.add_argument("verdict", choices=["ok", "bad"])
+
+    sp = add("benchmark", "在有/无记忆两组条件下跑基准任务集(配对实验)", cmd_benchmark)
+    sp.add_argument("--tasks", required=True, help="基准任务 JSON 文件")
+    sp.add_argument("--runs", type=int, default=1, help="每任务每条件重复次数")
+
+    sp = add("export", "脱敏导出数据", cmd_export)
+    sp.add_argument("--run", help="只导出某次运行")
+    sp.add_argument("--out", help="输出目录")
+
+    add("backup", "备份数据库", cmd_backup)
+    sp = add("restore", "从备份恢复(损坏的备份会被拒绝)", cmd_restore)
+    sp.add_argument("file")
+
+    sp = add("serve", "启动本地 Web 界面(仅 127.0.0.1)", cmd_serve)
+    sp.add_argument("--port", type=int, default=8765)
+
+    add("doctor", "自检: 配置 / 密钥 / 模型连通 / 工作区 / 数据目录", cmd_doctor)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = build_parser()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if len(argv) >= 1 and argv[0] in ("-p", "--prompt"):
+        argv = ["run"] + argv[1:]  # -p "任务" → run "任务"
+    args = parser.parse_args(argv)
+    if not getattr(args, "func", None):
+        parser.print_help()
+        sys.exit(2)
+    try:
+        args.func(args)
+    except errors.HarnessError as e:
+        _fail(f"{e.code}: {e.message_safe}")
+    except KeyboardInterrupt:
+        print("\n已中断。", file=sys.stderr)
+        sys.exit(130)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,378 @@
+# -*- coding: utf-8 -*-
+"""run_service — 一条被测试覆盖的主路径, CLI 与 API 共用:
+
+    任务 → 记忆检索 → 受控执行 → 确定性验收 → 情景记录 → 反思 → 候选提案(待审)
+
+学习在这里只做到"提案待审"。发布必须由用户显式批准(governance)。
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import socket
+import time
+from pathlib import Path
+
+from ..core import errors
+from ..core.clock import new_id, utc_now
+from ..core.enums import RunStatus
+from ..evaluation.acceptance import AcceptanceCriteria
+from ..governance.approvals import GovernanceService
+from ..governance.expiry import ExpiryService
+from ..harness.orchestrator import Orchestrator
+from ..harness.policy_engine import PolicyEngine
+from ..learning.proposals import ProposalService, valid_ref_set
+from ..learning.reflector import Reflector
+from ..learning.trajectory import build_trajectory, should_reflect
+from ..memory.retriever import Retriever
+from ..persistence.backup import BackupManager
+from ..persistence.database import Database
+from ..persistence.event_store import EventStore
+from ..persistence.export import DataExporter
+from ..persistence.repositories import (ApprovalRepo, EvaluationRepo, MemoryRepo,
+                                        ModelCallRepo, ProposalRepo, RetrievalLogRepo,
+                                        RunRepo, TaskRepo, ToolCallRepo)
+from ..persistence.replay import TrajectoryReplay
+from ..providers.openai_compatible_chat import ChatProvider
+from ..tools.registry import ToolRegistry
+
+# orchestrator 状态 → (Run 终态, 原因)
+STATUS_TO_RUN = {
+    "done": (RunStatus.SUCCEEDED, "model_reported_done"),
+    "waiting_user": (RunStatus.WAITING_USER, "waiting_for_user"),
+    "cancelled": (RunStatus.CANCELLED, "user_cancelled"),
+    "budget": (RunStatus.FAILED, "budget_exceeded"),
+    "stalled": (RunStatus.FAILED, "stalled"),
+    "error": (RunStatus.FAILED, "model_or_action_error"),
+}
+
+TOOL_EVENT_STATUS = {
+    "tool.proposed": "proposed",
+    "approval.requested": "pending_approval",
+    "approval.decided": None,  # 取决于 payload.decision
+    "permission.checked": None,
+    "tool.replay_blocked": "permission_denied",
+    "tool.execution_intended": "execution_intended",
+    "tool.execution_started": "execution_started",
+    "tool.execution_succeeded": "succeeded",
+    "tool.execution_failed": "failed",
+    "tool.execution_uncertain": "uncertain",
+}
+
+
+def pid_alive(pid: int) -> bool:
+    """本机进程是否存活(只用只读查询, 绝不向进程发信号)。"""
+    if pid <= 0:
+        return False
+    try:
+        if os.name != "nt":
+            os.kill(pid, 0)
+            return True
+        kernel32 = ctypes.windll.kernel32
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            kernel32.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+    except (OSError, AttributeError):
+        return False
+
+
+class RunRecorder:
+    """把 orchestrator 事件写入权威时间线, 并同步 tool_calls / model_calls 表。"""
+
+    def __init__(self, harness, run_id: str):
+        self.h = harness
+        self.run_id = run_id
+
+    def __call__(self, event_type: str, payload: dict) -> None:
+        payload = dict(payload or {})
+        self.h.events.append(self.run_id, event_type, payload)
+        calls = self.h.tool_calls
+        key, tool = payload.get("call_key"), payload.get("tool")
+        if event_type == "tool.proposed" and key:
+            calls.upsert(self.run_id, key, tool or "", payload.get("args", {}), "proposed", key)
+        elif event_type in TOOL_EVENT_STATUS and key:
+            if event_type == "approval.decided":
+                status = "approved" if payload.get("decision") == "approved" else "permission_denied"
+            elif event_type == "permission.checked":
+                if payload.get("decision") != "deny":
+                    return
+                status = "permission_denied"
+            else:
+                status = TOOL_EVENT_STATUS[event_type]
+            calls.set_status(self.run_id, key, status)
+            if event_type.startswith("tool.execution_") and status in ("succeeded", "failed", "uncertain"):
+                calls.add_observation(self.run_id, key, str(payload.get("result_summary", "")))
+        elif event_type in ("model.responded", "model.failed"):
+            usage = payload.get("usage") or {}
+            self.h.model_calls.record(
+                self.run_id, payload.get("model", ""), usage,
+                payload.get("latency_ms", 0), "ok" if event_type == "model.responded"
+                else f"error:{payload.get('code', '')}")
+
+
+class Harness:
+    def __init__(self, cfg, provider_factory=None, reflector_factory=None, data_dir=None):
+        self.cfg = cfg
+        self.data_dir = data_dir or cfg.resolved_data_dir()
+        os.makedirs(self.data_dir, exist_ok=True)
+        self.db = Database(os.path.join(self.data_dir, "harness.db"))
+        self.events = EventStore(self.db)
+        self.tasks = TaskRepo(self.db)
+        self.runs = RunRepo(self.db)
+        self.tool_calls = ToolCallRepo(self.db)
+        self.model_calls = ModelCallRepo(self.db)
+        self.memory = MemoryRepo(self.db)
+        self.proposals = ProposalRepo(self.db)
+        self.approvals = ApprovalRepo(self.db)
+        self.evaluations = EvaluationRepo(self.db)
+        self.retrieval_logs = RetrievalLogRepo(self.db)
+        self.retriever = Retriever(self.memory, self.retrieval_logs)
+        self.governance = GovernanceService(self.proposals, self.memory, self.approvals)
+        self.expiry = ExpiryService(self.approvals, self.memory, self.proposals)
+        self.provider_factory = provider_factory or (lambda p: ChatProvider(p))
+        self.reflector_factory = reflector_factory or self.provider_factory
+        self._cancel_flags: dict[str, bool] = {}
+
+    def close(self) -> None:
+        self.db.close()
+
+    # ── 装配 ──
+    def require_provider(self):
+        p = self.cfg.executor()
+        if p is None:
+            raise errors.MODEL_AUTH_ERROR("未配置模型: 请先运行 `learning-harness --setup`")
+        if not p.resolved_api_key:
+            raise errors.MODEL_AUTH_ERROR(
+                f"未找到密钥 {p.api_key_env or '(未指定变量名)'}: 请运行 `learning-harness --setup`, "
+                "或在 keys.env / 环境变量里提供")
+        return p
+
+    def _registry(self, workspace: str) -> ToolRegistry:
+        return ToolRegistry(workspace, context={"freehand_exe": self.cfg.freehand_exe},
+                            disabled=self.cfg.disabled_tools)
+
+    def _policy(self, registry: ToolRegistry, workspace: str) -> PolicyEngine:
+        meta = {t["name"]: {"approval": t["approval"]} for t in registry.specs()}
+        return PolicyEngine(workspace, self.cfg.approval_policy, tool_meta=meta)
+
+    def _snapshot_path(self, run_id: str) -> str:
+        d = os.path.join(self.data_dir, "runs")
+        os.makedirs(d, exist_ok=True)
+        return os.path.join(d, f"{run_id}.json")
+
+    # ── 执行 ──
+    async def execute(self, goal: str, acceptance: dict | None = None, task_type: str | None = None,
+                      use_memory: bool = True, learn: bool | None = None,
+                      workspace: str | None = None, confirm_fn=None,
+                      extra_messages: list[dict] | None = None) -> dict:
+        self.require_provider()
+        learn = self.cfg.reflection_enabled if learn is None else learn
+        workspace = str(Path(workspace or self.cfg.resolved_workspace()).resolve())
+        os.makedirs(workspace, exist_ok=True)
+        acceptance = acceptance or {}
+        tid = self.tasks.create(goal, acceptance=acceptance)
+        rid = self.runs.create(tid, self.cfg.redacted(), self.cfg.max_turns)
+        self.runs.set_status(rid, RunStatus.RUNNING.value)
+        started = time.monotonic()
+        recorder = RunRecorder(self, rid)
+        recorder("run.owner", {"pid": os.getpid(), "host": socket.gethostname()})
+
+        retrieval = {"injected": [], "skipped": []}
+        if use_memory:
+            retrieval = self.retriever.retrieve(goal, task_type, self.cfg.memory_budget_chars,
+                                                run_id=rid)
+            recorder("memory.retrieved", {
+                "injected": [i["id"] for i in retrieval["injected"]],
+                "skipped": (retrieval.get("skipped") or [])[:30],
+                "error": retrieval.get("error", ""), "ranking_version": retrieval.get("ranking_version")})
+
+        registry = self._registry(workspace)
+        orchestrator = Orchestrator(self.cfg, self.provider_factory(self.cfg.executor()),
+                                    registry, self._policy(registry, workspace),
+                                    on_event=recorder, confirm_fn=confirm_fn)
+        snapshot = {"run_id": rid, "task_id": tid, "goal": goal, "workspace": workspace,
+                    "acceptance": acceptance, "task_type": task_type or "",
+                    "memory_injected": [i["id"] for i in retrieval["injected"]],
+                    "learn": learn}
+        path = self._snapshot_path(rid)
+
+        def save(messages: list[dict]) -> None:
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({**snapshot, "messages": messages}, f, ensure_ascii=False)
+            os.replace(tmp, path)
+
+        orchestrator.on_messages = save
+        initial = [Retriever.to_prompt_message(retrieval)] if retrieval.get("injected") else []
+        initial.extend(extra_messages or [])
+        try:
+            result = await orchestrator.run(goal, initial_messages=initial,
+                                            cancel_check=lambda: self._cancel_flags.get(rid, False),
+                                            confirm_fn=confirm_fn)
+        except errors.HarnessError as e:  # 兜底: 不留下永远 running 的僵尸记录
+            recorder("run.failed", {"code": e.code, "message_safe": e.message_safe})
+            result = {"status": "error", "reply": f"运行失败: {e.message_safe}", "error_code": e.code,
+                      "artifacts": [], "turns": 0, "tool_calls": 0, "model_calls": 0}
+        return await self._finish(rid, goal, result, acceptance, workspace, retrieval, learn,
+                                  recorder, started, path, task_type=task_type or "")
+
+    async def resume(self, run_id: str, answer: str, confirm_fn=None) -> dict:
+        """RUN-007: 回答挂起的问题, 从保存的消息快照继续。"""
+        self.require_provider()
+        snap_path = self._snapshot_path(run_id)
+        if not os.path.isfile(snap_path):
+            raise errors.RUN_INTERRUPTED(f"没有可恢复的快照: {run_id}")
+        with open(snap_path, encoding="utf-8") as f:
+            snap = json.load(f)
+        run = self.runs.get(run_id)
+        if not run or run["status"] != RunStatus.WAITING_USER.value:
+            raise errors.RUN_ILLEGAL_TRANSITION("只有 waiting_user 状态的运行可以恢复")
+        self.runs.set_status(run_id, RunStatus.RUNNING.value)
+        started = time.monotonic()
+        recorder = RunRecorder(self, run_id)
+        recorder("run.owner", {"pid": os.getpid(), "host": socket.gethostname()})
+        workspace = snap["workspace"]
+        registry = self._registry(workspace)
+        orchestrator = Orchestrator(self.cfg, self.provider_factory(self.cfg.executor()),
+                                    registry, self._policy(registry, workspace),
+                                    on_event=recorder, confirm_fn=confirm_fn)
+
+        def save(messages: list[dict]) -> None:
+            tmp = snap_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({**snap, "messages": messages}, f, ensure_ascii=False)
+            os.replace(tmp, snap_path)
+
+        orchestrator.on_messages = save
+        try:
+            result = await orchestrator.resume(snap["messages"], answer,
+                                               cancel_check=lambda: self._cancel_flags.get(run_id, False),
+                                               confirm_fn=confirm_fn)
+        except errors.HarnessError as e:
+            recorder("run.failed", {"code": e.code, "message_safe": e.message_safe})
+            result = {"status": "error", "reply": f"运行失败: {e.message_safe}", "error_code": e.code,
+                      "artifacts": [], "turns": 0, "tool_calls": 0, "model_calls": 0}
+        retrieval = {"injected": [{"id": i} for i in snap.get("memory_injected", [])]}
+        return await self._finish(run_id, snap["goal"], result, snap.get("acceptance") or {},
+                                  workspace, retrieval, snap.get("learn", False), recorder,
+                                  started, snap_path, task_type=snap.get("task_type", ""))
+
+    async def _finish(self, rid, goal, result, acceptance, workspace, retrieval, learn,
+                      recorder, started, snapshot_path, task_type: str = "") -> dict:
+        latency = int((time.monotonic() - started) * 1000)
+        evaluation = AcceptanceCriteria(acceptance).evaluate(result, workspace)
+        evaluation["latency_ms"] = latency
+        self.evaluations.record(rid, "deterministic", acceptance, evaluation)
+        run_status, reason = STATUS_TO_RUN[result["status"]]
+        self.runs.set_status(rid, run_status.value, f"{reason}; acceptance={evaluation['outcome']}")
+        passed = evaluation["passed"]
+        injected_ids = [i["id"] for i in retrieval.get("injected", [])]
+        for item_id in injected_ids:  # 只记录"注入后任务是否通过", 不等于"该记忆有效"
+            self.memory.record_outcome(item_id, passed is True)
+        self.db.execute(
+            "INSERT INTO experiences(id, run_id, summary, outcome, scope_json, created_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (new_id("exp"), rid, goal[:200], evaluation["outcome"],
+             json.dumps({"status": result["status"]}, ensure_ascii=False), utc_now()))
+        recorder("evaluation.completed", {"outcome": evaluation["outcome"],
+                                          "checks": evaluation["checks"], "latency_ms": latency})
+        reflection = {"triggered": False, "reason": "reflection_disabled"}
+        if learn and result["status"] != "waiting_user":
+            reflection = await self.reflect_run(rid, goal, result, evaluation, recorder, workspace,
+                                                task_type)
+        if result["status"] != "waiting_user":
+            try:
+                os.remove(snapshot_path)
+            except OSError:
+                pass
+        skipped = {}  # 为什么没注入 —— 静默跳过会让人以为学习没生效
+        for s in retrieval.get("skipped") or []:
+            skipped[s.get("reason", "?")] = skipped.get(s.get("reason", "?"), 0) + 1
+        return {"run_id": rid, "status": result["status"], "error_code": result.get("error_code", ""),
+                "reply": result.get("reply", ""), "question": result.get("question", ""),
+                "artifacts": result.get("artifacts", []), "turns": result.get("turns", 0),
+                "tool_calls": result.get("tool_calls", 0),
+                "model_calls": result.get("model_calls", 0),
+                "outcome": evaluation["outcome"], "passed": passed, "checks": evaluation["checks"],
+                "latency_ms": latency, "memory_injected": injected_ids,
+                "memory_skipped": skipped, "reflection": reflection}
+
+    # ── 反思 → 提案 ──
+    async def reflect_run(self, rid, goal, result, evaluation, recorder, workspace,
+                          task_type: str = "") -> dict:
+        should, reason = should_reflect(result, evaluation, True, self.cfg.reflection_max_calls)
+        if not should:
+            recorder("reflection.skipped", {"reason": reason})
+            return {"triggered": False, "reason": reason}
+        recorder("reflection.queued", {"reason": reason})
+        trajectory, _refs = build_trajectory(self.events.timeline(rid, limit=2000),
+                                             self.tool_calls.list_for_run(rid), goal, result,
+                                             evaluation, task_type)
+        refs = valid_ref_set(trajectory)
+        reflector = Reflector(self.reflector_factory(self.cfg.reflector()),
+                              max_calls=self.cfg.reflection_max_calls, valid_refs=refs)
+        reflection = await reflector.reflect(trajectory)
+        summary = {"triggered": True, "reason": reason,
+                   "learning_value": reflection.get("learning_value", "none"),
+                   "error": reflection.get("error", ""), "proposals": []}
+        if reflection.get("error"):
+            recorder("reflection.completed", {**summary, "proposals": []})
+            return summary
+        service = ProposalService(self.proposals, self.memory, valid_refs=refs,
+                                  registered_tools=self._registry(workspace).names())
+        outcomes = service.submit(reflection, rid)
+        for o in outcomes:
+            recorder("proposal.created", {k: v for k, v in o.items() if k != "problems"})
+        summary["proposals"] = outcomes
+        recorder("reflection.completed", {"learning_value": summary["learning_value"],
+                                          "n_proposals": len(outcomes),
+                                          "pending_review": sum(1 for o in outcomes if o["status"] == "pending_review")})
+        return summary
+
+    # ── 崩溃恢复(RUN-008): 只标记, 绝不重放 ──
+    def recover(self) -> dict:
+        host = socket.gethostname()
+        recovered = []
+        for run in self.runs.list(limit=1000, status=RunStatus.RUNNING.value):
+            owner = None
+            for ev in self.events.timeline(run["id"], limit=5000):
+                if ev["event_type"] == "run.owner":
+                    owner = ev["payload"]
+            if owner and owner.get("host") != host:
+                continue  # 别的机器上的运行, 无法判断
+            if owner and owner.get("pid") and owner["pid"] != os.getpid() \
+                    and pid_alive(int(owner["pid"])):
+                continue  # 仍在另一个进程里运行
+            uncertain = self.tool_calls.mark_in_flight_uncertain(run["id"])
+            self.events.append(run["id"], "run.interrupted",
+                               {"reason": "owning process is gone; in-flight tool calls marked uncertain; "
+                                          "nothing is replayed", "uncertain_calls": uncertain})
+            self.runs.set_status(run["id"], RunStatus.INTERRUPTED.value, "interrupted_by_restart")
+            recovered.append({"run_id": run["id"], "uncertain_tool_calls": uncertain})
+        return {"recovered": recovered}
+
+    def cancel(self, run_id: str) -> bool:
+        self._cancel_flags[run_id] = True
+        return True
+
+    # ── 数据管理 ──
+    def backup(self) -> dict:
+        return BackupManager(self.db, os.path.join(self.data_dir, "backups")).backup()
+
+    def restore(self, path: str) -> dict:
+        return BackupManager(self.db, os.path.join(self.data_dir, "backups")).restore(path)
+
+    def export(self, run_id: str | None = None, output_dir: str | None = None) -> dict:
+        out = output_dir or os.path.join(self.data_dir, "exports", time.strftime("%Y%m%d-%H%M%S"))
+        return DataExporter(self.db).export_all(run_id, out)
+
+    def replay(self, run_id: str) -> dict:
+        return TrajectoryReplay(self.db).replay(run_id)

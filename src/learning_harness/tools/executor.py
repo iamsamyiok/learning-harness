@@ -1,0 +1,44 @@
+# -*- coding: utf-8 -*-
+"""executor — 工具执行器(TOOL-006/007): 参数校验 → 线程执行 → 超时保护。"""
+from __future__ import annotations
+
+import threading
+
+from .workspace import ToolError, ToolUncertain, validate_args
+
+
+class ToolExecutor:
+    """在授权上下文中执行工具。超时后线程无法强制终止(仅弃权), 因此有副作用的工具
+    自身必须带子进程/IO 超时; 超时的副作用工具状态记为 uncertain。"""
+
+    def __init__(self, registry, timeout_s: int = 120):
+        self.registry = registry
+        self.timeout_s = timeout_s
+
+    def execute(self, name: str, args: dict) -> tuple[str, dict]:
+        """返回 (输出, 元信息)。参数不合法时抛 ToolError —— 工具不会被执行。"""
+        tool = self.registry.get(name)
+        if tool is None:
+            raise ToolError(f"未注册的工具: {name}")
+        clean, errors, dropped = validate_args(tool["args"], args or {})
+        if errors:
+            raise ToolError("参数校验失败: " + "; ".join(errors))
+        clean["_ctx"] = dict(self.registry.context)
+        holder: dict = {}
+
+        def run():
+            try:
+                holder["out"] = str(tool["fn"](self.registry.workspace_root, clean))
+            except Exception as e:  # ToolError / ToolUncertain / 其他
+                holder["err"] = e
+
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        t.join(timeout=self.timeout_s)
+        if t.is_alive():
+            if tool["side_effects"]:
+                raise ToolUncertain(f"工具 {name} 超过 {self.timeout_s}s 未返回, 结果不确定")
+            raise ToolError(f"工具 {name} 超时({self.timeout_s}s)")
+        if "err" in holder:
+            raise holder["err"]
+        return holder.get("out", ""), {"dropped_args": dropped}

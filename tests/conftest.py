@@ -1,0 +1,96 @@
+# -*- coding: utf-8 -*-
+"""测试公共夹具。ScriptedProvider 按顺序返回预设的模型输出, 并记录每次收到的 messages ——
+测试据此断言"模型到底看到了什么", 而不是只看最终字符串。"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+
+import pytest
+
+from learning_harness.core import errors
+from learning_harness.core.config import HarnessConfig, ProviderConfig
+from learning_harness.harness.orchestrator import Orchestrator
+from learning_harness.harness.policy_engine import PolicyEngine
+from learning_harness.tools.registry import ToolRegistry
+
+
+class ScriptedProvider:
+    def __init__(self, responses=()):
+        self.responses = list(responses)
+        self.calls: list[list[dict]] = []
+
+    async def chat(self, messages, overrides=None):
+        self.calls.append(copy.deepcopy(messages))
+        if not self.responses:
+            raise errors.MODEL_BAD_RESPONSE("scripted responses exhausted")
+        item = self.responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        content = item(messages) if callable(item) else item
+        return {"content": content, "model": "scripted", "latency_ms": 1,
+                "usage": {"prompt_tokens": 100, "completion_tokens": 20,
+                          "total_tokens": 120, "cached_tokens": 0}}
+
+    def text(self, index: int) -> str:
+        return "\n".join(str(m.get("content", "")) for m in self.calls[index])
+
+
+def tool_call(name, **arguments):
+    return json.dumps({"type": "tool_call", "name": name, "arguments": arguments})
+
+
+def final(text):
+    return json.dumps({"type": "final", "content": text})
+
+
+def ask(text):
+    return json.dumps({"type": "ask_user", "content": text})
+
+
+def first_ref(text: str) -> str:
+    """轨迹文本里第一个 step_N 编号。"""
+    import re
+    m = re.search(r"\[(step_\d+)\]", text)
+    return m.group(1) if m else "run"
+
+
+def reflection_json(ref: str, title="部署前先核对路径", content="写入文件前先用 list_files 确认目录结构",
+                    evidence_level="E1", **extra):
+    return json.dumps({
+        "summary": "s", "learning_value": "low",
+        "observations": [{"claim": "tool ran", "claim_type": "observed", "evidence_refs": [ref]}],
+        "hypotheses": [],
+        "proposals": [{"type": "rule", "title": title, "content": content,
+                       "scope": {"task_types": ["file_task"], "tools": ["workspace.write_file"]},
+                       "evidence_refs": [ref], "counterexamples": [],
+                       "evidence_level": evidence_level, **extra}]}, ensure_ascii=False)
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    os.makedirs(tmp_path / "ws", exist_ok=True)
+    return HarnessConfig(
+        workspace_root=str(tmp_path / "ws"), data_dir=str(tmp_path / "data"),
+        max_turns=30, max_tool_calls=40, run_timeout_s=30, retry_backoff_s=0,
+        context_limit_tokens=32_000,
+        providers=[ProviderConfig(id="t", role="executor", base_url="https://mock.test/v1",
+                                  model_name="m", api_key="test-key")])
+
+
+def make_orch(cfg, responses, extra_tools=None, confirm_fn=None):
+    """装配一个带脚本化模型的 orchestrator。返回 (orch, events_log, ws)。"""
+    ws = cfg.resolved_workspace()
+    os.makedirs(ws, exist_ok=True)
+    registry = ToolRegistry(ws, extra_tools=extra_tools)
+    meta = {t["name"]: {"approval": t["approval"]} for t in registry.specs()}
+    policy = PolicyEngine(ws, cfg.approval_policy, tool_meta=meta)
+    log: list[tuple[str, dict]] = []
+    orch = Orchestrator(cfg, ScriptedProvider(responses), registry, policy,
+                        on_event=lambda t, p: log.append((t, p)), confirm_fn=confirm_fn)
+    return orch, log, ws
+
+
+def types(log):
+    return [t for t, _ in log]
