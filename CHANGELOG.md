@@ -25,7 +25,8 @@ First public release. **Alpha:** the mechanism is complete and tested; a measure
 - **Provider support** — any OpenAI-compatible Chat Completions endpoint; presets for ModelScope and OpenRouter free tiers; per-provider capability flags; quota exhaustion and rate limiting are distinguished and reported with a next step.
 - **Key hygiene** — keys live in `keys.env` or environment variables only; checked by tests against leaking into config, logs, exports and error messages.
 - **Agent-facing documentation** — `llms.txt`, `AGENTS.md`, static OpenAPI schema, architecture and implementation-status documents.
-- **Tests** — 114 tests: unit tests for every safety rule, the full learning loop, crash recovery, API guardrails, and an end-to-end run of the real executable against a local mock model server.
+- **Beginner-proof CLI** — one-time `setup` wizard; `doctor` explains what is wrong; unexpected errors print one plain sentence (full traceback with `LEARNING_HARNESS_DEBUG=1`); output is always UTF-8, so redirection on Windows cannot crash it.
+- **Tests** — 119 tests: unit tests for every safety rule, the full learning loop, crash recovery, API guardrails, and an end-to-end run of the real executable against a local mock model server (including a non-UTF-8 console).
 
 ### Known limitations
 

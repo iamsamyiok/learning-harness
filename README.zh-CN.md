@@ -318,7 +318,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
 | `context_limit_tokens` | 32000 | 超限时先裁剪旧的工具结果；系统提示和任务目标永不裁剪 |
 | `disabled_tools` | `[]` | 彻底移除某些工具 |
 
-环境变量：`LEARNING_HARNESS_HOME`（数据目录）· `LEARNING_HARNESS_KEYS`（另一个密钥文件）· 渠道密钥本身（如 `MODELSCOPE_API_TOKEN`），不想用 `keys.env` 时可直接设置。
+环境变量：`LEARNING_HARNESS_HOME`（数据目录）· `LEARNING_HARNESS_KEYS`（另一个密钥文件）· `LEARNING_HARNESS_DEBUG=1`（未预期错误时显示完整堆栈）· 渠道密钥本身（如 `MODELSCOPE_API_TOKEN`），不想用 `keys.env` 时可直接设置。
 
 ## 哪些已实现，哪些没有
 

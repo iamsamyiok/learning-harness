@@ -103,15 +103,33 @@ def lh(tmp_path, mock_model):
     env = {**os.environ, "LEARNING_HARNESS_HOME": str(home), "PYTHONIOENCODING": "utf-8"}
     env.pop("LH_MOCK_KEY", None)
 
-    def run(*args, stdin: str | None = None, check=True):
+    def run(*args, stdin: str | None = None, check=True, env_override: dict | None = None):
         p = subprocess.run(cmd + list(args), input=stdin, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", env=env, timeout=90, cwd=str(tmp_path))
+                           encoding="utf-8", errors="replace", env=env_override or env,
+                           timeout=90, cwd=str(tmp_path))
         if check and p.returncode != 0:
             raise AssertionError(f"`learning-harness {' '.join(args)}` 退出码 {p.returncode}\n"
                                  f"stdout:\n{p.stdout}\nstderr:\n{p.stderr}")
         return p
 
+    run.env = env
     return run, home, ws, mock_model
+
+
+def test_cli_survives_a_non_utf8_console(lh):
+    """真实事故(CI 抓到): Windows 上输出进管道时默认 cp1252/cp936, 打印 ✓ 和中文直接崩溃。
+    这里去掉测试环境里的 UTF-8 变量, 模拟新手把输出重定向到文件、或英文版系统的情况。"""
+    run, home, ws, srv = lh
+    plain = {k: v for k, v in run.env.items() if k != "PYTHONIOENCODING"}
+    plain["PYTHONUTF8"] = "0"
+    run("setup", "--preset", "custom", "--base-url", f"http://127.0.0.1:{srv.server_address[1]}/v1",
+        "--model", "mock-model", "--env-name", "LH_MOCK_KEY", "--key-stdin", "--workspace", str(ws),
+        stdin="unit-test-key\n", env_override=plain)
+    p = run("doctor", env_override=plain)
+    assert "一切正常" in p.stdout and "✓" in p.stdout and "Traceback" not in p.stderr
+    srv.script += [FINAL]
+    p = run("run", "hello", "--no-learn", check=False, env_override=plain)
+    assert p.returncode == 0 and "unverified" in p.stdout       # 能正常跑完并如实标注"未核实"
 
 
 def test_first_time_user_flow(lh):
@@ -219,5 +237,7 @@ def test_missing_key_is_explained_not_crashed(lh):
         stdin="unit-test-key\n")
     os.remove(home / "keys.env")           # 密钥文件丢了
     p = run("run", "hello", "--no-learn", check=False)
-    assert p.returncode != 0 and "LH_GONE_KEY" in p.stderr + p.stdout and "--setup" in p.stderr + p.stdout
+    assert p.returncode != 0 and "LH_GONE_KEY" in p.stderr + p.stdout
+    assert "learning-harness setup" in p.stderr + p.stdout          # 给出的下一步必须是真实存在的命令
+    assert "--setup" not in p.stderr + p.stdout                     # 而不是曾经写错的 "--setup"
     assert "Traceback" not in p.stderr

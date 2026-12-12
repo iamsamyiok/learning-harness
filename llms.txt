@@ -108,6 +108,7 @@ learning-harness serve --port 8765          # web UI + HTTP API on http://127.0.
 
 - `~/.learning-harness/config.json` — settings; never contains the key. Override the directory with `LEARNING_HARNESS_HOME`; alternative keys file with `LEARNING_HARNESS_KEYS`.
 - `~/.learning-harness/keys.env` — `KEY=VALUE` lines; loaded at the start of every command; existing environment variables are never overwritten.
+- `LEARNING_HARNESS_DEBUG=1` — print a full traceback for unexpected errors (default: a one-line explanation and exit code 1). Output is always UTF-8, so redirection on Windows is safe.
 - `~/.learning-harness/data/harness.db` — SQLite (runs, events, tool calls, model calls, proposals, approvals, memory, evaluations, retrieval logs, experiments).
 - `data/backups/`, `data/exports/`, `data/bench/` — backups, redacted exports, benchmark results.
 

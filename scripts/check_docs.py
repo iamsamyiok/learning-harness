@@ -7,6 +7,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
+for _stream in (sys.stdout, sys.stderr):      # Windows 管道默认 cp1252, 打印中文会崩
+    _stream.reconfigure(encoding="utf-8", errors="replace")
 from learning_harness.main import build_parser  # noqa: E402
 
 DOCS = ["README.md", "README.zh-CN.md", "llms.txt", "AGENTS.md", "CHANGELOG.md",
@@ -43,6 +45,11 @@ for name in DOCS:
         path = (ROOT / name).parent / target.split("#")[0]
         if not path.exists():
             problems.append(f"{name}: 失效的本地链接 {target}")
+
+# 程序里给用户看的"下一步"提示, 也不允许出现不存在的命令形式
+for path in sorted((ROOT / "src").rglob("*.py")):
+    for m in re.finditer(r"learning-harness\s+(--[a-z][a-z-]*)", path.read_text(encoding="utf-8")):
+        problems.append(f"{path.relative_to(ROOT)}: 提示用户运行不存在的 {m.group(0)}")
 
 print(f"检查 {len(DOCS)} 份文档 · CLI 子命令 {len(subcmds)} 个 · 参数 {len(known)} 个")
 print("问题:", len(problems))

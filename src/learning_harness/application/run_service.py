@@ -148,10 +148,10 @@ class Harness:
     def require_provider(self):
         p = self.cfg.executor()
         if p is None:
-            raise errors.MODEL_AUTH_ERROR("未配置模型: 请先运行 `learning-harness --setup`")
+            raise errors.MODEL_AUTH_ERROR("未配置模型: 请先运行 `learning-harness setup`")
         if not p.resolved_api_key:
             raise errors.MODEL_AUTH_ERROR(
-                f"未找到密钥 {p.api_key_env or '(未指定变量名)'}: 请运行 `learning-harness --setup`, "
+                f"未找到密钥 {p.api_key_env or '(未指定变量名)'}: 请运行 `learning-harness setup`, "
                 "或在 keys.env / 环境变量里提供")
         return p
 

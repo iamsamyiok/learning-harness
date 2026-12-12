@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """main — learning-harness 命令行入口。
 
-    learning-harness --setup                 第一次使用: 选渠道、填免费 Key
+    learning-harness setup                 第一次使用: 选渠道、填免费 Key
     learning-harness run "你的任务"           执行任务(自动反思并提出学习候选)
     learning-harness proposals                查看待审候选
     learning-harness approve <id>             批准 → 发布为可检索的记忆
@@ -172,7 +172,7 @@ def cmd_doctor(args) -> None:
     healthy = True
     print("═══ learning-harness doctor ═══")
     print(f"  版本 {__version__} · Python {sys.version.split()[0]}")
-    print(f"  配置文件: {cfg.source_path or '(未找到, 使用默认值 → 先运行 learning-harness --setup)'}")
+    print(f"  配置文件: {cfg.source_path or '(未找到, 使用默认值 → 先运行 learning-harness setup)'}")
     if loaded:
         print(f"  {OK} 从 keys.env 加载了 {len(loaded)} 个密钥: {', '.join(loaded)}")
     if not cfg.providers:
@@ -673,7 +673,19 @@ A local agent harness that proposes what it learns — and only publishes it wit
     return parser
 
 
+def _utf8_stdio() -> None:
+    """Windows 下输出到管道/文件时默认用本地代码页(cp936 / cp1252): 打印 ✓ 或中文会直接崩溃。
+    重定向、计划任务、英文版系统都会踩到, 所以程序自己保证 UTF-8, 无法显示的字符用 ? 代替。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if (stream.encoding or "").replace("-", "").lower() != "utf8":
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main(argv: list[str] | None = None) -> None:
+    _utf8_stdio()
     parser = build_parser()
     argv = list(sys.argv[1:] if argv is None else argv)
     if len(argv) >= 1 and argv[0] in ("-p", "--prompt"):
@@ -689,6 +701,12 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt:
         print("\n已中断。", file=sys.stderr)
         sys.exit(130)
+    except Exception as e:  # 未预期错误: 给新手一句人话, 而不是一屏 traceback
+        if os.environ.get("LEARNING_HARNESS_DEBUG"):
+            raise
+        _fail(f"发生未预期的错误({type(e).__name__}): {e}\n"
+              "  请先运行 learning-harness doctor 检查环境; 若仍失败, "
+              "设置环境变量 LEARNING_HARNESS_DEBUG=1 后重试可看到详细信息")
 
 
 if __name__ == "__main__":
