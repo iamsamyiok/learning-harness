@@ -3,6 +3,7 @@
 
 PolicyEngine 装配方式镜像真实路径(run_service._policy: registry.specs() → tool_meta)。"""
 import os
+import sys
 
 from learning_harness.tools import shell
 from learning_harness.tools.registry import ToolRegistry
@@ -75,10 +76,12 @@ def test_shell_subdir_must_stay_in_workspace(tmp_path):
 
 
 def test_shell_timeout_terminates(tmp_path):
-    out = shell.run(str(tmp_path), {"command": "ping -n 10 127.0.0.1", "timeout_s": 1})
+    cmd = "ping -n 10 127.0.0.1" if os.name == "nt" else "sleep 10"
+    out = shell.run(str(tmp_path), {"command": cmd, "timeout_s": 1})
     assert "超时已自动终止" in out
 
 
 def test_shell_nonzero_exit_code_reported(tmp_path):
-    out = shell.run(str(tmp_path), {"command": "exit /b 3"})
+    cmd = "exit /b 3" if os.name == "nt" else "exit 3"
+    out = shell.run(str(tmp_path), {"command": cmd})
     assert "exit code: 3" in out
