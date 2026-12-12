@@ -211,3 +211,66 @@ def delegate_task(workspace_root: str, args: dict) -> str:
         out = out[:4000] + "\n[…省略…]\n" + out[-3800:]
     tail = f"\n[freehand exit code: {proc.returncode}]"
     return (out or "[freehand 无输出]") + tail
+
+
+@tool("workspace.edit",
+      "在**已存在**的文本文件里做精确替换: old_string 必须恰好出现一次, 否则拒绝(防误伤)。"
+      "比整文件重写省 token。修改已存在文件需审批(与覆盖同语义)。",
+      args={"path": ("str", True), "old_string": ("str", True), "new_string": ("str", True)},
+      risk="high", side_effects=True, approval="overwrite", idempotent=False)
+def edit_file(workspace_root: str, args: dict) -> str:
+    target = resolve_in_workspace(workspace_root, args["path"], must_exist=True)
+    data = target.read_text(encoding="utf-8")
+    old, new = args["old_string"], args["new_string"]
+    if not old:
+        raise ToolError("old_string 不能为空")
+    n = data.count(old)
+    if n == 0:
+        raise ToolError(f"old_string 未找到(精确匹配)。文件共 {len(data)} 字符 — "
+                        "先用 workspace.read_file 确认内容, 加长上下文再试")
+    if n > 1:
+        raise ToolError(f"old_string 出现 {n} 次, 不是唯一匹配 — 加长上下文使其唯一")
+    new_data = data.replace(old, new, 1)
+    target.write_text(new_data, encoding="utf-8")
+    return f"edited {args['path']}: 1 处替换 · 文件 {len(data)} → {len(new_data)} 字符"
+
+
+@tool("workspace.grep",
+      "在工作区内用正则搜索文本文件, 返回 文件:行号:内容 列表。跳过 .git/node_modules/.venv/"
+      "__pycache__ 与二进制文件。glob 可限定文件名模式(如 '*.md')。",
+      args={"pattern": ("str", True), "subdir": ("str", False),
+            "glob": ("str", False), "max_results": ("int", False)},
+      risk="low", side_effects=False, approval="never", idempotent=True)
+def grep_files(workspace_root: str, args: dict) -> str:
+    import fnmatch
+    import re as _re3
+    try:
+        pat = _re3.compile(args["pattern"])
+    except _re3.error as e:
+        raise ToolError(f"正则不合法: {e}")
+    base = resolve_in_workspace(workspace_root, args.get("subdir", "."), must_exist=True)
+    glob = args.get("glob") or ""
+    cap = max(1, min(int(args.get("max_results", 50)), 200))
+    out: list[str] = []
+    for r, ds, fs in os.walk(base):
+        ds[:] = [d for d in ds if d not in
+                 (".git", "node_modules", "__pycache__", ".venv", "__pypackages__")]
+        for f in sorted(fs):
+            if glob and not fnmatch.fnmatch(f, glob):
+                continue
+            p = Path(r) / f
+            try:
+                with open(p, "rb") as fh:
+                    if 0 in fh.read(1024):
+                        continue                       # 二进制跳过(字节值 0 = NUL)
+                text = p.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            rel = p.relative_to(Path(workspace_root).resolve()).as_posix()
+            for ln, line in enumerate(text.splitlines(), 1):
+                if pat.search(line):
+                    out.append(f"{rel}:{ln}: {line.strip()[:200]}")
+                    if len(out) >= cap:
+                        out.append(f"[…已达上限 {cap} 条, 截断]")
+                        return chr(10).join(out)
+    return chr(10).join(out) if out else "(无匹配)"

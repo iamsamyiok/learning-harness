@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
+### Added
+
+- **`web.fetch`** — read a public page, return extracted text. Safety: http/https only; SSRF hard gate (every resolved IP of the host must be public — loopback/private/link-local/reserved rejected, so the agent cannot read `127.0.0.1`, `169.254.169.254` or intranet pages); redirects followed manually with every hop re-validated; HTML→text extraction with truncation. Known limitation: the resolved-IP check happens before httpx re-resolves — full DNS-rebinding defence (IP pinning) is future work.
+- **`web.search`** — provider chain with graceful degradation: Tavily and Exa when their keys are present in `keys.env`/environment, DuckDuckGo as the zero-key fallback. Search keys are consumed inside the tool and never appear in results, logs or model-visible content.
+- **`workspace.edit`** — unique-match search-and-replace inside an existing file. 0-match and multi-match are rejected with the count shown (no accidental rewrites); approval semantics identical to overwrite.
+- **`workspace.grep`** — regex search across the workspace with `glob` filtering; skips `.git`/`node_modules`/binaries; returns `file:line: text` with a result cap.
+- Toolset is now: workspace list/read/write/**edit**/**grep** + shell.run + **web.fetch**/**web.search** + calculator/current_time + optional freehand delegate.
+
+### Changed
+
+- Docs updated for the new toolset (README ×2, llms.txt, tutorials, implementation status, architecture).
+
 ## [0.2.0] - 2026-12-13
 
 ### Added

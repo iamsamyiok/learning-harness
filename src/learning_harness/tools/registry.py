@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from . import workspace
 from . import shell as _shell  # noqa: F401  注册副作用: shell.run 进 workspace.TOOLS
+from . import web as _web  # noqa: F401  注册副作用: web.fetch/web.search 进 workspace.TOOLS
 
 
 class ToolRegistry:

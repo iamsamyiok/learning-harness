@@ -7,7 +7,7 @@
 ## When to use it
 
 - Use learning-harness when you need an agent whose learned experience must be reviewable, approvable, revocable and measurable — e.g. repeated file-oriented tasks where you want to accumulate rules without letting the model self-publish.
-- General-purpose since v0.2: `shell.run` executes shell commands behind the approval gate (per-invocation approval in dangerous/all modes; child environment carries no secrets; cwd pinned to the workspace; dangerous patterns double-gated). It is not a sandboxed remote-code service — treat workspace isolation plus approvals as the boundary.
+- General-purpose since v0.2/0.3: `shell.run` executes shell commands behind the approval gate (per-invocation approval in dangerous/all modes; child environment carries no secrets; cwd pinned to the workspace; dangerous patterns double-gated). `web.fetch` reads public pages behind an SSRF hard gate (redirect hops re-validated, no internal addresses); `web.search` chains Tavily/Exa keys from keys.env with a zero-key DuckDuckGo fallback. It is not a sandboxed remote-code service — treat workspace isolation plus approvals as the boundary.
 - Do not expect a proven learning gain: the first published experiment (2026-12-12, 30 pairs, free tier) passed 30/30 without memory and 30/30 with memory — a ceiling result that shows no effect in either direction, at about 24 % more prompt tokens per run (see docs/benchmark-results.md).
 
 ## Core concepts
@@ -100,7 +100,7 @@ learning-harness serve --port 8765          # web UI + HTTP API on http://127.0.
 - All tool paths resolve inside the authorized workspace; `..`, same-prefix sibling directories and symlink escapes are rejected.
 - Overwriting an existing file requires approval. When approval cannot be asked (non-interactive), the call is not executed.
 - Approval modes: `dangerous` (default; ask only for risky operations), `all`, `yolo`.
-- Tools: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `shell.run` (approval-gated; env-scrubbed child processes; timeout; dangerous patterns blocked), `calculator`, `current_time`, optional `freehand.delegate_task`.
+- Tools: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `workspace.edit` (unique-match replace), `workspace.grep` (regex over the workspace), `shell.run` (approval-gated; env-scrubbed child processes; timeout; dangerous patterns blocked), `web.fetch` (SSRF-gated), `web.search` (Tavily/Exa keys → DuckDuckGo fallback), `calculator`, `current_time`, optional `freehand.delegate_task`.
 - Tool results and memories are wrapped as `<untrusted_data>` / `<untrusted_memory>`.
 - Budgets: `max_turns` 50, `max_tool_calls` 100, `run_timeout_s` 1800, `tool_timeout_s` 120; stall detection after repeated identical calls; at most one parse correction.
 - Crash recovery marks in-flight tool calls `uncertain` and never replays side effects.

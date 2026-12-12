@@ -57,6 +57,10 @@ Verified by hand against real free-tier providers on 2026-12-12 (Windows 11, Pyt
 | Item | Note |
 |---|---|
 | `shell.run`(v0.2) | approval=always 闸 + 子进程环境脱敏 + cwd 钉工作区 + 超时终止 + 危险模式双闸 | `tests/unit/test_shell_tool.py` (11 tests) |
+| `web.fetch`(v0.3) | SSRF 硬闸(所有解析 IP 必须公网)+重定向逐跳校验+HTML 正文提取+截断 | `tests/unit/test_web_tools.py` |
+| `web.search`(v0.3) | provider 降级链 tavily→exa→duckduckgo(零 key 兜底), key 不进输出 | `tests/unit/test_web_tools.py` |
+| `workspace.edit`(v0.3) | old_string 唯一匹配替换(0/多匹配拒绝), 审批语义与覆盖一致 | `tests/unit/test_edit_grep.py` |
+| `workspace.grep`(v0.3) | 正则+glob+跳二进制+上限截断, 工作区作用域 | `tests/unit/test_edit_grep.py` |
 | OS keychain for keys | keys are in `keys.env` (0600 where supported) or environment variables |
 | Full multi-page workbench UI | a single-page dashboard exists |
 | English UI text | CLI and web UI are Simplified Chinese; prompts and action protocol are language-neutral |

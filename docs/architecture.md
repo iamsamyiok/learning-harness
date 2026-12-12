@@ -152,6 +152,6 @@ HTTP errors are classified by status **and** the server's message: a 429 whose b
 
 ## Extending
 
-- **A tool**: decorate a function with `@tool(...)` in `tools/workspace.py` or pass it in `ToolRegistry(extra_tools=…)`. Declare `risk`, `side_effects`, `approval` and `idempotent` honestly — the policy engine and the uncertain-timeout rule depend on them.
+- **A tool**: decorate a function with `@tool(...)` in `tools/workspace.py` / `tools/shell.py` / `tools/web.py` or pass it in `ToolRegistry(extra_tools=…)`. Declare `risk`, `side_effects`, `approval` and `idempotent` honestly — the policy engine and the uncertain-timeout rule depend on them. Toolset v0.3: workspace list/read/write/edit/grep + shell.run(审批闸) + web.fetch(SSRF 闸) + web.search(免费降级链) + calculator/current_time (+ freehand 委托)。
 - **A provider**: any OpenAI-compatible endpoint via `--preset custom` or `config.json` `providers[]`; declare `capabilities` for incompatible parameters.
 - **A front-end**: call `learning_harness.application.run_service.Harness` — the same path the CLI and API use — and inject `provider_factory` / `reflector_factory` for tests.
