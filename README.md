@@ -382,3 +382,8 @@ The suite (127 tests, ~30 s, no network, no API key) includes unit tests for eve
 ## License
 
 [MIT](LICENSE) © 2026 iamsamyiok
+
+## Write-up & first benchmark
+
+**An agent harness where learning is a proposal, not an event** (https://dev.to/dkdf_ban_3a3cc1a478807d8a/an-agent-harness-where-learning-is-a-proposal-not-an-event-2acb) — the why behind the design,
+plus the first paired benchmark (30/30 vs 30/30, a ceiling result, reported honestly).

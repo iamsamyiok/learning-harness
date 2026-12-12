@@ -140,5 +140,6 @@ Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/ope
 - [Development plan (design document, Chinese)](https://github.com/iamsamyiok/learning-harness/blob/main/docs/development-plan-v2.md): the specification this project implements
 - [AGENTS.md](https://github.com/iamsamyiok/learning-harness/blob/main/AGENTS.md): guidance for coding agents
 - [OpenAPI schema](https://github.com/iamsamyiok/learning-harness/blob/main/docs/openapi.json): HTTP API
+- [Dev.to write-up](https://dev.to/dkdf_ban_3a3cc1a478807d8a/an-agent-harness-where-learning-is-a-proposal-not-an-event-2acb): why learning-as-a-proposal + the first measured benchmark
 - [Changelog](https://github.com/iamsamyiok/learning-harness/blob/main/CHANGELOG.md)
 - [Benchmark tasks](https://github.com/iamsamyiok/learning-harness/blob/main/benchmarks/benchmark_tasks.json): sample task set

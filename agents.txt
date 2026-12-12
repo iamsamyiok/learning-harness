@@ -1,0 +1,5 @@
+# agents.txt — agent capability declaration (spec: https://everydev.ai/agents-txt, CC0)
+Contact: mailto:iamsamyiok@users.noreply.github.com
+Protocol-MCP: none (HTTP API at http://127.0.0.1:8765/api/docs when serve is running; no remote MCP server)
+Protocol-A2A: none
+Docs: https://github.com/iamsamyiok/learning-harness/blob/main/llms.txt
