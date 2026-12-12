@@ -75,12 +75,18 @@ class Retriever:
         """小样本平滑: 0 次记录时为 0.5, 而不是 0% 或 100%。"""
         return (verified + 1) / (verified + regressions + 2)
 
-    def rank(self, items: list[dict], goal_text: str) -> list[dict]:
+    def rank(self, items: list[dict], goal_text: str,
+             tool_names: set | None = None) -> list[dict]:
         goal_tokens = tokens(goal_text)
         ranked = []
         for it in items:
             text = f"{it.get('title', '')} {it.get('content', {}).get('content', '')}"
             overlap = len(goal_tokens & tokens(text))
+            tool_bonus = 0.0
+            if tool_names:
+                scope_tools = set((it.get('scope') or {}).get('tools') or [])
+                if scope_tools and (scope_tools & tool_names):
+                    tool_bonus = 0.3
             parts = {
                 "relevance": min(1.0, overlap / 3),
                 "evidence": EVIDENCE_SCORE.get(it.get("content", {}).get("evidence_level", "E1"), 0.4),
@@ -90,6 +96,7 @@ class Retriever:
                 "risk_penalty": 0.5 if (it.get("regression_count", 0) or 0) > 0 else 0.0,
             }
             score = (0.40 * parts["relevance"] + 0.25 * parts["evidence"]
+                     + tool_bonus
                      + 0.15 * parts["utility"] + 0.20 * parts["support"] - parts["risk_penalty"])
             ranked.append({**it, "score": round(score, 3), "score_parts": parts})
         ranked.sort(key=lambda x: (-x["score"], x.get("created_at", "")))
@@ -97,6 +104,7 @@ class Retriever:
 
     def retrieve(self, goal_text: str, task_type: str | None = None,
                  budget_chars: int = 3000, run_id: str = "",
+                 tool_names: set | None = None,
                  query: str | None = None) -> dict:
         injected, skipped = [], []
         used = 0
@@ -114,7 +122,7 @@ class Retriever:
                     skipped.append({"id": it["id"], "reason": "scope_mismatch"})
                 else:
                     injected.append(it)
-            ranked = self.rank(injected, goal_text)
+            ranked = self.rank(injected, goal_text, tool_names=tool_names)
             injected, over = [], []
             for it in ranked:
                 block = self.format_item(it)

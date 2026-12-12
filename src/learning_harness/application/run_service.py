@@ -34,7 +34,7 @@ from ..persistence.repositories import (ApprovalRepo, EvaluationRepo, MemoryRepo
                                         ModelCallRepo, ProposalRepo, RetrievalLogRepo,
                                         RunRepo, TaskRepo, ToolCallRepo)
 from ..persistence.replay import TrajectoryReplay
-from ..providers.openai_compatible_chat import ChatProvider
+from ..providers.openai_compatible_chat import ChatProvider, FailoverChatProvider
 from ..tools.registry import ToolRegistry
 
 # orchestrator 状态 → (Run 终态, 原因)
@@ -90,10 +90,22 @@ class RunRecorder:
     def __init__(self, harness, run_id: str):
         self.h = harness
         self.run_id = run_id
+        self.usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
     def __call__(self, event_type: str, payload: dict) -> None:
         payload = dict(payload or {})
         self.h.events.append(self.run_id, event_type, payload)
+        if event_type == "model.responded":
+            u = payload.get("usage") or {}
+            for _k in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                _v = u.get(_k)
+                if isinstance(_v, int):
+                    self.usage_total[_k] += _v
+        # A2(2026-12-13): model.delta 直接回显到 stderr(流式体感; --json 下关闭)
+        if event_type == "model.delta" and getattr(self.h.cfg, "stream_terminal", False):
+            import sys as _sys
+            _sys.stderr.write(payload.get("text", ""))
+            _sys.stderr.flush()
         calls = self.h.tool_calls
         key, tool = payload.get("call_key"), payload.get("tool")
         if event_type == "tool.proposed" and key:
@@ -137,7 +149,10 @@ class Harness:
         self.retriever = Retriever(self.memory, self.retrieval_logs)
         self.governance = GovernanceService(self.proposals, self.memory, self.approvals)
         self.expiry = ExpiryService(self.approvals, self.memory, self.proposals)
-        self.provider_factory = provider_factory or (lambda p: ChatProvider(p))
+        self.provider_factory = provider_factory or (
+            lambda p: (FailoverChatProvider(self.cfg.providers)
+                       if self.cfg.failover and len(self.cfg.providers) > 1
+                       else ChatProvider(p)))
         self.reflector_factory = reflector_factory or self.provider_factory
         self._cancel_flags: dict[str, bool] = {}
 
@@ -161,7 +176,9 @@ class Harness:
 
     def _policy(self, registry: ToolRegistry, workspace: str) -> PolicyEngine:
         meta = {t["name"]: {"approval": t["approval"]} for t in registry.specs()}
-        return PolicyEngine(workspace, self.cfg.approval_policy, tool_meta=meta)
+        return PolicyEngine(workspace, self.cfg.approval_policy, tool_meta=meta,
+                            allowed_tools=(self.cfg.tool_allow or None),
+                            denied_tools=self.cfg.tool_deny)
 
     def _snapshot_path(self, run_id: str) -> str:
         d = os.path.join(self.data_dir, "runs")
@@ -188,7 +205,8 @@ class Harness:
         retrieval = {"injected": [], "skipped": []}
         if use_memory:
             retrieval = self.retriever.retrieve(goal, task_type, self.cfg.memory_budget_chars,
-                                                run_id=rid)
+                                                run_id=rid,
+                                                tool_names=set(self._registry(workspace).names()))
             recorder("memory.retrieved", {
                 "injected": [i["id"] for i in retrieval["injected"]],
                 "skipped": (retrieval.get("skipped") or [])[:30],
@@ -300,10 +318,20 @@ class Harness:
                 "reply": result.get("reply", ""), "question": result.get("question", ""),
                 "artifacts": result.get("artifacts", []), "turns": result.get("turns", 0),
                 "tool_calls": result.get("tool_calls", 0),
+                "usage_total": getattr(recorder, "usage_total", {}),
                 "model_calls": result.get("model_calls", 0),
                 "outcome": evaluation["outcome"], "passed": passed, "checks": evaluation["checks"],
                 "latency_ms": latency, "memory_injected": injected_ids,
                 "memory_skipped": skipped, "reflection": reflection}
+        # E4(2026-12-13): 注入了记忆但任务失败 → regression_count +1(下次检索降权)
+        if passed is False and injected_ids:
+            try:
+                self.memories.db.execute(
+                    "UPDATE memory_items SET regression_count = regression_count + 1 "
+                    "WHERE id IN (%s)" % ",".join("?" * len(injected_ids)), injected_ids)
+                self.memories.db.commit()
+            except Exception:
+                pass
 
     # ── 反思 → 提案 ──
     async def reflect_run(self, rid, goal, result, evaluation, recorder, workspace,

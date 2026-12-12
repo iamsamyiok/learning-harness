@@ -19,6 +19,46 @@ UNKNOWN = "unknown"
 QUOTA_WORDS = re.compile(r"balance|quota|insufficient|credit|exhaust|额度|余额|欠费", re.I)
 
 
+class FailoverChatProvider:
+    """A1(2026-12-13): 多渠道故障转移 —— providers 按顺序逐个试, 遇到渠道级错误
+    (限速/额度/不可用/认证/超时/坏响应)自动换下一个; 全部失败抛最后一个错误。
+    事件可见性: self.last_used = 实际使用的渠道名。"""
+
+    def __init__(self, provider_configs, provider_factory=None):
+        self.configs = list(provider_configs)
+        self._factory = provider_factory or (lambda pc: ChatProvider(pc))
+        self._providers: list = []
+        self.last_used = ""
+
+    def _get(self, i: int):
+        while len(self._providers) <= i:
+            self._providers.append(None)
+        if self._providers[i] is None:
+            self._providers[i] = self._factory(self.configs[i])
+        return self._providers[i]
+
+    async def chat(self, messages: list[dict], overrides: dict | None = None) -> dict:
+        last_err: Exception | None = None
+        for i in range(len(self.configs)):
+            p = self._get(i)
+            try:
+                result = await p.chat(messages, overrides)
+                self.last_used = self.configs[i].id
+                return result
+            except errors.HarnessError as e:
+                code = getattr(e, "code", "")
+                if code == "MODEL_AUTH_ERROR":
+                    raise                                       # 本渠道密钥错误: 换渠道也可能错, 先上抛由用户修
+                last_err = e
+                continue
+        if last_err:
+            raise last_err
+        raise errors.MODEL_UNAVAILABLE("无可用渠道")
+
+    def __getattr__(self, name):                             # test_connection 等代理给首选渠道
+        return getattr(self._get(0), name)
+
+
 def _usage_of(v: dict) -> dict:
     u = v.get("usage") or {}
     cached = (u.get("prompt_cache_hit_tokens")
@@ -110,34 +150,68 @@ class ChatProvider:
         return errors.MODEL_BAD_RESPONSE(f"HTTP {status}{shown}")
 
     async def chat(self, messages: list[dict], overrides: dict | None = None) -> dict:
-        """返回 {content, usage, model, latency_ms}。失败抛 HarnessError 子类。"""
-        body = self._body(messages, overrides)
+        """返回 {content, usage, model, latency_ms}。失败抛 HarnessError 子类。
+
+        A3(2026-12-13): 思考型模型适配 —— ①剥离 content 前缀的 <think>…</think>;
+        ②finish_reason=length 且正文为空时自动把 max_tokens 加倍重试一次
+        (实测火山 v4.1-flash: 思考吃满 3000t 导致空回答)。"""
+        attempts = 2
+        boost = 1
+        last: dict | None = None
+        for attempt in range(attempts):
+            body = self._body(messages, overrides)
+            if boost > 1:
+                body["max_tokens"] = min(int(self.p.max_tokens or 4096) * boost, 32000)
+            start = time.monotonic()
+            try:
+                resp = await self.client.post(self.p.endpoint, headers=self._headers(), json=body)
+            except httpx.TimeoutException as e:
+                raise errors.MODEL_TIMEOUT(f"请求超时({self.p.timeout_s}s): {type(e).__name__}") from e
+            except httpx.HTTPError as e:
+                raise errors.MODEL_UNAVAILABLE(f"网络错误: {type(e).__name__}") from e
+            latency = int((time.monotonic() - start) * 1000)
+            if resp.status_code != 200:
+                server = self._safe_server_message(resp)
+                err = self.classify_status(resp.status_code, server)
+                if resp.status_code in (400, 404, 422):  # 参数/模型类错误: 保留一段安全的服务端说明
+                    err.details = {"server_message": server}
+                raise err
+            try:
+                v = resp.json()
+            except ValueError as e:
+                raise errors.MODEL_BAD_RESPONSE("响应不是 JSON") from e
+            choices = v.get("choices") or []
+            if not choices or not isinstance((choices[0] or {}).get("message"), dict):
+                raise errors.MODEL_BAD_RESPONSE("响应缺少 choices[0].message")
+            msg = choices[0]["message"] or {}
+            content = msg.get("content")
+            if not isinstance(content, str):
+                raise errors.MODEL_BAD_RESPONSE("响应 content 为空或不是文本")
+            # 思考型模型: <think>…</think> 前缀剥离(Qwen3 等把思考内联在 content 里)
+            stripped = re.sub(r"(?s)^<think>.*?</think>\s*", "", content)
+            if stripped != content:
+                content = stripped
+            last = {"content": content, "usage": _usage_of(v),
+                    "model": v.get("model", self.p.model_name), "latency_ms": latency}
+            # finish_reason=length 且正文空 = 思考吃满了预算 → 加倍重试一次
+            if choices[0].get("finish_reason") == "length" and not content.strip() and attempt == 0:
+                boost = 2
+                continue
+            return last
+        return last  # pragma: no cover
+
+    async def chat_stream(self, messages: list[dict], overrides: dict | None = None):
+        """A2 流式: 走 SSEStream(MOD-008) 逐块 yield {"delta": 文本}; 结束 yield 汇总。
+        断流时 stream.complete=False —— 调用方按已收内容处理, 不伪装成完整响应。"""
+        from .sse import SSEStream
+        stream = SSEStream(self.p, messages, overrides)
         start = time.monotonic()
-        try:
-            resp = await self.client.post(self.p.endpoint, headers=self._headers(), json=body)
-        except httpx.TimeoutException as e:
-            raise errors.MODEL_TIMEOUT(f"请求超时({self.p.timeout_s}s): {type(e).__name__}") from e
-        except httpx.HTTPError as e:
-            raise errors.MODEL_UNAVAILABLE(f"网络错误: {type(e).__name__}") from e
-        latency = int((time.monotonic() - start) * 1000)
-        if resp.status_code != 200:
-            server = self._safe_server_message(resp)
-            err = self.classify_status(resp.status_code, server)
-            if resp.status_code in (400, 404, 422):  # 参数/模型类错误: 保留一段安全的服务端说明
-                err.details = {"server_message": server}
-            raise err
-        try:
-            v = resp.json()
-        except ValueError as e:
-            raise errors.MODEL_BAD_RESPONSE("响应不是 JSON") from e
-        choices = v.get("choices") or []
-        if not choices or not isinstance((choices[0] or {}).get("message"), dict):
-            raise errors.MODEL_BAD_RESPONSE("响应缺少 choices[0].message")
-        content = (choices[0]["message"] or {}).get("content")
-        if not isinstance(content, str):
-            raise errors.MODEL_BAD_RESPONSE("响应 content 为空或不是文本")
-        return {"content": content, "usage": _usage_of(v),
-                "model": v.get("model", self.p.model_name), "latency_ms": latency}
+        async for delta in stream:
+            yield {"delta": delta}
+        yield {"content": stream.content, "usage": stream.usage or {},
+               "model": self.p.model_name,
+               "latency_ms": int((time.monotonic() - start) * 1000),
+               "complete": stream.complete}
 
     async def probe_chat(self) -> dict:
         """极小的一次真实对话探测。"能列出模型"不等于"能对话"(额度用完时前者照样成功)。

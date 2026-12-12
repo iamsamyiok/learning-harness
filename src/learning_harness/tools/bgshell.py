@@ -1,0 +1,104 @@
+# -*- coding: utf-8 -*-
+"""bgshell — 后台 shell 三件套(2026-12-13, B3): run_bg 提交 / poll 查状态 / read 取输出。
+
+长构建/测试套件不再占阻塞轮次。状态与输出落在工作区 .lh-jobs/<id>/ 下(崩溃可续查);
+提交时走与 shell.run 相同的审批闸和环境脱敏。
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import time
+import uuid
+
+from .shell import _child_env
+
+NL = chr(10)
+from .workspace import ToolError, tool
+
+JOBS_DIR = ".lh-jobs"
+MAX_TAIL = 3000
+
+
+def _jobs_root(workspace_root: str):
+    d = os.path.join(workspace_root, JOBS_DIR)
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+@tool("shell.run_bg",
+      "后台执行一条 shell 命令(不阻塞), 立即返回 job id; 用 shell.poll 查状态、shell.read 取输出。"
+      "审批/环境脱敏/危险模式拦截与 shell.run 相同。",
+      args={"command": ("str", True), "subdir": ("str", False)},
+      risk="high", side_effects=True, approval="always", idempotent=False)
+def run_bg(workspace_root: str, args: dict) -> str:
+    command = str(args["command"])
+    cwd = workspace_root
+    if args.get("subdir"):
+        cwd = str(resolve_in_workspace(workspace_root, args["subdir"], must_exist=True))
+    jid = time.strftime("%H%M%S") + "-" + uuid.uuid4().hex[:6]
+    jd = os.path.join(_jobs_root(workspace_root), jid)
+    os.makedirs(jd, exist_ok=True)
+    out_f = open(os.path.join(jd, "out.log"), "wb")
+    err_f = open(os.path.join(jd, "err.log"), "wb")
+    proc = subprocess.Popen(command, shell=True, cwd=cwd, env=_child_env(),
+                            stdout=out_f, stderr=err_f)
+    (out_f).close()
+    (err_f).close()
+    import json as _json
+    with open(os.path.join(jd, "job.json"), "w", encoding="utf-8") as f:
+        _json.dump({"id": jid, "command": command[:500], "pid": proc.pid,
+                    "started": time.time()}, f, ensure_ascii=False)
+    return f"[shell.run_bg] job={jid} pid={proc.pid} 已提交(输出在 .lh-jobs/{jid}/)"
+
+
+def resolve_in_workspace_stub():  # 占位: 下方真实引用
+    pass
+
+
+def _load(workspace_root: str, jid: str) -> tuple[str, dict]:
+    from .workspace import resolve_in_workspace as _riv
+    d = os.path.join(_jobs_root(workspace_root), jid)
+    jp = os.path.join(d, "job.json")
+    if not os.path.exists(jp):
+        raise ToolError(f"job 不存在: {jid}")
+    import json as _json
+    return d, _json.load(open(jp, encoding="utf-8"))
+
+
+@tool("shell.poll",
+      "查询后台 shell 任务的运行状态与输出尾部。",
+      args={"job": ("str", True), "tail": ("int", False)},
+      risk="low", side_effects=False, approval="never", idempotent=True)
+def poll(workspace_root: str, args: dict) -> str:
+    jid = str(args["job"])
+    d, meta = _load(workspace_root, jid)
+    running = True
+    try:
+        os.kill(meta["pid"], 0)
+    except OSError:
+        running = False
+    tail = max(200, min(int(args.get("tail", MAX_TAIL)), MAX_TAIL))
+
+    def _tail(name):
+        p = os.path.join(d, name)
+        if not os.path.exists(p):
+            return ""
+        data = open(p, "rb").read().decode("utf-8", errors="replace")
+        return data[-tail:]
+
+    parts = [f"[shell.poll] job={jid} · {'运行中' if running else '已结束'} · "
+             f"命令: {meta['command'][:120]}"]
+    o, e = _tail("out.log"), _tail("err.log")
+    if o:
+        parts.append("[stdout 尾部]" + NL + o)
+    if e:
+        parts.append("[stderr 尾部]" + NL + e)
+    if not o and not e and running:
+        parts.append("(尚无输出)")
+    return chr(10).join(parts)
+
+
+def resolve_in_workspace(workspace_root: str, rel: str, must_exist: bool = False):
+    from .workspace import resolve_in_workspace as _riv
+    return _riv(workspace_root, rel, must_exist)

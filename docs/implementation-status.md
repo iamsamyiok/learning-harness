@@ -61,6 +61,19 @@ Verified by hand against real free-tier providers on 2026-12-12 (Windows 11, Pyt
 | `web.search`(v0.3) | provider 降级链 tavily→exa→duckduckgo(零 key 兜底), key 不进输出 | `tests/unit/test_web_tools.py` |
 | `workspace.edit`(v0.3) | old_string 唯一匹配替换(0/多匹配拒绝), 审批语义与覆盖一致 | `tests/unit/test_edit_grep.py` |
 | `workspace.grep`(v0.3) | 正则+glob+跳二进制+上限截断, 工作区作用域 | `tests/unit/test_edit_grep.py` |
+| Provider failover (A1, v0.4) | 多渠道自动轮转(认证错误立即上抛), cfg.failover 开关 | `tests/unit/test_wave1.py` |
+| Hooks (D2, v0.4) | pre_tool 非零退出拦截工具+入时间线; post_tool 审计 | `tests/unit/test_wave1.py` |
+| 思考模型适配 (A3, v0.4) | <think> 前缀剥离 + finish_reason=length 自动加倍 max_tokens 重试 | `tests/unit/test_wave1.py` |
+| 流式输出 (A2, v0.4) | chat_stream(SSE) → model.delta 事件 → stderr 回显(交互 tty); --no-stream/--json 关闭 | `tests/unit/test_wave2.py` |
+| plan 工具 (B2, v0.4) | 写计划/标记 done-failed/note, 状态入事件时间线 | `tests/unit/test_wave3.py` |
+| 后台 shell (B3, v0.4) | run_bg/poll, jobs 落工作区 .lh-jobs/, 审批闸同 shell.run | `tests/unit/test_wave3.py` |
+| 裁剪保留骨架 (B1, v0.4) | 被裁剪的工具结果保留前 160 字符摘要(不再全丢) | `tests/unit/test_wave3.py` |
+| MCP stdio 客户端 (C1, v0.4) | [mcp_servers] 配置→initialize/tools/list→注册(approval=always) | 手动冒烟 |
+| 原生 tool_calls 入口 (C3, v0.4) | protocol=native 时工具 Schema 随请求下发, 原生调用转回 JSON 行动协议 | 手动冒烟 |
+| 检索工具重叠加分 (E1, v0.4) | scope.tools ∩ goal 提及工具 → +0.3 分 | 行级改动 |
+| promote --suggest (E2, v0.4) | 列出 E1 且 verified≥3 的可晋级记忆 | CLI 冒烟 |
+| skills sync (E3, v0.4) | 已批准 skill 记忆导出为技能文件(闭环) | CLI 冒烟 |
+| 回归接线 (E4, v0.4) | 注入记忆后任务失败 → regression_count+1(检索降权) | 行级改动 |
 | OS keychain for keys | keys are in `keys.env` (0600 where supported) or environment variables |
 | Full multi-page workbench UI | a single-page dashboard exists |
 | English UI text | CLI and web UI are Simplified Chinese; prompts and action protocol are language-neutral |

@@ -283,6 +283,9 @@ def _print_run(out: dict) -> None:
 def cmd_run(args) -> None:
     skills = _load_skills(getattr(args, "skills", None))
     h = _harness(args)
+    # A2: 交互终端且非 --json 时, 流式回显模型增量输出
+    h.cfg.stream_terminal = bool(getattr(args, "stream", True)) and sys.stderr.isatty() \
+        and not getattr(args, "json", False)
     confirm = _terminal_confirm() if sys.stdin.isatty() else None
     try:
         out = asyncio.run(h.execute(args.goal, _load_acceptance(args), getattr(args, "task_type", None),
@@ -290,10 +293,14 @@ def cmd_run(args) -> None:
                                     confirm_fn=confirm, extra_messages=skills))
     finally:
         h.close()
+    ut = (out.get("usage_total") or {}) if isinstance(out, dict) else {}
     if args.json:
         print(json.dumps(out, ensure_ascii=False, indent=2, default=str))
     else:
         _print_run(out)
+        if ut.get("total_tokens"):
+            print(f"tokens: {ut.get('prompt_tokens', 0)} in / {ut.get('completion_tokens', 0)} out"
+                  f" · 合计 {ut.get('total_tokens', 0)}")
     sys.exit(0 if out["status"] == "done" else 1)
 
 
@@ -420,12 +427,49 @@ def cmd_retire(args) -> None:
 
 
 def cmd_promote(args) -> None:
+    if getattr(args, "suggest", False):
+        h = _harness(args)
+        try:
+            cands = [m for m in (h.memory.list_items(status="active") or [])
+                     if m.get("evidence_level") == "E1"
+                     and (m.get("verified_outcomes") or 0) >= 3]
+            if not cands:
+                print("(暂无可晋级的记忆: 需要 active E1 且 verified_outcomes >= 3)")
+            for m in cands:
+                print(f"{m['id']}  验证 {m['verified_outcomes']} 次 · {m.get('title', '')[:60]}")
+                print(f"  -> learning-harness promote {m['id']} --to E2")
+        finally:
+            h.close()
+        return
     evidence = {"experiment_id": args.experiment} if args.experiment else {}
     try:
         out = _gov(args, "promote_evidence", args.id, args.to, evidence)
     except errors.HarnessError as e:
         _fail(e.message_safe)
     print(f"{OK} {args.id} 证据等级提升为 {out['evidence_level']} (版本 v{out['new_version']})")
+
+
+# ── 技能闭环(E3): 批准的 skill 型记忆 → 技能文件(可被 --skills 注入) ──
+def cmd_skills_sync(args) -> None:
+    h = _harness(args)
+    try:
+        items = h.memory.list_items(status="active", item_type="skill") or []
+        made = 0
+        os.makedirs(args.dir, exist_ok=True)
+        for m in items:
+            vid = m.get("current_version_id")
+            if not vid:
+                continue
+            body = next((v.get("content") for v in h.memory.versions(m["id"])
+                         if v.get("id") == vid and v.get("content")), None)
+            if not body:
+                continue
+            fn = os.path.join(args.dir, f"skill-{m['id']}.md")
+            io.open(fn, "w", encoding="utf-8", newline=NL).write(body)
+            made += 1
+        print(f"skills sync: {made} 个技能文件已写入 {args.dir}")
+    finally:
+        h.close()
 
 
 # ── 运行记录 ──
@@ -614,6 +658,8 @@ A local agent harness that proposes what it learns — and only publishes it wit
     sp.add_argument("--skills", help="技能目录: 其中 *.md 作为说明注入")
     sp.add_argument("--yolo", action="store_true", help="跳过全部审批(仅建议在隔离环境使用)")
     sp.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+    sp.add_argument("--no-stream", dest="stream", action="store_false",
+                        help="关闭流式回显(默认交互终端开启)")
 
     sp = add("resume", "回答 Agent 的提问并继续", cmd_resume)
     sp.add_argument("run_id")
@@ -646,8 +692,14 @@ A local agent harness that proposes what it learns — and only publishes it wit
     sp.add_argument("id")
 
     sp = add("promote", "提升记忆的证据等级(E2 需 3 个独立运行支持; E3/E4 需实验编号)", cmd_promote)
+    sp.add_argument("--suggest", action="store_true",
+                    help="列出可晋级的记忆(active E1 且 verified_outcomes >= 3)")
+    sp2 = add("skills", "技能目录管理: sync 把已批准的技能记忆导出为技能文件(可被 --skills 注入)",
+              cmd_skills_sync)
+    sp2.add_argument("dir", help="技能输出目录")
     sp.add_argument("id")
-    sp.add_argument("--to", required=True, choices=["E2", "E3", "E4"])
+    sp.add_argument("--to", choices=["E2", "E3", "E4"],
+                    help="目标等级(用 --suggest 时可省)")
     sp.add_argument("--experiment", help="对照实验编号(E3/E4 必填)")
 
     sp = add("runs", "查看运行记录", cmd_runs)

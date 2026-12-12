@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+### Added
+
+- **Provider failover chain** — when >1 provider is configured, channel-level failures (rate limit, quota, server error, timeout) rotate to the next provider automatically; auth errors raise immediately. The provider actually used is visible in events (`model.responded.model`).
+- **Streaming output** — interactive terminals see model deltas as they arrive (echoed to stderr, `--no-stream` to disable, never mixed into `--json`).
+- **Thinking-model adaptation** — `<think>…</think>` prefixes are stripped from content; `finish_reason=length` with empty content auto-retries once with doubled max_tokens (the volces v4.1-flash failure mode).
+- **`plan` tool** — the agent writes and maintains a numbered plan with done/failed marks (Codex `update_plan` pattern); long tasks get visible progress and a self-correction anchor.
+- **`shell.run_bg` / `shell.poll`** — background shell: submit without blocking, poll for status and output tail. State lives in workspace `.lh-jobs/`, approval gate identical to `shell.run`.
+- **`workspace.edit` unique-match replace** (v0.3 completion): 0-match and multi-match rejected with counts.
+- **`workspace.grep`** — regex + glob + binary skipping + result cap (v0.3 completion).
+- **`web.fetch` / `web.search`** (v0.3 completion): SSRF hard gate (all resolved IPs public, redirect hops re-validated), provider chain Tavily → Exa → zero-key DuckDuckGo.
+- **Hooks** (`hooks_pre_tool` / `hooks_post_tool` config): commands run around every tool execution, JSON on stdin; pre-hook nonzero exit blocks the tool with the reason in the timeline.
+- **Tool allow/deny config** — `tool_allow` / `tool_deny` lists wired into the policy engine.
+- **MCP stdio client** — configure servers in `[mcp_servers]`; tools are listed at startup and registered with `approval=always`. Connects to the MCP server ecosystem (filesystem, git, databases, …).
+- **Native tool_calls entry** — `protocol = "native"` sends tool schemas in OpenAI format and converts native tool_calls back into the JSON action protocol; hybrid (text JSON still accepted).
+- **Context trimming keeps skeletons** — dropped tool results keep their first 160 chars instead of vanishing (the agent no longer "forgets" opening context mid-task).
+- **`usage_total`** — prompt/completion/total tokens aggregated per run and shown in CLI output.
+- **Memory: selective retrieval bonus** — memories whose scope.tools overlap the tools mentioned in the goal get a retrieval score bonus.
+- **Memory: regression wiring** — an injected memory followed by a failed run increments its `regression_count` (rank penalty in retrieval).
+- **Memory: `promote --suggest`** — lists active E1 memories with ≥3 verified outcomes, ready for E2.
+- **Memory: `skills sync <dir>`** — exports approved skill-type memories as skill files usable via `--skills` (closes the learning→executable loop).
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

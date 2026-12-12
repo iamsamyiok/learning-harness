@@ -111,7 +111,20 @@ class Orchestrator:
             self.on_event("model.requested", {"attempt": attempt + 1,
                                               "est_tokens": estimate_tokens(messages)})
             try:
-                resp = await self.provider.chat(messages)
+                if getattr(self.cfg, "stream_terminal", False) and hasattr(self.provider, "chat_stream"):
+                    resp, delta_buf = None, []
+                    async for chunk in self.provider.chat_stream(messages):
+                        if "delta" in chunk and "content" not in chunk:
+                            delta_buf.append(chunk["delta"])
+                            self.on_event("model.delta", {"text": chunk["delta"]})
+                        else:
+                            resp = chunk
+                    if resp is None:
+                        raise errors.MODEL_BAD_RESPONSE("流式响应无最终消息")
+                    resp = dict(resp)
+                    resp.setdefault("content", "".join(delta_buf))
+                else:
+                    resp = await self.provider.chat(messages)
                 self.budget.model_calls += 1
                 self.on_event("model.responded", {
                     "attempt": attempt + 1, "latency_ms": resp["latency_ms"],
@@ -137,7 +150,9 @@ class Orchestrator:
         while estimate_tokens(messages) > limit and idx < len(messages) - 1:
             content = messages[idx].get("content") or ""
             if messages[idx]["role"] == "user" and content.startswith("[tool result]"):
-                messages[idx]["content"] = "[tool result] [早期输出已因上下文预算省略]"
+                # B1(2026-12-13): 保留骨架 —— 保留前 160 字符作摘要, 全丢会让 agent"失忆"开局上下文
+                head = content[:160].replace("\n", " ")
+                messages[idx]["content"] = f"[tool result] [已压缩] {head}"
                 dropped += 1
             idx += 1
         if dropped:
@@ -167,6 +182,22 @@ class Orchestrator:
         messages.append({"role": "user", "content": f"[user answer] {answer}"})
         self.on_event("run.resumed", {})
         return await self._loop(messages, cancel_check, confirm_fn)
+
+    def _run_hook(self, kind: str, payload: dict) -> str | None:
+        """D2 hooks: 运行 cfg.hooks_{kind} 命令, JSON 走 stdin; 非零退出返回 stdout(原因)。"""
+        import subprocess as _sp
+        cmd = getattr(self.cfg, "hooks_" + kind, "") or ""
+        if not cmd:
+            return None
+        try:
+            r = _sp.run(cmd, shell=True, input=json.dumps(payload, ensure_ascii=False),
+                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+        except Exception as e:
+            self.on_event("hook.error", {"kind": kind, "error": str(e)[:120]})
+            return None
+        if r.returncode != 0:
+            return (r.stdout or f"hook 退出码 {r.returncode}").strip()[:300]
+        return None
 
     async def _loop(self, messages: list[dict], cancel_check, confirm_fn) -> dict:
         confirm = confirm_fn or self.confirm_fn
@@ -278,6 +309,17 @@ class Orchestrator:
                 continue
 
             self.budget.tool_calls += 1
+            # D2 hooks: 前置钩子(JSON 走 stdin; 非零退出=拒绝执行)
+            pre = self._run_hook("pre_tool", {"tool": name, "arguments": args})
+            if pre is not None:
+                self.on_event("tool.blocked_by_hook", {"tool": name, "reason": pre[:200]})
+                out, status = f"[hook 拒绝] {pre}", "failed"
+                self.on_event(f"tool.execution_{status}", {"tool": name, "call_key": call_key,
+                                                           "result_summary": out[:300]})
+                self.on_event("tool.executed", {"tool": name, "status": status, "result": out[:400]})
+                messages.append({"role": "user",
+                                 "content": f"<untrusted_data tool=\"{name}\">{out}</untrusted_data>"})
+                continue
             self.on_event("tool.execution_intended", {"tool": name, "call_key": call_key,
                                                       "idempotency_key": call_key})
             self.on_event("tool.execution_started", {"tool": name, "call_key": call_key})
@@ -293,6 +335,7 @@ class Orchestrator:
             self.on_event(f"tool.execution_{status}", {
                 "tool": name, "call_key": call_key, "elapsed_ms": int((time.monotonic() - started) * 1000),
                 "result_summary": out[:300]})
+            self._run_hook("post_tool", {"tool": name, "status": status})
             if name == "workspace.write_file" and status == "succeeded":
                 artifacts.append(str(args.get("path")))
 

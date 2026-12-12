@@ -141,6 +141,12 @@ class HarnessConfig(BaseModel):
     reflection_enabled: bool = True
     reflection_max_calls: int = 3
     approval_policy: str = "dangerous"  # dangerous | all | yolo
+    failover: bool = True                 # 多渠道时自动故障转移(A1)
+    tool_allow: list[str] = Field(default_factory=list)   # D1: 工具白名单(空=全允许)
+    tool_deny: list[str] = Field(default_factory=list)    # D1: 工具黑名单
+    stream_terminal: bool = False        # A2: 终端流式回显(main 在交互 tty 时置 True)
+    hooks_pre_tool: str = ""             # D2: 每次工具执行前调用的命令(JSON 走 stdin, 非零退出=拒绝)
+    hooks_post_tool: str = ""            # D2: 每次工具执行后调用的命令
     providers: list[ProviderConfig] = Field(default_factory=list)
     freehand_exe: str = ""  # 可选: 委托编码任务给 freehand-rs
     disabled_tools: list[str] = Field(default_factory=list)  # 用户禁用的工具
