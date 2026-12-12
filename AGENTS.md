@@ -15,6 +15,7 @@ The non-negotiable properties — do not weaken them to make a test pass or a fe
 5. API keys never reach `config.json`, logs, exports, error messages or this repository.
 6. Side effects that may have happened are never replayed (`uncertain`).
 7. Reports do not claim a learning effect without evidence — and do not call "nothing was there to measure" an "inconclusive" result. When the no-memory group is already at the ceiling, say so.
+8. `shell.run` is the highest-risk tool: approval=always, child-process environment scrubbed of secret-shaped variables, cwd pinned to the workspace. Do not loosen those properties, and never add shell-invoking code paths that bypass the tool.
 
 ## Setup and test
 

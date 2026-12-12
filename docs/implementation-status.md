@@ -56,7 +56,7 @@ Verified by hand against real free-tier providers on 2026-12-12 (Windows 11, Pyt
 
 | Item | Note |
 |---|---|
-| Shell / command-execution tool | deliberate boundary for v0.1.0 (plan §13 MVP scope) |
+| `shell.run`(v0.2) | approval=always 闸 + 子进程环境脱敏 + cwd 钉工作区 + 超时终止 + 危险模式双闸 | `tests/unit/test_shell_tool.py` (11 tests) |
 | OS keychain for keys | keys are in `keys.env` (0600 where supported) or environment variables |
 | Full multi-page workbench UI | a single-page dashboard exists |
 | English UI text | CLI and web UI are Simplified Chinese; prompts and action protocol are language-neutral |

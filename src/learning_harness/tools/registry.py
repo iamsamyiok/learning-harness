@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from . import workspace
+from . import shell as _shell  # noqa: F401  注册副作用: shell.run 进 workspace.TOOLS
 
 
 class ToolRegistry:
-    """只注册明确允许的工具。默认集合 = MVP 工具面(无任意 shell)。"""
+    """只注册明确允许的工具。默认集合 = MVP 工具面 + shell.run(2026-12-13 起, approval=always 闸)。"""
 
     def __init__(self, workspace_root: str, extra_tools: dict | None = None,
                  context: dict | None = None, disabled: list[str] | None = None):

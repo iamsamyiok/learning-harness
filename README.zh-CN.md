@@ -225,7 +225,7 @@ learning-harness serve              # http://127.0.0.1:8765  (只监听本机)
 
 - **路径沙箱。** 所有路径都会被解析到授权工作区之内；`..`、同前缀的兄弟目录、符号链接逃逸都会被拒绝。
 - **覆盖需审批。** 新建文件不需要审批，覆盖已有文件需要。在非交互环境（管道、CI）里问不到你，就等于拒绝——工具不会执行。
-- **没有 shell 工具。** v0.1 自带：`workspace.list_files`、`workspace.read_file`、`workspace.write_file`、`calculator`、`current_time`，以及可选的 `freehand.delegate_task`（仅当你配置了 [freehand-rs](https://github.com/iamsamyiok/freehand-rs) 时可用）。
+- **shell 工具，带审批闸（v0.2 新增）。** 工具：`workspace.list_files`、`workspace.read_file`、`workspace.write_file`、`shell.run`、`calculator`、`current_time`，以及可选的 `freehand.delegate_task`（仅当你配置了 [freehand-rs](https://github.com/iamsamyiok/freehand-rs) 时可用）。`shell.run` 让它成为通用 Agent——也是风险最高的面，所以整闸：`dangerous`/`all` 策略下每次执行都要你确认；子进程环境**不含任何密钥**；工作目录钉在工作区；超时自动终止；rm -rf、format c:、git push 等危险模式双重拦截。
 - **不可信数据有标记。** 工具输出与记忆分别用 `<untrusted_data>` / `<untrusted_memory>` 包裹，只作参考，绝不当指令。
 - **有界。** 最大轮数、最大工具调用数、墙钟超时、停滞检测、仅一次格式纠正。
 - **密钥不落地。** Key 存在 `~/.learning-harness/keys.env`（或环境变量）里；配置、日志、导出物、报错信息中的泄漏检查写进了测试。
@@ -333,7 +333,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5 --ga
 
 **仓库里有、但尚未接入命令行或界面（实验性）**——向量检索接口（未捆绑嵌入模型）、影子策略、工作区快照、回归检测、流式（SSE）客户端、失败模式的批量归纳。
 
-**尚未实现**——shell / 命令执行工具；把密钥存进系统钥匙串；完整的多页面工作台界面；图形界面桌面程序（Windows 版是控制台可执行文件，界面是本地网页）；英文界面（命令行与网页目前只有简体中文；提示词与行动协议本身与语言无关）；有选择性的检索（只要任务类型匹配，记忆就会被注入，即使这次任务根本用不到它提到的那几个工具）；一套难得能测出差异的基准任务（第一轮实验撞上了天花板）。
+**尚未实现**——把密钥存进系统钥匙串；完整的多页面工作台界面；图形界面桌面程序（Windows 版是控制台可执行文件，界面是本地网页）；英文界面（命令行与网页目前只有简体中文；提示词与行动协议本身与语言无关）；有选择性的检索（只要任务类型匹配，记忆就会被注入，即使这次任务根本用不到它提到的那几个工具）；一套难得能测出差异的基准任务（第一轮实验撞上了天花板）。
 
 ## 常见问题
 
@@ -341,7 +341,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5 --ga
 
 **哪些模型能用？** 任何实现了 Chat Completions 且返回文本的接口。指令遵循能力越强，工具使用越好；自带的测试不依赖任何模型。
 
-**它能执行 shell 命令吗？** v0.1 不能。Agent 可以读取、列出、写入工作区里的文件，以及做计算。这是有意划定的边界，不是遗漏。
+**它能执行 shell 命令吗？** v0.2 起可以——`shell.run`，带审批闸：默认 `dangerous` 策略下每次执行都要你确认，子进程环境不含任何密钥，危险模式直接拦。`--yolo` 模式不询问（仅限隔离环境）。
 
 **不给验收标准会怎样？** 任务照常执行，但结果是 `unverified`：框架不会称之为成功。
 

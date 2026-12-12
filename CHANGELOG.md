@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
+### Added
+
+- **`shell.run` tool — the agent is now general-purpose.** Executes a shell command in the workspace (build steps, scripts, system queries) and returns exit code plus stdout/stderr. Safety architecture (TOOL-010 threat model applied): approval=always — every invocation asks in `dangerous`/`all` modes; the child-process environment is scrubbed of **all** secret-shaped variables (vault keys never leak into `echo %KEY%`/env); cwd pinned to the workspace (`subdir` is workspace-validated); per-call timeout auto-terminates and returns partial output (tool ceiling 110 s, below the executor's 120 s uncertain-semantics gate); output truncated; dangerous command patterns (`rm -rf`, `format c:`, `git push`, …) are double-gated by the policy engine.
+- Localhost endpoints never use a system proxy: `ChatProvider` forces `trust_env=False` for `127.0.0.1`/`localhost` — fixes MODEL_UNAVAILABLE against local mock/self-built endpoints when the Windows registry system proxy is on (e.g. iKuuu running). Found by the integration suite the moment the user's proxy came up.
+
+### Changed
+
+- Docs updated everywhere the v0.1 "no shell tool" boundary was stated (README ×2, llms.txt, tutorials, implementation status, FAQ).
+
 ## [0.1.1] - 2026-12-12
 
 ### Added
@@ -51,7 +62,7 @@ First public release. **Alpha:** the mechanism is complete and tested; a measure
 ### Known limitations
 
 - CLI and web UI text is Simplified Chinese only.
-- No shell tool (deliberate boundary for v0.1.0).
+- (v0.1.0 的 no-shell 边界于 v0.2.0 解除, 见上。)
 - Vector retrieval, shadow strategy, workspace snapshots, regression detection, SSE streaming and batch induction are library modules not yet wired into the CLI or UI.
 - Keys are stored in a local file, not the OS keychain. No packaged desktop executable. No MCP server.
 

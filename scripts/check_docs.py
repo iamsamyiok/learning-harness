@@ -27,7 +27,7 @@ for sp in subparsers.choices.values():
 
 # 只认"命令形态": 行首(可带 $ 或 > 提示符)或反引号内的 learning-harness …
 CMD_LINE = re.compile(r"^(?:[$>]\s*)?learning-harness\s+([a-z][a-z-]*)((?:\s+--[a-z][a-z0-9-]*)*)", re.M)
-CMD_INLINE = re.compile(r"`(?:[$]\s*)?learning-harness\s+([a-z][a-z-]*)((?:\s+(?:--?[a-zA-Z][\w-]*|\"[^\"]*\"|'[^']*'|\S+))*)`")
+CMD_INLINE = re.compile(r"`(?:[$]\s*)?learning-harness\s+([a-z][a-z-]*)((?:\s+(?:--?[a-zA-Z][\w-]*|\"[^\"]*\"|'[^']*'|[^`\s]+))*)`")
 problems = []
 for name in DOCS:
     text = (ROOT / name).read_text(encoding="utf-8")

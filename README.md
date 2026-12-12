@@ -234,7 +234,7 @@ A longer walk-through of every step: [`docs/tutorial.md`](docs/tutorial.md) · [
 
 - **Sandboxed by path.** Tools resolve every path inside the authorized workspace; `..`, sibling folders with the same prefix and symlink escapes are rejected.
 - **Overwrites need approval.** Creating a new file is free; overwriting an existing one asks. In non-interactive use (pipes, CI) an approval that cannot be asked is a refusal — the tool does not run.
-- **No shell tool.** v0.1 ships: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `calculator`, `current_time`, and an optional `freehand.delegate_task` (only if you configure [freehand-rs](https://github.com/iamsamyiok/freehand-rs)).
+- **Shell, behind an approval gate (v0.2).** Tools: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `shell.run`, `calculator`, `current_time`, and an optional `freehand.delegate_task` (only if you configure [freehand-rs](https://github.com/iamsamyiok/freehand-rs)). `shell.run` makes the agent general-purpose — and is the highest-risk surface, so it is approval-gated: every invocation asks in `dangerous`/`all` modes, its child-process environment carries **no secrets**, the cwd is pinned to the workspace, timeouts kill the process, and dangerous command patterns (rm -rf / format c: / git push, …) are double-gated.
 - **Untrusted data is marked.** Tool output and memories are wrapped in `<untrusted_data>` / `<untrusted_memory>` and presented as reference, never as instructions.
 - **Bounded.** Max turns, max tool calls, wall-clock timeout, stall detection, one parse-correction.
 - **Keys stay out.** The key lives in `~/.learning-harness/keys.env` (or an environment variable). Config, logs, exports and error messages are checked for leaks by the test-suite.
@@ -350,7 +350,7 @@ Full list with per-module detail: [`docs/implementation-status.md`](docs/impleme
 
 **Which models work?** Any endpoint that implements Chat Completions and returns text. Stronger instruction-following gives better tool use; the bundled tests do not depend on any model.
 
-**Can it run shell commands?** Not in v0.1. The agent can read, list and write files in its workspace, and calculate. This is a deliberate boundary, not an omission.
+**Can it run shell commands?** Yes since v0.2 — `shell.run`, behind the approval gate: every invocation asks for confirmation in the default `dangerous` mode, the child environment carries no secrets, and dangerous patterns are blocked outright. In `--yolo` mode it runs without asking (isolated environments only).
 
 **What if I don't give acceptance criteria?** The run still executes, but the result is `unverified`: the harness will not call it a success.
 

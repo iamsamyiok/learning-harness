@@ -250,7 +250,7 @@ Reset: delete the folder and run `learning-harness setup` again. Uninstall: dele
 
 ## 12. What it does not do (v0.1.1)
 
-- **No shell commands.** It lists, reads and writes files in its workspace and calculates. This boundary is deliberate.
+- **Shell commands (v0.2) go through an approval gate.** `shell.run` executes a command in the workspace (build steps, scripts, system queries). In the default `dangerous` mode every invocation asks; the child environment carries no secrets; `rm -rf`-class patterns are blocked outright.
 - **Approval ≠ proof.** Whether memory helps is a benchmark question. The first published experiment found no difference with and without memory — because its tasks were too easy for the model, which is reported as a ceiling result, not as success or failure (see [benchmark results](benchmark-results.md)).
 - **UI text is Chinese only.**
 

@@ -37,7 +37,18 @@ class ChatProvider:
         if not isinstance(provider, ProviderConfig):
             provider = ProviderConfig(**provider)
         self.p = provider
-        self.client = client or httpx.AsyncClient(timeout=provider.timeout_s)
+        self.client = client or self._make_client(provider)
+
+    @staticmethod
+    def _make_client(provider: ProviderConfig) -> httpx.AsyncClient:
+        """回环地址端点强制 trust_env=False(2026-12-13 事故修复): httpx 经 getproxies()
+        会读 Windows 注册表系统代理 —— 用户开着系统代理(如 iKuuu)时, 连 127.0.0.1 的
+        本地模拟服务器/自建端点也会被送进代理, 导致 MODEL_UNAVAILABLE。本地端点永不走代理。"""
+        from urllib.parse import urlparse
+        host = (urlparse(str(provider.base_url or "")).hostname or "").lower()
+        if host in ("127.0.0.1", "localhost", "::1"):
+            return httpx.AsyncClient(timeout=provider.timeout_s, trust_env=False)
+        return httpx.AsyncClient(timeout=provider.timeout_s)
 
     def _headers(self) -> dict:
         h = {"Content-Type": "application/json", "User-Agent": "learning-harness/0.1"}
