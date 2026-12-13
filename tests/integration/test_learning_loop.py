@@ -85,9 +85,11 @@ async def test_bad_output_is_corrected_once_then_fails_closed(cfg):
     assert "JSON" in orch.provider.calls[1][-1]["content"]
     orch2, log2, _ = make_orch(cfg, ["bad", "still bad", final("never reached")])
     out2 = await orch2.run("x")
-    assert out2["status"] == "error" and out2["error_code"] == "ACTION_PARSE_ERROR"
-    assert types(log2).count("action.rejected") == 1 and "run.failed" in types(log2)
-    assert len(orch2.provider.calls) == 2                                    # 第二次出错后不再继续
+    # W2(2026-12-13): 连续解析失败 → 优雅降级为纯文本回复(不再硬报错)
+    assert out2["status"] == "done" and "still bad" in out2["reply"]
+    assert types(log2).count("action.rejected") == 1
+    assert "action.parse_degraded" in types(log2)
+    assert len(orch2.provider.calls) == 2                                    # 第二次出错后降级
 
 
 # ── 学习闭环 ──

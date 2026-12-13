@@ -58,9 +58,25 @@ def default_data_dir() -> Path:
     return app_dir() / "data"
 
 
+_DOMESTIC_NO_PROXY = ("modelscope.cn,api-inference.modelscope.cn,"
+                      "siliconflow.cn,api.siliconflow.cn,"
+                      "volces.com,ark.cn-beijing.volces.com,"
+                      "bigmodel.cn,open.bigmodel.cn,"
+                      "127.0.0.1,localhost")
+
+
+def _ensure_no_proxy():
+    """国内 API 直连不走代理(2026-12-13): 系统 proxy 会劫持所有出站连接,
+    国内域名应直连。只在 NO_PROXY 未设置时 setdefault, 不覆盖用户已有配置。"""
+    if not os.environ.get("NO_PROXY") and not os.environ.get("no_proxy"):
+        os.environ["NO_PROXY"] = _DOMESTIC_NO_PROXY
+        os.environ["no_proxy"] = _DOMESTIC_NO_PROXY
+
+
 def load_keys_env() -> list[str]:
     """把 keys.env 里的 KEY=VALUE 装入环境变量(不覆盖已存在的真实环境变量)。
     返回 keys.env 提供的变量名列表——只返回名字, 永不返回值。"""
+    _ensure_no_proxy()
     path = keys_path()
     if not path.is_file():
         return []
@@ -107,7 +123,7 @@ class ProviderConfig(BaseModel):
         default_factory=lambda: ["temperature", "max_tokens", "stream", "top_p"])
     capabilities: ProviderCapabilities = Field(default_factory=ProviderCapabilities)
     proxy: str = "auto"                  # auto(遵守系统代理) | direct(不走代理) | http://…
-    protocol: str = "auto"               # auto(有工具 Schema 时用原生 tool_calls) | json | native
+    protocol: str = "native"             # native(原生 tool_calls, 默认) | auto | json(纯 JSON 协议)
 
     @field_validator("base_url")
     @classmethod

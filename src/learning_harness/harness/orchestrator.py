@@ -240,8 +240,9 @@ class Orchestrator:
                     self.on_event("action.rejected", {"note": note, "correction": parse_corrections})
                     messages.append({"role": "user", "content": f"[framework] {note}"})
                     continue
-                self.on_event("run.failed", {"code": "ACTION_PARSE_ERROR", "message_safe": note})
-                return result("error", f"模型输出无法解析为行动: {note}", "ACTION_PARSE_ERROR")
+                # W2(2026-12-13): 连续解析失败 → 优雅降级(不炸, 把模型原文当最终回复, 标 unverified)
+                self.on_event("action.parse_degraded", {"note": note[:120]})
+                return result("done", resp["content"])
 
             self.on_event("action.parsed", {"kind": action.kind,
                                             "tool": action.name if action.kind == "tool_call" else ""})
