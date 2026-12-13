@@ -752,9 +752,30 @@ def main(argv: list[str] | None = None) -> None:
     argv = list(sys.argv[1:] if argv is None else argv)
     if len(argv) >= 1 and argv[0] in ("-p", "--prompt"):
         argv = ["run"] + argv[1:]  # -p "任务" → run "任务"
+    # 双击 exe 修复(2026-12-13): 无参数 + 交互终端 = 显示欢迎并暂停, 不秒退
+    if not argv and sys.stdout.isatty() and sys.stdin.isatty():
+        print("╔══════════════════════════════════════════════════╗")
+        print("║   learning-harness — 学习是提案, 不是既成事实      ║")
+        print("║                                                  ║")
+        print("║   第一次使用:  learning-harness setup             ║")
+        print("║   跑一个任务:  learning-harness run \"你的任务\"    ║")
+        print("║   查看记忆:    learning-harness memory            ║")
+        print("║   网页界面:    learning-harness serve             ║")
+        print("║   完整帮助:    learning-harness --help            ║")
+        print("╚══════════════════════════════════════════════════╝")
+        try:
+            input("\n按 Enter 键退出…")
+        except (EOFError, KeyboardInterrupt):
+            pass
+        return
     args = parser.parse_args(argv)
     if not getattr(args, "func", None):
         parser.print_help()
+        if sys.stdout.isatty() and sys.stdin.isatty():
+            try:
+                input("\n按 Enter 键继续…")
+            except (EOFError, KeyboardInterrupt):
+                pass
         sys.exit(2)
     try:
         args.func(args)
