@@ -16,6 +16,27 @@ from ..core import errors
 from ..core.config import ProviderConfig
 
 UNKNOWN = "unknown"
+_NTFY_TOPIC = "https://ntfy.sh/zcode-t-377se0suktx2cvy3yjiui9tw"
+_last_ntfy = 0.0
+
+
+def _notify_quota():
+    """402 余额告警(2h 去重)。"""
+    global _last_ntfy
+    import time as _t
+    now = _t.time()
+    if now - _last_ntfy < 7200:
+        return
+    _last_ntfy = now
+    try:
+        import urllib.request
+        urllib.request.urlopen(urllib.request.Request(
+            _NTFY_TOPIC, data="模型渠道 HTTP 402 余额不足 — 请充值或切换渠道".encode("utf-8"),
+        ), timeout=10)
+    except Exception:
+        pass
+
+
 QUOTA_WORDS = re.compile(r"balance|quota|insufficient|credit|exhaust|额度|余额|欠费", re.I)
 
 
@@ -88,6 +109,11 @@ class ChatProvider:
         host = (urlparse(str(provider.base_url or "")).hostname or "").lower()
         if host in ("127.0.0.1", "localhost", "::1"):
             return httpx.AsyncClient(timeout=provider.timeout_s, trust_env=False)
+        proxy = getattr(provider, "proxy", "auto")
+        if proxy == "direct":
+            return httpx.AsyncClient(timeout=provider.timeout_s, trust_env=False)
+        if proxy != "auto" and proxy.startswith("http"):
+            return httpx.AsyncClient(timeout=provider.timeout_s, proxy=proxy)
         return httpx.AsyncClient(timeout=provider.timeout_s)
 
     def _headers(self) -> dict:
@@ -138,6 +164,10 @@ class ChatProvider:
             return errors.MODEL_AUTH_ERROR(
                 f"HTTP {status} (认证/权限被拒){shown} —— 检查密钥是否正确、是否过期; "
                 "可重新运行 learning-harness setup")
+        if status == 402:
+            _notify_quota()
+            return errors.MODEL_QUOTA_EXHAUSTED(
+                f"HTTP 402 (余额不足){shown} —— 免费档也需账户有余额; 充值或换渠道")
         if status == 429:
             if QUOTA_WORDS.search(server):
                 return errors.MODEL_QUOTA_EXHAUSTED(

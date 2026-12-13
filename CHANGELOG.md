@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-13
+
+### Fixed
+
+- **Provider proxy field** — `proxy = "auto" | "direct" | URL` on ProviderConfig. Chinese domestic presets default to "direct" — the Windows system proxy was intercepting domestic Chinese API connections (found by the free-LLM evaluation).
+- **402 quota alert** — HTTP 402 triggers an ntfy notification (2-hour dedup).
+- **Native tool_calls default** — `protocol = "auto"`: tool schemas sent in OpenAI format when tools are offered.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added

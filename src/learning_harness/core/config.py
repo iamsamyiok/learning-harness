@@ -24,6 +24,8 @@ PRESETS: dict[str, dict] = {
     "modelscope": {
         "label": "ModelScope 魔搭(有免费额度)",
         "base_url": "https://api-inference.modelscope.cn/v1",
+        "proxy": "direct",
+        "proxy": "direct",
         "model_name": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
         "key_env": "MODELSCOPE_API_TOKEN",
         "key_hint": "modelscope.cn → 登录 → 头像/账号菜单 → 访问令牌(Access Token)",
@@ -104,6 +106,8 @@ class ProviderConfig(BaseModel):
     param_whitelist: list[str] = Field(
         default_factory=lambda: ["temperature", "max_tokens", "stream", "top_p"])
     capabilities: ProviderCapabilities = Field(default_factory=ProviderCapabilities)
+    proxy: str = "auto"                  # auto(遵守系统代理) | direct(不走代理) | http://…
+    protocol: str = "auto"               # auto(有工具 Schema 时用原生 tool_calls) | json | native
 
     @field_validator("base_url")
     @classmethod
