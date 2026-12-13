@@ -761,7 +761,7 @@ def main(argv: list[str] | None = None) -> None:
         print("║   跑一个任务:  learning-harness run \"你的任务\"    ║")
         print("║   查看记忆:    learning-harness memory            ║")
         print("║   网页界面:    learning-harness serve             ║")
-        print("║   完整帮助:    learning-harness --help            ║")
+        print("║   完整帮助:    加 --help 参数            ║")
         print("╚══════════════════════════════════════════════════╝")
         try:
             input("\n按 Enter 键退出…")
