@@ -108,15 +108,17 @@ def _write_key(name: str, value: str) -> None:
 
 def cmd_setup(args) -> None:
     print("═══ learning-harness 配置向导 ═══")
-    print("两个渠道都免费, 选一个即可。密钥只写入本机 keys.env, 不会出现在配置文件或日志里。\n")
+    print("默认渠道免费, 密钥只写入本机 keys.env, 不会出现在配置文件或日志里。\n")
     if args.preset:
         preset_id = args.preset
     else:
         print("  1) " + PRESETS["modelscope"]["label"])
         print("  2) " + PRESETS["openrouter"]["label"])
         print("  3) 自定义 OpenAI 兼容接口")
-        choice = input("选择 [1/2/3, 回车=1]: ").strip() or "1"
-        preset_id = {"1": "modelscope", "2": "openrouter", "3": "custom"}.get(choice, "modelscope")
+        print("  4) " + PRESETS["ark"]["label"])
+        choice = input("选择 [1/2/3/4, 回车=1]: ").strip() or "1"
+        preset_id = {"1": "modelscope", "2": "openrouter", "3": "custom",
+                     "4": "ark"}.get(choice, "modelscope")
 
     if preset_id == "custom":
         base_url = args.base_url or input("Base URL(如 https://api.example.com/v1): ").strip()

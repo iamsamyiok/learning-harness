@@ -25,7 +25,6 @@ PRESETS: dict[str, dict] = {
         "label": "ModelScope 魔搭(有免费额度)",
         "base_url": "https://api-inference.modelscope.cn/v1",
         "proxy": "direct",
-        "proxy": "direct",
         "model_name": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
         "key_env": "MODELSCOPE_API_TOKEN",
         "key_hint": "modelscope.cn → 登录 → 头像/账号菜单 → 访问令牌(Access Token)",
@@ -36,6 +35,14 @@ PRESETS: dict[str, dict] = {
         "model_name": "nvidia/nemotron-3-ultra-550b-a55b:free",
         "key_env": "OPENROUTER_API_KEY",
         "key_hint": "openrouter.ai → 注册 → 右上角头像 → Keys → Create Key",
+    },
+    "ark": {
+        "label": "火山引擎 Agent Plan(付费, 深思考质量档)",
+        "base_url": "https://ark.cn-beijing.volces.com/api/plan/v3",
+        "proxy": "direct",
+        "model_name": "doubao-seed-2.1-turbo",
+        "key_env": "ARK_API_KEY",
+        "key_hint": "console.volcengine.com → Agent Plan → API Key(国内直连无需代理)",
     },
 }
 
