@@ -17,7 +17,7 @@ from pathlib import Path
 from ..core import errors
 from ..core.clock import new_id, utc_now
 from ..core.enums import RunStatus
-from ..evaluation.acceptance import AcceptanceCriteria
+from ..evaluation.acceptance import AcceptanceCriteria, _kind
 from ..governance.approvals import GovernanceService
 from ..governance.expiry import ExpiryService
 from ..harness.orchestrator import Orchestrator
@@ -38,6 +38,7 @@ from ..providers.openai_compatible_chat import ChatProvider, FailoverChatProvide
 from ..tools.registry import ToolRegistry
 
 # orchestrator 状态 → (Run 终态, 原因)
+
 STATUS_TO_RUN = {
     "done": (RunStatus.SUCCEEDED, "model_reported_done"),
     "waiting_user": (RunStatus.WAITING_USER, "waiting_for_user"),
@@ -46,6 +47,16 @@ STATUS_TO_RUN = {
     "stalled": (RunStatus.FAILED, "stalled"),
     "error": (RunStatus.FAILED, "model_or_action_error"),
 }
+
+# R6: 需要"真实产出"的验收类型 —— 要求这些却零工具调用 = 幻觉完成
+_TOOL_IMPLYING = ("file_exists", "file_not_exists", "file_contains",
+                  "file_not_contains", "tool_used")
+
+
+def _needs_tools(acceptance: dict) -> bool:
+    """验收标准里是否含要求真实产出的项(纯 output_*/deterministic 不算)。"""
+    return any(_kind(k) in _TOOL_IMPLYING for k in (acceptance or {}))
+
 
 TOOL_EVENT_STATUS = {
     "tool.proposed": "proposed",
@@ -239,6 +250,33 @@ class Harness:
             recorder("run.failed", {"code": e.code, "message_safe": e.message_safe})
             result = {"status": "error", "reply": f"运行失败: {e.message_safe}", "error_code": e.code,
                       "artifacts": [], "turns": 0, "tool_calls": 0, "model_calls": 0}
+
+        # R6 零工具幻觉防御(2026-12-14, 来自 ARK deepseek-v4.1 "tools=0 宣称完成" 实测):
+        # 验收要求真实产出(文件/工具动作), 模型却零工具调用就 status=done
+        # → 视为"文本伪完成", 注入纠正提示重试一次; 仍零工具则打 NO_TOOL_CALLS 标记。
+        # 纯 output_*/deterministic 验收不触发, 免伤真·无需工具的问答任务。
+        if (acceptance and self.cfg.zero_tool_retry and result.get("status") == "done"
+                and not result.get("tool_calls") and _needs_tools(acceptance)):
+            recorder("run.zero_tool_guard", {"action": "retry_with_nudge"})
+            nudge = {"role": "user", "content":
+                     "[framework] 检测到你未调用任何工具就宣称完成。本任务要求真实产出(文件/命令/检索), "
+                     "只在文本中描述操作不算完成。请立即调用所需工具完成任务。"}
+            try:
+                retried = await orchestrator.run(goal, initial_messages=initial + [nudge],
+                                                 cancel_check=lambda: self._cancel_flags.get(rid, False),
+                                                 confirm_fn=confirm_fn)
+            except errors.HarnessError as e:
+                recorder("run.failed", {"code": e.code, "message_safe": e.message_safe})
+                retried = {"status": "error", "reply": f"运行失败: {e.message_safe}",
+                           "error_code": e.code, "artifacts": [], "turns": 0,
+                           "tool_calls": 0, "model_calls": 0}
+            if retried.get("tool_calls"):
+                recorder("run.zero_tool_guard", {"action": "recovered",
+                                                 "tool_calls": retried.get("tool_calls")})
+                result = {**retried, "zero_tool_recovered": True}
+            else:
+                recorder("run.zero_tool_guard", {"action": "still_zero"})
+                result = {**result, "zero_tool_flag": "NO_TOOL_CALLS"}
         return await self._finish(rid, goal, result, acceptance, workspace, retrieval, learn,
                                   recorder, started, path, task_type=task_type or "")
 
@@ -314,16 +352,8 @@ class Harness:
         skipped = {}  # 为什么没注入 —— 静默跳过会让人以为学习没生效
         for s in retrieval.get("skipped") or []:
             skipped[s.get("reason", "?")] = skipped.get(s.get("reason", "?"), 0) + 1
-        return {"run_id": rid, "status": result["status"], "error_code": result.get("error_code", ""),
-                "reply": result.get("reply", ""), "question": result.get("question", ""),
-                "artifacts": result.get("artifacts", []), "turns": result.get("turns", 0),
-                "tool_calls": result.get("tool_calls", 0),
-                "usage_total": getattr(recorder, "usage_total", {}),
-                "model_calls": result.get("model_calls", 0),
-                "outcome": evaluation["outcome"], "passed": passed, "checks": evaluation["checks"],
-                "latency_ms": latency, "memory_injected": injected_ids,
-                "memory_skipped": skipped, "reflection": reflection}
         # E4(2026-12-13): 注入了记忆但任务失败 → regression_count +1(下次检索降权)
+        # (2026-12-14 修复: 此块原先位于 return 之后, 永远不会执行)
         if passed is False and injected_ids:
             try:
                 self.memories.db.execute(
@@ -332,6 +362,18 @@ class Harness:
                 self.memories.db.commit()
             except Exception:
                 pass
+        # R6 零工具防御的标记透传到最终输出(诊断可见)
+        guard = {k: result[k] for k in ("zero_tool_recovered", "zero_tool_flag") if k in result}
+        return {"run_id": rid, "status": result["status"], "error_code": result.get("error_code", ""),
+                "reply": result.get("reply", ""), "question": result.get("question", ""),
+                "artifacts": result.get("artifacts", []), "turns": result.get("turns", 0),
+                "tool_calls": result.get("tool_calls", 0),
+                "tools_used": result.get("tools_used", []),
+                "usage_total": getattr(recorder, "usage_total", {}),
+                "model_calls": result.get("model_calls", 0),
+                "outcome": evaluation["outcome"], "passed": passed, "checks": evaluation["checks"],
+                "latency_ms": latency, "memory_injected": injected_ids,
+                "memory_skipped": skipped, "reflection": reflection, **guard}
 
     # ── 反思 → 提案 ──
     async def reflect_run(self, rid, goal, result, evaluation, recorder, workspace,

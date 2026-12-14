@@ -11,7 +11,8 @@ import os
 from ..tools.workspace import ToolError, resolve_in_workspace, safe_eval
 
 KINDS = ("file_exists", "file_not_exists", "file_contains", "file_not_contains",
-         "output_contains", "output_not_contains", "output_regex", "deterministic_check")
+         "output_contains", "output_not_contains", "output_regex", "deterministic_check",
+         "tool_used")
 
 CRITERIA_HELP = {
     "file_exists": {"path": "工作区内相对路径"},
@@ -22,6 +23,7 @@ CRITERIA_HELP = {
     "output_not_contains": {"text": "最终回复不应包含的文本"},
     "output_regex": {"pattern": "最终回复应匹配的正则"},
     "deterministic_check": {"python_expr": "数值表达式, 如 2 + 2 == 4"},
+    "tool_used": {"tool": "必须真实调用过的工具名", "min_calls": "最少调用次数(默认1)"},
 }
 
 
@@ -54,7 +56,7 @@ class AcceptanceCriteria:
         for key, spec in self.criteria.items():
             kind = _kind(key)
             try:
-                passed, detail = self._check(kind, spec, reply, workspace_root)
+                passed, detail = self._check(kind, spec, reply, workspace_root, result)
             except Exception as e:  # 验收器自身出错 → 该项不通过, 不抛出
                 passed, detail = False, f"验收器错误: {type(e).__name__}"
             checks.append({"name": key, "passed": bool(passed), "detail": str(detail)[:200]})
@@ -67,7 +69,7 @@ class AcceptanceCriteria:
                 "checks": checks, "failed": failed,
                 "note": "全部确定性检查通过" if passed else f"未通过: {', '.join(failed)}"}
 
-    def _check(self, kind: str, spec: dict, reply: str, workspace_root: str):
+    def _check(self, kind: str, spec: dict, reply: str, workspace_root: str, result: dict):
         if kind in ("file_exists", "file_not_exists", "file_contains", "file_not_contains"):
             text = _read(workspace_root, spec.get("path", ""))
             exists = text is not None
@@ -90,4 +92,14 @@ class AcceptanceCriteria:
             return re.search(str(spec.get("pattern", "")), reply) is not None, spec.get("pattern", "")
         if kind == "deterministic_check":
             return bool(safe_eval(str(spec.get("python_expr", "False")))), spec.get("python_expr", "")
+        if kind == "tool_used":
+            tool = str(spec.get("tool", ""))
+            try:
+                min_calls = max(1, int(spec.get("min_calls", 1) or 1))
+            except (TypeError, ValueError):
+                min_calls = 1
+            used = [str(n) for n in (result.get("tools_used") or [])]
+            n = sum(1 for t in used if t == tool)
+            return (bool(tool) and n >= min_calls,
+                    f"工具 {tool or '(未指定)'} 实际调用 {n} 次(要求≥{min_calls})")
         return False, "未知标准"

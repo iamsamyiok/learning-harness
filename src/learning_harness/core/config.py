@@ -177,6 +177,7 @@ class HarnessConfig(BaseModel):
     providers: list[ProviderConfig] = Field(default_factory=list)
     freehand_exe: str = ""  # 可选: 委托编码任务给 freehand-rs
     disabled_tools: list[str] = Field(default_factory=list)  # 用户禁用的工具
+    zero_tool_retry: bool = True  # R6(2026-12-14): 有文件级验收却零工具调用宣称完成 → 注入纠正重试一次
 
     @field_validator("approval_policy")
     @classmethod

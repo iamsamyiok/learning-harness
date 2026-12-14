@@ -205,6 +205,7 @@ class Orchestrator:
         stall_streak, last_call_sig = 0, None
         uncertain_calls: set[str] = set()
         artifacts: list[str] = []
+        tools_used: list[str] = []  # R6: 实际发起过的工具名(含被 hook/审批拦的), 供 tool_used 验收与零工具防御
         snapshot = lambda: (self.on_messages(messages) if self.on_messages else None)
         snapshot()
 
@@ -212,6 +213,7 @@ class Orchestrator:
             return {"status": status, "reply": reply, "error_code": error_code,
                     "artifacts": artifacts, "turns": self.budget.turns,
                     "tool_calls": self.budget.tool_calls,
+                    "tools_used": list(tools_used),
                     "model_calls": self.budget.model_calls, **extra}
 
         while True:
@@ -310,6 +312,7 @@ class Orchestrator:
                 continue
 
             self.budget.tool_calls += 1
+            tools_used.append(name)
             # D2 hooks: 前置钩子(JSON 走 stdin; 非零退出=拒绝执行)
             pre = self._run_hook("pre_tool", {"tool": name, "arguments": args})
             if pre is not None:
