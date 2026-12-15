@@ -3,6 +3,8 @@
 **English** · [简体中文](README.zh-CN.md)
 
 [![CI](https://github.com/iamsamyiok/learning-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/iamsamyiok/learning-harness/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/learning-harness)](https://pypi.org/project/learning-harness/)
+[![PyPI - Downloads](https://img.shields.io/pypi/dm/learning-harness)](https://pypi.org/project/learning-harness/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange)](CHANGELOG.md)
