@@ -79,6 +79,14 @@ You need one free API key ([ModelScope](https://modelscope.cn) or [OpenRouter](h
 
 **From source (Windows / macOS / Linux, Python 3.11+).**
 
+### 1. Install
+
+```bash
+python -m pip install learning-harness        # from PyPI (recommended)
+```
+
+Or from source:
+
 ```bash
 git clone https://github.com/iamsamyiok/learning-harness.git
 cd learning-harness
@@ -389,3 +397,15 @@ The suite (127 tests, ~30 s, no network, no API key) includes unit tests for eve
 
 **An agent harness where learning is a proposal, not an event** (https://dev.to/dkdf_ban_3a3cc1a478807d8a/an-agent-harness-where-learning-is-a-proposal-not-an-event-2acb) — the why behind the design,
 plus the first paired benchmark (30/30 vs 30/30, a ceiling result, reported honestly).
+
+## Ecosystem (iamsamyiok)
+
+| Project | What it is |
+|---|---|
+| [agents-chat-cli](https://github.com/iamsamyiok/agents-chat) | Multi-agent group-chat CLI (npm) |
+| [freehand-rs](https://github.com/iamsamyiok/freehand-rs) | Rust agent harness with FREEHAND.md conventions |
+| [llm-resilience](https://www.npmjs.com/package/llm-resilience) | Zero-dependency LLM resilience layer: classify/retry/circuit-break/AIMD |
+| [llm-compactor](https://www.npmjs.com/package/llm-compactor) | Tool-result compactor for long agent contexts |
+| [skillhub](https://github.com/iamsamyiok/skillhub) | Curated agent skills collection |
+
+All MIT-licensed, local-first, designed to run on free OpenAI-compatible models.
