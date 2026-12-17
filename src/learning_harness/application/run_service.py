@@ -161,7 +161,9 @@ class Harness:
         self.retriever = Retriever(self.memory, self.retrieval_logs,
                                    min_relevance=cfg.memory_min_relevance,
                                    top_k=cfg.memory_top_k,
-                                   namespace=getattr(cfg, "memory_namespace", "default"))
+                                   namespace=getattr(cfg, "memory_namespace", "default"),
+                                   embedding_mode=getattr(cfg, "memory_embedding", "hash"),
+                                   core_budget_chars=getattr(cfg, "core_memory_budget_chars", 1000))
         self.governance = GovernanceService(
             self.proposals, self.memory, self.approvals,
             contract_cfg={k: getattr(cfg, k) for k in

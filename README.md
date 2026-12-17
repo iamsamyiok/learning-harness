@@ -267,6 +267,9 @@ Each task runs twice in separate workspaces — without memory (baseline) and wi
 | `approve ID` · `reject ID` · `revoke ID` | Optional manual override / emergency revocation (not part of the default flow) |
 | `memory` · `--status monitored\|active` | List trial/promoted memory with evidence grade and usage |
 | `health` | Learning-health metrics as JSON (admission rate, rejection reasons, promotions/rollbacks, utility distribution) |
+| `curriculum --out FILE --max-tasks N` | Generate a practice curriculum with deterministic acceptance from failure patterns |
+
+Every command also accepts `--lang zh\|en` (core CLI language; config `language` / `LEARNING_HARNESS_LANG` also work). `proposals`, `memory` and `runs` accept `--json`.
 | `rollback MEM --reason` · `retire MEM` | Stop injecting a memory |
 | `promote MEM --to E2\|E3\|E4 [--experiment ID]` | Raise evidence grade |
 | `runs` · `show RUN_ID` | Run records · full event timeline |
@@ -319,6 +322,9 @@ Add a numbered suffix (`file_exists_2`) to use a kind more than once. All checks
 | `contract_promote_verified` / `contract_rollback_regressions` | 3 / 2 | Auto-promotion and auto-rollback thresholds |
 | `context_limit_tokens` | 32000 | Old tool results are trimmed first; system prompt and goal never are |
 | `disabled_tools` | `[]` | Remove tools from the agent entirely |
+| `language` | `zh` | Core CLI/UI language: `zh` or `en` |
+| `memory_embedding` | `hash` | Local deterministic hash-vector retrieval signal; `off` disables it |
+| `core_memory_budget_chars` | 1000 | Resident core-memory block budget (active memories with `scope.core` only) |
 
 Environment variables: `LEARNING_HARNESS_HOME` (data directory) · `LEARNING_HARNESS_KEYS` (alternative keys file) · `LEARNING_HARNESS_DEBUG=1` (full traceback on unexpected errors) · your provider key (e.g. `MODELSCOPE_API_TOKEN`) if you prefer not to use `keys.env`.
 
@@ -326,11 +332,11 @@ Environment variables: `LEARNING_HARNESS_HOME` (data directory) · `LEARNING_HAR
 
 Full list with per-module detail: [`docs/implementation-status.md`](docs/implementation-status.md). Summary:
 
-**Implemented and covered by the test-suite** — controlled execution loop; policy engine and tool approval gate; deterministic acceptance; trajectory and reflection; evidence validation; automatic learning contract (trial admission, reason-coded rejection, auto-promotion, regression/benchmark rollback, audit log; manual approve/reject/revoke/rollback/retire/promote as overrides); hybrid selective retrieval (relevance + BM25 + recency + credit utility, threshold/top-k/budget, tiered compression, skip reasons); consolidation relations (supports/conflicts/supersedes); credit assignment; procedural skill library from successful trajectories; memory-poisoning/privacy rejection; namespace isolation; Python SDK (`learning_harness.sdk.LearningHarness`); learning-health metrics (`health` command); longitudinal metrics in benchmark reports; paired benchmark with conservative verdicts and seeded hard tasks; crash recovery without replay; redacted export; verified backup / restore; CLI; local web UI and HTTP API; key hygiene.
+**Implemented and covered by the test-suite** — controlled execution loop; policy engine and tool approval gate; deterministic acceptance; trajectory and reflection; evidence validation; automatic learning contract (trial admission, reason-coded rejection, auto-promotion, regression/benchmark rollback, audit log; manual approve/reject/revoke/rollback/retire/promote as overrides); hybrid selective retrieval (relevance + BM25 + local hash-embedding signal + recency + credit utility, threshold/top-k/budget, tiered compression, skip reasons); resident core-memory block (active `scope.core` only); automatic practice curriculum from failure patterns (`curriculum` command); bilingual core CLI/UI (`--lang zh|en`); consolidation relations (supports/conflicts/supersedes); credit assignment; procedural skill library from successful trajectories; memory-poisoning/privacy rejection; namespace isolation; Python SDK (`learning_harness.sdk.LearningHarness`); learning-health metrics (`health` command); longitudinal metrics in benchmark reports; paired benchmark with conservative verdicts and seeded hard tasks; crash recovery without replay; redacted export; verified backup / restore; CLI; local web UI and HTTP API; key hygiene.
 
-**In the repository but not wired into the CLI or UI (experimental)** — vector-retrieval interface (no embedding provider bundled), shadow strategy, workspace snapshots, regression detector, streaming (SSE) client, batch induction of failure patterns.
+**In the repository but not wired into the CLI or UI (experimental)** — neural vector-retrieval interface (a local hash-embedding signal is bundled and wired in; no neural embedding provider), shadow strategy, workspace snapshots, regression detector, streaming (SSE) client, batch induction of failure patterns.
 
-**Not implemented yet** — storing keys in the OS keychain; a full multi-page workbench UI; a graphical desktop app (the Windows build is a console executable and the UI is the local web page); English UI text (the CLI and web UI are Simplified Chinese today; prompts and the action protocol are language-neutral); a *measured* learning effect (the first experiment hit the ceiling; the harder seeded task set still needs a real-model run).
+**Not implemented yet** — storing keys in the OS keychain; a full multi-page workbench UI; a graphical desktop app (the Windows build is a console executable and the UI is the local web page); full English localisation of long-form docs/tutorials (core CLI/UI text is bilingual via `--lang zh|en`); a *measured* learning effect (the first experiment hit the ceiling; the harder seeded task set still needs a real-model run).
 
 ## FAQ
 

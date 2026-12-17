@@ -41,7 +41,7 @@ src/learning_harness/
   providers/      OpenAI-compatible chat adapter, SSE
   memory/         hybrid selective retriever (relevance+BM25+recency+utility, threshold, top-k, budget, skip reasons), advanced alignment layer (poison scan, consolidation, credit, health), vector interface
   learning/       trajectory, reflector, proposal validation, declarative skills, skill library from trajectories
-  sdk.py          Python SDK facade (LearningHarness: learn/search/decisions/health/skills)
+  sdk.py          Python SDK facade (LearningHarness: learn/search/decisions/health/skills/curriculum)
   governance/     automatic learning contract, approve / reject / revoke / rollback / retire / promote, expiry
   evaluation/     acceptance criteria, metrics, paired experiments, benchmark execution policy, regression detector
   persistence/    SQLite schema + migrations, repositories, event store, replay, export, backup
@@ -63,7 +63,7 @@ docs/             architecture, tutorial (en / zh-CN), implementation status, be
 - **Errors carry `message_safe` only.** `HarnessError` subclasses are classified in `core/errors.py`; the classification drives retry behaviour (`retryable`) and the user-facing hint.
 - **Fail closed.** If a check cannot run (approval cannot be asked, acceptance evaluator crashes, retrieval fails), the safe outcome is "not done" / "not injected", never "assume fine".
 - **Separate vocabularies on purpose.** Orchestrator result `status` (`done | waiting_user | …`) is not the stored run status (`succeeded | failed | …`). Document both; do not merge them silently.
-- **Comments and UI strings are Simplified Chinese; identifiers, docstrings' first lines and the action protocol are English-neutral.** Match the surrounding file.
+- **Comments are Simplified Chinese; core CLI/UI strings are bilingual via `core/i18n.py` (`--lang zh|en`); identifiers and the action protocol are English-neutral.** Match the surrounding file.
 - The specification is [`docs/development-plan-v2.md`](docs/development-plan-v2.md). Identifiers in comments such as `RUN-008`, `MEM-005`, `LRN-003`, `EVA-005`, `MOD-007` and `GOV-009` refer to requirements in that document.
 
 ## When you fix a bug

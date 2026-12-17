@@ -21,19 +21,41 @@ from .governance.approvals import GovernanceService
 from .learning.proposals import ProposalService
 from .learning.skill_library import skill_candidate_from_trajectory, skill_stats
 from .memory.advanced import health_metrics, longitudinal_report
+from .learning.curriculum import generate_curriculum
 from .memory.retriever import Retriever
 from .persistence.database import Database
 from .persistence.repositories import (ApprovalRepo, MemoryRepo, ProposalRepo,
                                        RetrievalLogRepo)
 
 
+class LearningHarnessError(ValueError):
+    """SDK 输入错误(可行动信息, 不含密钥)。"""
+
+
 class LearningHarness:
-    """学习/记忆 SDK: 学习、检索、合同决定、健康指标、技能库。"""
+    """学习/记忆 SDK: 学习、检索、合同决定、健康指标、技能库。
+
+    公共接口(0.6 起稳定, 兼容策略见 docs/api.md):
+    learn_candidate / learn_skill_from_trajectory / search / decisions /
+    health / longitudinal / skills / curriculum / close, 支持上下文管理器。
+    """
+
+    api_version = "1"
 
     def __init__(self, data_dir: str = "./data", namespace: str = "default",
                  registered_tools: list[str] | None = None,
                  contract_cfg: dict | None = None,
-                 min_relevance: float = 0.34, top_k: int = 5):
+                 min_relevance: float = 0.34, top_k: int = 5,
+                 embedding_mode: str = "hash",
+                 core_budget_chars: int = 1000):
+        if not str(data_dir).strip():
+            raise LearningHarnessError("data_dir 不能为空")
+        if not 0.0 <= float(min_relevance) <= 1.0:
+            raise LearningHarnessError("min_relevance 必须在 0~1 之间")
+        if int(top_k) < 1:
+            raise LearningHarnessError("top_k 必须 >= 1")
+        if embedding_mode not in ("hash", "off"):
+            raise LearningHarnessError("embedding_mode 必须是 'hash' 或 'off'")
         os.makedirs(data_dir, exist_ok=True)
         self.data_dir = data_dir
         self.namespace = namespace or "default"
@@ -48,15 +70,27 @@ class LearningHarness:
         self.registered_tools = registered_tools or []
         self.retriever = Retriever(self.memory, self.retrieval_logs,
                                    min_relevance=min_relevance, top_k=top_k,
-                                   namespace=self.namespace)
+                                   namespace=self.namespace,
+                                   embedding_mode=embedding_mode,
+                                   core_budget_chars=core_budget_chars)
 
     def close(self) -> None:
         self.db.close()
+
+    def __enter__(self) -> "LearningHarness":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
 
     def learn_candidate(self, candidate: dict, *, passed: bool | None,
                         valid_refs: set[str], run_id: str = "sdk-run",
                         task_type: str = "") -> list[dict]:
         """提交一条学习候选, 返回合同处置(自动发布试用/合并支持/自动拒绝)。"""
+        if not isinstance(candidate, dict) or not candidate.get("title"):
+            raise LearningHarnessError("candidate 必须是含 title 的 dict")
+        if not valid_refs:
+            raise LearningHarnessError("valid_refs 不能为空: 证据引用必须可校验")
         service = ProposalService(
             self.proposals, self.memory, valid_refs=valid_refs,
             registered_tools=self.registered_tools, learning_mode="contract",
@@ -119,5 +153,17 @@ class LearningHarness:
     def skills(self) -> list[dict]:
         return skill_stats(self.memory.list_items())
 
+    def curriculum(self, max_tasks: int = 8) -> dict:
+        """从失败模式自动生成带确定性验收的练习课程(不证明收益)。"""
+        runs = []
+        try:
+            runs = [dict(r) for r in self.db.query(
+                "SELECT status, end_reason FROM runs ORDER BY started_at DESC LIMIT 100")]
+        except Exception:
+            runs = []
+        return generate_curriculum(self.proposals.list(),
+                                   self.memory.list_items(), runs,
+                                   max_tasks=max_tasks)
 
-__all__ = ["LearningHarness"]
+
+__all__ = ["LearningHarness", "LearningHarnessError"]

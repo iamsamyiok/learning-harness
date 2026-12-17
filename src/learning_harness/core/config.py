@@ -168,6 +168,9 @@ class HarnessConfig(BaseModel):
     memory_top_k: int = 5                 # 选择性检索: 单次最多注入条数
     memory_namespace: str = "default"     # 记忆命名空间隔离: 只注入同命名空间记忆
     memory_min_relevance: float = 0.34    # 选择性检索阈值(0~1); 低于此值不注入
+    language: str = "zh"                  # 界面语言 zh | en(核心文案; --lang/环境变量优先)
+    memory_embedding: str = "hash"        # hash=本地哈希向量信号 | off
+    core_memory_budget_chars: int = 1000  # core 常驻记忆块预算(仅 active 且 scope.core)
     reflection_enabled: bool = True
     reflection_max_calls: int = 3
     # 学习发布方式(v0.6): contract=自动学习合同(默认, 无需人工审批);
@@ -213,6 +216,23 @@ class HarnessConfig(BaseModel):
     def validate_min_relevance(cls, value: float) -> float:
         if not 0.0 <= value <= 1.0:
             raise ValueError("memory_min_relevance 必须在 0~1 之间")
+        return value
+
+    @field_validator("language")
+    @classmethod
+    def validate_language(cls, value: str) -> str:
+        v = (value or "zh").strip().lower()
+        if v.startswith("en"):
+            return "en"
+        if v.startswith("zh"):
+            return "zh"
+        raise ValueError("language 必须是 zh | en")
+
+    @field_validator("memory_embedding")
+    @classmethod
+    def validate_memory_embedding(cls, value: str) -> str:
+        if value not in ("hash", "off"):
+            raise ValueError("memory_embedding 必须是 hash | off")
         return value
 
     @field_validator("approval_policy")

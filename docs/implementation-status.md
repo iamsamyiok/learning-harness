@@ -40,7 +40,8 @@ behaviour breaks · **○ untested** — code exists but no test exercises it ·
 | Skill candidates | need ≥ 1 step with registered tools; shell/MCP steps auto-rejected by the contract; `skills sync` exports skill memories as files | `test_skill_with_steps_passes_and_skill_without_steps_fails`, `test_contract_rejects_skill_with_shell_step` |
 | Novelty / conflict | duplicate ⇒ `merged_support` (and may auto-promote); conflicts detected for Chinese and English titles | `test_reproposed_rule_counts_as_support_not_a_new_memory`, `test_conflict_detection_works_for_chinese_titles` |
 | Manual governance overrides | reject blocks approval; retire; revoke ⇒ `rolled_back`; rollback; promote needs support / experiment | `test_governance_lifecycle_reject_revoke_retire_rollback`, `test_evidence_grade_rises_only_with_evidence` |
-| Advanced learning alignment | hybrid retrieval (BM25 + recency + credit utility + optional embedding signal), consolidation relations, credit assignment, skill library from trajectories, poisoning/privacy rejection, namespace isolation, tiered compression, longitudinal metrics, Python SDK, `health` metrics | `tests/unit/test_advanced_learning.py` |
+| Advanced learning alignment | hybrid retrieval (BM25 + local hash-embedding signal + recency + credit utility), consolidation relations, credit assignment, skill library from trajectories, poisoning/privacy rejection, namespace isolation, tiered compression, longitudinal metrics, Python SDK, `health` metrics | `tests/unit/test_advanced_learning.py` |
+| Maturity hardening | bilingual core CLI/UI (`--lang zh|en`), resident core-memory block, automatic curriculum from failure patterns, DB busy-timeout/indexes/future-schema guard, backup WAL checkpoint + post-restore integrity, export redaction (tokens/PII/nested JSON), API workspace confinement + security headers, SDK validation/context manager, runnable examples, retrieval perf benchmark script | `tests/unit/test_maturity.py` |
 | Selective retrieval | relevance threshold (task type, mentioned/implied tools, keywords, text overlap) + top-k + character budget; unrelated same-task-type memories skipped with `low_relevance`; all skip reasons logged | `test_selective_retrieval_*`, `test_relevance_scoring_is_explainable`, `test_scope_rules` |
 | Paired benchmark | honest verdicts for no-injection, small-sample, effective, regressing and ceiling cases; seeded hard task set (`benchmarks/benchmark_tasks_hard.json`); regressing verdict auto-rolls-back/retires participating memories, preliminarily-effective verdict auto-promotes trials to E3 | `test_effect_report_refuses_to_claim_learning_without_evidence`, `test_benchmark_runner_seeds_and_disposes_on_regression`, `test_hard_benchmark_dataset_is_valid_and_seeded` |
 | Benchmark execution policy | transient provider errors retried in a fresh workspace; quota / auth errors abort and keep partial results as invalid; `valid` flag in the report; invalid experiments trigger no contract disposition | `tests/unit/test_benchmark_runner.py` |
@@ -72,7 +73,7 @@ remains unsigned.
 
 | Module | What it is | Status |
 |---|---|---|
-| `memory/vector.py` | `VectorRetriever` interface with full-text fallback | ○ no embedding provider bundled; not used by `Harness` |
+| `memory/vector.py` | `VectorRetriever` interface with full-text fallback | ○ neural provider not bundled; local hash embedding (`memory/embedding.py`) is wired into retrieval |
 | `l5_strategy/shadow.py` | `ShadowStrategy`: logs what a candidate strategy would decide, never acts | ○ library only |
 | `l7_env/snapshot.py` | `WorkspaceSnapshot` | ○ library only |
 | `evaluation/regression.py` | `RegressionDetector` | ○ library only; contract lifecycle handles regression disposition in the main path |
@@ -85,9 +86,9 @@ remains unsigned.
 |---|---|
 | OS keychain for keys | keys are in `keys.env` (0600 where supported) or environment variables |
 | Full multi-page workbench UI | a single-page dashboard exists |
-| English UI text | CLI and web UI are Simplified Chinese; prompts and action protocol are language-neutral |
+| Full English localisation | core CLI/UI bilingual (`--lang zh|en`); long-form docs/tutorials not fully localised |
 | Graphical desktop application | the CLI ships as a Windows standalone executable; the UI is the local web page |
 | MCP server | HTTP API + `llms.txt` are the agent-facing surfaces; MCP *client* is implemented |
-| Semantic (embedding) retrieval | relevance is keyword/tool based; vector interface exists but no provider is bundled |
+| Neural semantic retrieval | local hash-embedding signal bundled; no neural provider, synonym generalisation limited |
 | A measured learning effect | the first published experiment hit the ceiling (30/30 with and without memory); the harder seeded task set still needs a real-model run — see [`benchmark-results.md`](benchmark-results.md) |
 | Signed Windows executable | unsigned; SmartScreen warning expected |

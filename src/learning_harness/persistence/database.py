@@ -6,7 +6,6 @@ import os
 import sqlite3
 import threading
 
-SCHEMA_VERSION = 17
 
 MIGRATIONS = [
     "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);",
@@ -69,7 +68,17 @@ MIGRATIONS = [
     "CREATE INDEX IF NOT EXISTS idx_runs_task ON runs(task_id);",
     "CREATE INDEX IF NOT EXISTS idx_memory_status ON memory_items(status, item_type);",
     "CREATE INDEX IF NOT EXISTS idx_tool_calls_run ON tool_calls(run_id, call_id);",
+    "CREATE INDEX IF NOT EXISTS idx_memory_status_created ON memory_items(status, created_at);",
+    "CREATE INDEX IF NOT EXISTS idx_proposals_status_created ON learning_proposals(status, created_at);",
+    "CREATE INDEX IF NOT EXISTS idx_approvals_target ON approvals(target_id);",
+    "CREATE INDEX IF NOT EXISTS idx_retrieval_run ON retrieval_logs(run_id);",
+    "CREATE INDEX IF NOT EXISTS idx_evaluations_run ON evaluations(run_id);",
+    "CREATE INDEX IF NOT EXISTS idx_memory_versions_item ON memory_versions(memory_item_id, version);",
+    "CREATE INDEX IF NOT EXISTS idx_runs_status_started ON runs(status, started_at);",
+    "CREATE INDEX IF NOT EXISTS idx_experiences_run ON experiences(run_id);",
 ]
+
+SCHEMA_VERSION = len(MIGRATIONS)  # 迁移条数即 schema 版本; 只追加, 永不改旧条目
 
 # 给旧库补列(幂等): 记忆生命周期需要 expires_at / review_after / support 信息
 EXTRA_COLUMNS = {
@@ -94,6 +103,9 @@ class Database:
     def _configure(self) -> None:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA foreign_keys=ON")
+        # 并发写入(多进程 CLI/API)时等待而非立刻 database is locked
+        self.conn.execute("PRAGMA busy_timeout=5000")
+        self.conn.execute("PRAGMA synchronous=NORMAL")
 
     def migrate(self) -> None:
         with self._lock:
@@ -101,6 +113,10 @@ class Database:
             cur.execute("CREATE TABLE IF NOT EXISTS schema_migrations "
                         "(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
             applied = {r[0] for r in cur.execute("SELECT version FROM schema_migrations").fetchall()}
+            if applied and max(applied) > len(MIGRATIONS):
+                raise RuntimeError(
+                    f"数据库 schema 版本 {max(applied)} 高于本程序支持的 "
+                    f"{len(MIGRATIONS)}: 请升级 learning-harness, 不要用旧版打开新库")
             for version, sql in enumerate(MIGRATIONS, start=1):
                 if version in applied:
                     continue
@@ -137,6 +153,12 @@ class Database:
             self.conn = sqlite3.connect(self.path, check_same_thread=False)
             self.conn.row_factory = sqlite3.Row
             self._configure()
+            self.migrate()  # 恢复旧备份后自动补齐新迁移
+
+    def integrity_ok(self) -> bool:
+        with self._lock:
+            row = self.conn.execute("PRAGMA quick_check").fetchone()
+            return bool(row) and row[0] == "ok"
 
 
 class _Tx:

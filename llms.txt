@@ -78,6 +78,8 @@ learning-harness reject PROPOSAL_ID --reason "…"
 learning-harness revoke PROPOSAL_ID --reason "…"      # undo an approval; memory stops being injected
 learning-harness memory                      # list memory with evidence grade and usage
 learning-harness health                      # learning-health metrics JSON (admission rate, rejection reasons, utility)
+learning-harness curriculum --out curriculum.json --max-tasks 8   # practice curriculum from failure patterns
+learning-harness memory --json --lang en     # machine-readable output, English core UI (also proposals/runs --json)
 learning-harness rollback MEMORY_ID --reason "…"
 learning-harness retire MEMORY_ID
 learning-harness promote MEMORY_ID --to E2               # needs ≥ 3 independent supporting runs
@@ -118,13 +120,13 @@ learning-harness serve --port 8765          # web UI + HTTP API on http://127.0.
 
 ## HTTP API (local only)
 
-Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/openapi.json`. Main endpoints: `GET /api/settings`, `GET /api/tools`, `GET /api/metrics`, `GET|POST /api/runs`, `GET /api/runs/{id}` (+ `/events`, `/replay`), `POST /api/runs/{id}/cancel|resume|feedback`, `GET /api/proposals`, `POST /api/proposals/{id}/approve|reject|revoke`, `GET /api/memory`, `POST /api/memory/{id}/rollback|retire|promote`, `POST /api/export`.
+Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/openapi.json`. Main endpoints: `GET /api/settings`, `GET /api/tools`, `GET /api/metrics`, `GET /api/health`, `GET /api/curriculum`, `GET|POST /api/runs`, `GET /api/runs/{id}` (+ `/events`, `/replay`), `POST /api/runs/{id}/cancel|resume|feedback`, `GET /api/proposals`, `POST /api/proposals/{id}/approve|reject|revoke`, `GET /api/memory`, `POST /api/memory/{id}/rollback|retire|promote`, `POST /api/export`.
 
 ## Known limitations (v0.6.0)
 
-- CLI and web UI text is Simplified Chinese only.
-- Memory retrieval is keyword / full-text based; the vector-retrieval interface has no bundled embedding provider.
-- Retrieval is selective (relevance threshold + top-k + character budget, skip reasons logged), but relevance is keyword/tool based, not semantic.
+- Core CLI/UI text is bilingual (`--lang zh|en`, config `language`); long-form tutorials are zh/en but not every string is localised.
+- Memory retrieval is hybrid keyword/BM25 plus a local deterministic hash-embedding signal (`memory_embedding: hash|off`); no neural embedding provider is bundled, so synonym generalisation is limited.
+- Retrieval is selective (relevance threshold + top-k + character budget, skip reasons logged); active memories with `scope.core` form a resident core block under `core_memory_budget_chars`.
 - The original bundled benchmark tasks are too easy for capable models (ceiling result above); a harder seeded task set ships in `benchmarks/benchmark_tasks_hard.json` but has not yet been run against a real model, so no learning effect is claimed.
 - Vector retrieval, shadow strategy, workspace snapshots, regression detector, SSE streaming and batch induction exist as library modules but are not wired into the CLI or UI.
 - No OS-keychain key storage, no graphical desktop app (the Windows build is a console executable), no MCP server.

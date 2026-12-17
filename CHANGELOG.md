@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Maturity hardening**: bilingual core CLI/UI (`--lang zh|en`, config `language`, `LEARNING_HARNESS_LANG`); resident core-memory block (active `scope.core` memories under `core_memory_budget_chars`, trial memories can never be resident); local deterministic hash-embedding retrieval signal (`memory_embedding: hash|off`, top-50 scale guard, cached); automatic practice curriculum from failure patterns (`learning-harness curriculum`, SDK `curriculum()`, `/api/curriculum`); `/api/health` endpoint; `--json` on `proposals`/`memory`/`runs`; runnable `examples/` (SDK, contract, benchmark/curriculum); `scripts/bench_retrieval.py` deterministic retrieval benchmark; `SECURITY.md`, `CONTRIBUTING.md`, issue/PR templates, Dependabot; API stability policy (`docs/api.md`) and owner release checklist (`docs/release-checklist.md`); Ruff configuration; `py.typed`; Beta classifier.
+- **Reliability**: SQLite `busy_timeout`, additional indexes, future-schema guard, old-database auto-migration on restore, backup WAL checkpoint + microsecond names + post-restore integrity check with rollback, memory list JOIN (no N+1).
+
+### Fixed
+
+- Export redaction no longer leaks grouped secret patterns (e.g. `ghp_…` tokens were partially preserved); redaction now covers GitHub/AWS/Slack tokens, private keys, email/phone PII and nested JSON strings.
+- Web API can no longer widen the authorised workspace via the `workspace` field; security headers added; run-list limit clamped.
+- Retrieval performance at 2,000 memories: hash embedding limited to preliminary top-50, tokenisation cached, relevance no longer eagerly recomputed in ranking.
+- Web UI proposals text no longer claims human approval is required; language toggle added.
+
+### Added
+
 - **Top-tier agent-memory alignment** (Mem0 / Letta / Zep-Graphiti / LangMem / Cognee / A-MEM / Reflexion / Voyager): hybrid retrieval (selective relevance + BM25 + optional embedding signal + recency decay + credit utility, explainable `score_parts`), memory consolidation with `supports`/`conflicts`/`supersedes` relations, credit assignment (utility score drives low-utility auto-retirement and high-utility promotion acceleration), procedural skill library distilled from successful trajectories with success-rate tracking, memory-poisoning/privacy defence (secret/PII/injection candidates auto-rejected with reason codes, never stored verbatim), longitudinal learning-curve/transfer/cost metrics in benchmark reports, tiered context compression under the injection budget, a Python SDK (`learning_harness.sdk.LearningHarness`: learn/search/decisions/health/skills), namespace isolation (`memory_namespace`, cross-namespace memories are never injected or merged), and learning-health observability (`learning-harness health` JSON: admission rate, rejection reasons, promotions/rollbacks, utility distribution).
 
 ## [0.6.0] - 2026-12-17

@@ -253,6 +253,9 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `approve ID` · `reject ID` · `revoke ID` | 可选手动干预 / 紧急撤销（不在默认流程里） |
 | `memory` · `--status monitored\|active` | 查看试用/正式记忆库（证据等级、使用情况） |
 | `health` | 学习健康指标 JSON（准入率、拒绝原因、晋级/回滚、效用分布） |
+| `curriculum --out FILE --max-tasks N` | 从失败模式自动生成带确定性验收的练习课程 |
+
+所有命令都接受 `--lang zh\|en`（核心界面语言；也可配 `language` 或环境变量 `LEARNING_HARNESS_LANG`）。`proposals`、`memory`、`runs` 接受 `--json`。
 | `rollback 记忆ID --reason` · `retire 记忆ID` | 停止注入某条记忆 |
 | `promote 记忆ID --to E2\|E3\|E4 [--experiment 编号]` | 提升证据等级 |
 | `runs` · `show 运行ID` | 运行记录 · 完整事件时间线 |

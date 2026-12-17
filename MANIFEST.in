@@ -1,0 +1,8 @@
+include README.md README.zh-CN.md CHANGELOG.md LICENSE llms.txt AGENTS.md
+include SECURITY.md CONTRIBUTING.md
+recursive-include docs *.md *.json
+recursive-include examples *.py *.md
+recursive-include benchmarks *.json
+global-exclude *.pyc
+global-exclude __pycache__
+prune .github

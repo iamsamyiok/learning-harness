@@ -54,7 +54,7 @@ class BackupManager:
         os.makedirs(backup_dir, exist_ok=True)
 
     def backup(self) -> dict:
-        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")  # 微秒防同秒覆盖
         path = os.path.join(self.backup_dir, f"harness-{stamp}.db")
         dest = sqlite3.connect(path)
         with dest:
@@ -71,8 +71,12 @@ class BackupManager:
         if os.path.isfile(path + ".sha256"):
             expected = open(path + ".sha256", encoding="utf-8").read().strip()
         info = verify_backup(path, expected)
-        pre = self.db.path + f".pre-restore-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        pre = self.db.path + f".pre-restore-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
         self.db.conn.commit()
+        try:  # 先把 WAL 落盘, 副本才是完整可回退的库
+            self.db.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except Exception:
+            pass
         shutil.copy2(self.db.path, pre)
         self.db.close()
         try:
@@ -84,5 +88,10 @@ class BackupManager:
         except OSError as e:
             self.db.reopen()
             raise errors.DATABASE_ERROR(f"恢复失败, 已保留原库副本: {pre} ({e})")
-        self.db.reopen()
+        self.db.reopen()  # reopen 内含 migrate: 旧备份自动升级到当前 schema
+        if not self.db.integrity_ok():
+            self.db.close()
+            shutil.copy2(pre, self.db.path)
+            self.db.reopen()
+            raise errors.BACKUP_INVALID("恢复后完整性检查失败, 已回退到恢复前数据库")
         return {"restored_from": path, "sha256": info["sha256"], "previous_db_saved_as": pre}

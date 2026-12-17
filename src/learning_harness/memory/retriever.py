@@ -11,13 +11,23 @@ from __future__ import annotations
 
 import datetime
 import re
+from functools import lru_cache
 
 EVIDENCE_SCORE = {"E0": 0.2, "E1": 0.4, "E2": 0.6, "E3": 0.85, "E4": 1.0}
 _WORD = re.compile(r"[a-z0-9]+")
 _CJK = re.compile(r"[\u4e00-\u9fff]")
 
 
+@lru_cache(maxsize=8192)
+def _tokens_cached(text: str) -> frozenset:
+    return frozenset(_tokens_impl(text))
+
+
 def tokens(text: str) -> set[str]:
+    return set(_tokens_cached(text or ""))
+
+
+def _tokens_impl(text: str) -> set[str]:
     """英文按词, 中文按相邻两字(bigram); 单个孤立汉字按字。"""
     text = (text or "").lower()
     out = set(_WORD.findall(text))
@@ -72,7 +82,17 @@ _IMPLIED = [
 ]
 
 
+@lru_cache(maxsize=1024)
+def _implied_cached(goal_text: str) -> frozenset:
+    low = (goal_text or "").lower()
+    return frozenset(tool for words, tool in _IMPLIED if any(w in low for w in words))
+
+
 def implied_tools(goal_text: str) -> set[str]:
+    return set(_implied_cached(goal_text or ""))
+
+
+def _implied_impl(goal_text: str) -> set[str]:
     low = (goal_text or "").lower()
     return {tool for words, tool in _IMPLIED if any(w in low for w in words)}
 
@@ -119,18 +139,22 @@ def is_expired(item: dict, now: datetime.datetime | None = None) -> bool:
 
 
 class Retriever:
-    RANKING_VERSION = "v4-2026-12-hybrid"
+    RANKING_VERSION = "v5-2026-12-hybrid-core"
 
     def __init__(self, repo, log_repo=None, min_relevance: float = 0.34,
                  top_k: int = 5, namespace: str = "default",
-                 embedding_scores: dict | None = None):
+                 embedding_scores: dict | None = None,
+                 embedding_mode: str = "hash",
+                 core_budget_chars: int = 1000):
         self.repo = repo
         self.log_repo = log_repo
         self.min_relevance = min_relevance
         self.top_k = top_k
         self.namespace = namespace or "default"
-        # 可选 embedding 信号 {item_id: 0~1}; 无 provider 时为空, 优雅降级
+        # 可选 embedding 信号 {item_id: 0~1}; 无显式分数时用本地哈希向量
         self.embedding_scores = embedding_scores or {}
+        self.embedding_mode = embedding_mode if embedding_mode in ("hash", "off") else "off"
+        self.core_budget_chars = max(0, int(core_budget_chars))
 
     @staticmethod
     def smooth_utility(verified: int, regressions: int) -> float:
@@ -138,7 +162,9 @@ class Retriever:
         return (verified + 1) / (verified + regressions + 2)
 
     def rank(self, items: list[dict], goal_text: str,
-             tool_names: set | None = None, task_type: str | None = None) -> list[dict]:
+             tool_names: set | None = None, task_type: str | None = None,
+             embedding_scores: dict | None = None) -> list[dict]:
+        emb = embedding_scores if embedding_scores is not None else self.embedding_scores
         ranked = []
         for it in items:
             tool_bonus = 0.0
@@ -148,9 +174,9 @@ class Retriever:
                     tool_bonus = 0.3
             from .advanced import recency_score, utility_score
             parts = {
-                "relevance": it.get("relevance", relevance(it, goal_text, task_type)),
+                "relevance": it["relevance"] if "relevance" in it else relevance(it, goal_text, task_type),
                 "bm25": it.get("bm25", 0.0),
-                "embedding": self.embedding_scores.get(it.get("id"), 0.0),
+                "embedding": emb.get(it.get("id"), it.get("embedding", 0.0)),
                 "recency": recency_score(it.get("created_at")),
                 "evidence": EVIDENCE_SCORE.get(it.get("content", {}).get("evidence_level", "E1"), 0.4),
                 "utility": utility_score(it.get("verified_outcomes", 0) or 0,
@@ -188,11 +214,19 @@ class Retriever:
             if query:
                 fts_ids = {r["item_id"] for r in self.repo.search_fts(query)}
             candidates = []
+            core_candidates = []
             want_ns = namespace or self.namespace
             for it in items:
                 item_ns = str((it.get("scope") or {}).get("namespace") or "default")
                 if item_ns != want_ns:
                     skipped.append({"id": it["id"], "reason": "namespace_mismatch"})
+                    continue
+                # core 常驻块(Letta 式): 仅 active + scope.core, 绕过相关性
+                # 但仍受命名空间/过期/预算约束; 试用记忆不能常驻。
+                if (it.get("status") == "active"
+                        and (it.get("scope") or {}).get("core") is True
+                        and not is_expired(it)):
+                    core_candidates.append({**it, "relevance": 1.0, "core": True})
                     continue
                 if it.get("status") not in ("active", "monitored"):
                     skipped.append({"id": it["id"], "reason": "not_injectable"})
@@ -219,8 +253,35 @@ class Retriever:
             for cand, bm in zip(candidates, bm25_scores(goal_text, docs)):
                 cand["bm25"] = bm
                 cand["relevance"] = round(min(1.0, 0.75 * cand["relevance"] + 0.25 * bm), 3)
+            emb_scores = dict(self.embedding_scores)
+            if self.embedding_mode == "hash" and candidates:
+                # 规模保护: 只对初筛 top-50 算向量信号, 其余为 0(千级记忆时
+                # 全量哈希曾占检索耗时大头; top-k 注入不受影响)
+                from .embedding import embedding_scores as _hash_scores
+                order = sorted(range(len(candidates)),
+                               key=lambda i: -(candidates[i]["relevance"]
+                                               + candidates[i].get("bm25", 0.0)))[:50]
+                for i, sc in zip(order, _hash_scores(
+                        goal_text, [docs[i] for i in order])):
+                    candidates[i]["embedding"] = sc
+                    emb_scores.setdefault(candidates[i]["id"], sc)
             ranked = self.rank(candidates, goal_text, tool_names=tool_names,
-                               task_type=task_type)
+                               task_type=task_type, embedding_scores=emb_scores)
+            # core 先注入(独立预算, 计入总预算), 按效用/证据排序
+            core_ranked = self.rank(core_candidates, goal_text,
+                                    tool_names=tool_names, task_type=task_type,
+                                    embedding_scores=emb_scores)
+            core_used = 0
+            for it in core_ranked[:5]:
+                remaining_core = min(self.core_budget_chars - core_used,
+                                     budget_chars - used)
+                block, detail = self.format_item(it, max_chars=remaining_core)
+                if block and len(block) <= remaining_core:
+                    injected.append({**it, "block": block, "detail_level": detail,
+                                     "injection_chars": len(block), "core": True})
+                    used += len(block); core_used += len(block)
+                else:
+                    skipped.append({"id": it["id"], "reason": "core_budget"})
             for rank_i, it in enumerate(ranked):
                 if rank_i >= self.top_k:
                     skipped.append({"id": it["id"], "reason": "top_k"})
