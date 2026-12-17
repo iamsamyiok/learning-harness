@@ -45,7 +45,7 @@ class LearningHarness:
     def __init__(self, data_dir: str = "./data", namespace: str = "default",
                  registered_tools: list[str] | None = None,
                  contract_cfg: dict | None = None,
-                 min_relevance: float = 0.34, top_k: int = 5,
+                 min_relevance: float = 0.45, top_k: int = 5,
                  embedding_mode: str = "hash",
                  core_budget_chars: int = 1000):
         if not str(data_dir).strip():

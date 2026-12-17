@@ -23,6 +23,16 @@ PROVIDER_TRANSIENT = frozenset({"MODEL_RATE_LIMIT", "MODEL_UNAVAILABLE", "MODEL_
                                 "MODEL_BAD_RESPONSE"})                            # 通常是限速 / 空响应
 
 
+def _benchmark_confirm(kind: str, message: str) -> bool:
+    """基准工作区是一次性隔离目录: 批准其中的 workspace 文件工具(覆盖种子文件
+    是 edit 类任务的正常路径, 非交互下无人审批会让整类任务假失败);
+    shell 等其余工具一律不批, 保持最高风险闸门。ask_user 同样不答。"""
+    if kind != "approval":
+        return False
+    tool = message.split(":", 1)[0].strip()
+    return tool.startswith("workspace.")
+
+
 class BenchmarkAborted(errors.HarnessError):
     code = "BENCHMARK_ABORTED"
     retryable = False
@@ -48,7 +58,7 @@ async def run_experiment(harness, dataset, runs_per_task: int, base_dir: str, ga
             _seed_workspace(ws_dir, task.get("seed_files") or {})
             try:
                 out = await harness.execute(goal, acceptance, task_type, use_memory=use_memory, learn=False,
-                                             workspace=ws_dir)
+                                             workspace=ws_dir, confirm_fn=_benchmark_confirm)
             except errors.HarnessError as e:                          # 运行还没开始就失败(如缺密钥)
                 if e.code in PROVIDER_FATAL:
                     raise BenchmarkAborted(f"模型服务错误, 实验中止: {e.code}: {e.message_safe}") from e
@@ -70,9 +80,17 @@ async def run_experiment(harness, dataset, runs_per_task: int, base_dir: str, ga
             + (f" · {code}" if code else "") + ("  (重跑后)" if attempt else ""))
         if gap_s:
             await sleep(gap_s)
+        usage = out.get("usage_total") or {}
         return {"passed": out["passed"], "latency_ms": out["latency_ms"],
+                "task_type": task_type,  # 纵向报告按 task_type 分组, 此前缺失全归 unknown
                 "memory_injected": bool(out["memory_injected"]),
                 "memory_injected_ids": list(out["memory_injected"]),
+                # token 成本是发布清单要求记录的量, 此前 runner 直接丢弃
+                "prompt_tokens": usage.get("prompt_tokens"),
+                "completion_tokens": usage.get("completion_tokens"),
+                "model_calls": out.get("model_calls"),
+                "tool_calls": out.get("tool_calls"),
+                "turns": out.get("turns"),
                 "error_code": code, "retried": attempt > 0}
 
     runner = ExperimentRunner(dataset, os.path.join(base_dir, "results"))

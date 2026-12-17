@@ -167,7 +167,9 @@ class HarnessConfig(BaseModel):
     memory_budget_chars: int = 3000
     memory_top_k: int = 5                 # 选择性检索: 单次最多注入条数
     memory_namespace: str = "default"     # 记忆命名空间隔离: 只注入同命名空间记忆
-    memory_min_relevance: float = 0.34    # 选择性检索阈值(0~1); 低于此值不注入
+    # 选择性检索阈值: 0.34 时通用 file_task 记忆相关分地板约 0.413, 全部过阈值
+    # 把 top_k 填满无关记忆(2026-12-17 AMD Hy4-flash 实测), 故默认 0.45。
+    memory_min_relevance: float = 0.45
     language: str = "zh"                  # 界面语言 zh | en(核心文案; --lang/环境变量优先)
     memory_embedding: str = "hash"        # hash=本地哈希向量信号 | off
     core_memory_budget_chars: int = 1000  # core 常驻记忆块预算(仅 active 且 scope.core)

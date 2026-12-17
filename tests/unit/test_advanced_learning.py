@@ -164,3 +164,23 @@ def test_context_compression_tiered_injection():
     assert detail == "summary" and len(block) <= 220 and "已压缩" in block
     full = Retriever.format_item(item)
     assert isinstance(full, str) and len(full) > 220
+
+
+def test_health_tolerates_real_audit_scope_shapes():
+    """真实种子运行的审计 scope: 晋升记录 contract 是 reason-code 字符串,
+    取代记录 reason_codes 在 scope 顶层 —— health 不得崩溃且要计数。"""
+    approvals = [
+        {"scope": {"note": "contract-trial",
+                   "contract": {"action": "publish_trial", "reason_codes": ["CONTRACT_OK"]}}},
+        {"scope": {"contract": "CONTRACT_TRIAL_PROMOTED", "run_id": "run_x",
+                   "verified_outcomes": 3}},
+        {"scope": {"reason": "被新试用记忆取代", "reason_codes": ["CONTRACT_SUPERSEDED"]}},
+        {"scope": "not-a-dict"},
+        {},
+    ]
+    health = health_metrics([], [], approvals)
+    dist = health["reason_code_distribution"]
+    assert dist["CONTRACT_OK"] == 1
+    assert dist["CONTRACT_TRIAL_PROMOTED"] == 1
+    assert dist["CONTRACT_SUPERSEDED"] == 1
+    assert health["promotions"] == 1

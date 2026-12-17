@@ -303,7 +303,7 @@ async def test_benchmark_runner_seeds_and_disposes_on_regression(cfg, tmp_path):
     class FakeHarness:
         governance = h.governance
 
-        async def execute(self, goal, acceptance, task_type, use_memory, learn, workspace):
+        async def execute(self, goal, acceptance, task_type, use_memory, learn, workspace, **kw):
             seeded = Path(workspace, "config.ini").read_text(encoding="utf-8")
             assert "timeout = 30" in seeded          # 种子文件已写入独立工作区
             # 逐字节一致: Windows 上种子换行不被翻译成 CRLF
@@ -318,4 +318,35 @@ async def test_benchmark_runner_seeds_and_disposes_on_regression(cfg, tmp_path):
     assert h.memory.get(mid)["status"] == "rolled_back"
     saved = json.loads(Path(result["path"]).read_text(encoding="utf-8"))
     assert saved["contract_disposition"] == result["contract_disposition"]
+    h.close()
+
+
+def test_implied_tools_cover_insert_and_ensure_goals():
+    """插入/确保类目标隐含 workspace.edit(2026-12-17 实测两任务注入为 0)。"""
+    from learning_harness.memory.retriever import implied_tools
+    assert "workspace.edit" in implied_tools("在标题之后插入一行 status: ok")
+    assert "workspace.edit" in implied_tools("确保 notes.md 含有一行 sync: done")
+    assert "workspace.read_file" in implied_tools("改完检查文件内容")
+
+
+def test_generic_floor_memories_filtered_after_bm25_blend(cfg):
+    """通用 file_task 记忆融合后相关分地板约 0.413 < 0.45, 不得填满 top_k;
+    内容真正相关的记忆仍注入。"""
+    h = Harness(cfg)
+    _seed_memory(h, "mem_generic", "Verify small CSV writes by reading back",
+                 "After writing a CSV file, read it back and confirm quoting.",
+                 {"task_types": ["file_task"],
+                  "tools": ["workspace.write_file", "workspace.read_file"]})
+    _seed_memory(h, "mem_ini", "Edit one INI section value with read-back",
+                 "Edit only the [prod] timeout in config.ini, keep [dev] timeout, read back.",
+                 {"task_types": ["file_task"],
+                  "tools": ["workspace.read_file", "workspace.edit"]})
+    retriever = Retriever(h.memory, h.retrieval_logs, min_relevance=0.45, top_k=5)
+    out = retriever.retrieve(
+        "工作区有 config.ini，其中 [dev] 和 [prod] 两节都有 timeout = 30。"
+        "只把 [prod] 节的 timeout 改为 90，改完读回确认。",
+        task_type="file_task", run_id="run_floor")
+    injected_ids = [i["id"] for i in out["injected"]]
+    assert "mem_ini" in injected_ids
+    assert "mem_generic" not in injected_ids
     h.close()

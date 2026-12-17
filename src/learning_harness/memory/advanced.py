@@ -181,10 +181,23 @@ def health_metrics(proposals: list[dict], memories: list[dict],
             reason_codes[code] += 1
     for a in approvals or []:
         scope = a.get("scope") or {}
-        code = scope.get("reason_code") or \
-            ((scope.get("contract") or {}).get("reason_codes") or [None])[0]
-        if code:
-            reason_codes[code] += 1
+        if not isinstance(scope, dict):
+            continue
+        # 审计 scope 的形状不止一种: 准入记录 contract={reason_codes:[...]},
+        # 晋升/回滚记录 contract="CONTRACT_..."(reason code 本身),
+        # 取代记录 reason_codes=[...]。真实模型种子运行后 health 曾因此崩溃。
+        codes = []
+        if scope.get("reason_code"):
+            codes.append(scope["reason_code"])
+        contract = scope.get("contract")
+        if isinstance(contract, dict):
+            codes.extend(contract.get("reason_codes") or [])
+        elif isinstance(contract, str) and contract:
+            codes.append(contract)
+        codes.extend(scope.get("reason_codes") or [])
+        for code in codes:
+            if isinstance(code, str) and code:
+                reason_codes[code] += 1
     admitted = by_status.get("approved", 0)
     utilities = [utility_score(m.get("verified_outcomes", 0) or 0,
                                m.get("regression_count", 0) or 0,

@@ -90,5 +90,5 @@ remains unsigned.
 | Graphical desktop application | the CLI ships as a Windows standalone executable; the UI is the local web page |
 | MCP server | HTTP API + `llms.txt` are the agent-facing surfaces; MCP *client* is implemented |
 | Neural semantic retrieval | local hash-embedding signal bundled; no neural provider, synonym generalisation limited |
-| A measured learning effect | the first published experiment hit the ceiling (30/30 with and without memory); the harder seeded task set still needs a real-model run — see [`benchmark-results.md`](benchmark-results.md) |
+| A measured learning effect | two published experiments hit the ceiling (30/30 vs 30/30 on the easy set; 58/60 vs 60/60 on the hard seeded set with AMD Hy4-flash, 2026-12-17); a task set where the no-memory group fails materially is still needed — see [`benchmark-results.md`](benchmark-results.md) |
 | Signed Windows executable | unsigned; SmartScreen warning expected |

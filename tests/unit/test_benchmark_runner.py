@@ -124,3 +124,30 @@ def test_gap_is_waited_between_runs(tmp_path):
     h = FakeHarness()
     asyncio.run(run_experiment(h, _dataset(), 1, str(tmp_path), gap_s=2.5, log=lambda *_: None, sleep=fake_sleep))
     assert waited == [2.5, 2.5]
+
+
+def test_benchmark_confirm_approves_only_workspace_tools():
+    """基准一次性工作区: workspace 文件工具可覆盖种子文件, shell 闸门不放。"""
+    from learning_harness.evaluation.benchmark_runner import _benchmark_confirm
+    assert _benchmark_confirm("approval", "workspace.edit: 覆盖已有文件") is True
+    assert _benchmark_confirm("approval", "workspace.write_file: 覆盖已有文件") is True
+    assert _benchmark_confirm("approval", "shell.run: 最高风险") is False
+    assert _benchmark_confirm("approval", "freehand.delegate_task: x") is False
+    assert _benchmark_confirm("ask_user", "workspace.edit: ?") is False
+
+
+def test_benchmark_confirm_and_record_fields(tmp_path):
+    """记录须带 task_type 与 token 用量(纵向分组与成本报告依赖)。"""
+    class H:
+        async def execute(self, goal, acceptance, task_type=None, use_memory=True,
+                          learn=True, workspace=None, **kw):
+            return {"passed": True, "latency_ms": 5, "error_code": "",
+                    "memory_injected": ["m"] if use_memory else [],
+                    "usage_total": {"prompt_tokens": 100, "completion_tokens": 10},
+                    "model_calls": 2, "tool_calls": 1, "turns": 2}
+    result, _ = _run(H(), base_dir=str(tmp_path))
+    rec = result["candidate_runs"][0]
+    assert rec["task_type"] == "file_task"
+    assert rec["prompt_tokens"] == 100 and rec["completion_tokens"] == 10
+    assert result["report"]["candidate"]["avg_prompt_tokens"] == 100
+    assert result["report"]["longitudinal"]["candidate"]["by_task_type"]["file_task"]["n"] == 1
