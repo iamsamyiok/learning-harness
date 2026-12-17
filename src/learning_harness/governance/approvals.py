@@ -31,10 +31,11 @@ class GovernanceService:
             raise errors.PROPOSAL_EVIDENCE_INVALID(
                 f"提案状态为 {prop['status']}, 不可审批(需先通过证据校验)")
         aid = self.approvals.create("proposal", pid, "approved", actor, scope={"note": note})
-        item_id = self._activate(prop, aid)
+        item_id = self._activate(prop, aid, actor)
         self.proposals.set_status(pid, ProposalStatus.APPROVED.value,
                                   {**prop["validation"], "approval_id": aid,
-                                   "memory_item_id": item_id, "actor": actor})
+                                   "memory_item_id": item_id, "actor": actor,
+                                   **({"source": "auto", "note": note} if actor == "auto" else {})})
         return {"proposal_id": pid, "idempotent": False, "approval_id": aid,
                 "memory_item_id": item_id}
 
@@ -106,7 +107,7 @@ class GovernanceService:
         return {"memory_item_id": item_id, "evidence_level": level, "new_version": version}
 
     # ── 内部 ──
-    def _activate(self, prop: dict, approval_id: str) -> str:
+    def _activate(self, prop: dict, approval_id: str, actor: str) -> str:
         payload = prop["payload"]
         item_id = "mem_" + prop["id"][5:]
         version = self.memory.current_version(item_id) + 1
@@ -116,6 +117,7 @@ class GovernanceService:
             {"content": payload.get("content", ""),
              "evidence_level": payload.get("evidence_level", "E1"),
              "approved_by_approval_id": approval_id,
+             **({"source": "auto"} if actor == "auto" else {}),
              "skill": payload.get("skill")},
             list(prop.get("source_refs", [])), expires_at=payload.get("expires_at"))
         return item_id

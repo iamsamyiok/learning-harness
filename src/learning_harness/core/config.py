@@ -167,6 +167,7 @@ class HarnessConfig(BaseModel):
     memory_budget_chars: int = 3000
     reflection_enabled: bool = True
     reflection_max_calls: int = 3
+    autonomy: str = "review"
     approval_policy: str = "dangerous"  # dangerous | all | yolo
     failover: bool = True                 # 多渠道时自动故障转移(A1)
     tool_allow: list[str] = Field(default_factory=list)   # D1: 工具白名单(空=全允许)
@@ -178,6 +179,16 @@ class HarnessConfig(BaseModel):
     freehand_exe: str = ""  # 可选: 委托编码任务给 freehand-rs
     disabled_tools: list[str] = Field(default_factory=list)  # 用户禁用的工具
     zero_tool_retry: bool = True  # R6(2026-12-14): 有文件级验收却零工具调用宣称完成 → 注入纠正重试一次
+    # C2(2026-12-16): MCP 服务器接入 — {名字: {command, args?, env?, cwd?, timeout_s?}}
+    # 工具以 mcp.<server>.<tool> 注册, approval=always(外部工具最高风险对待)
+    mcp_servers: dict = Field(default_factory=dict)
+
+    @field_validator("autonomy")
+    @classmethod
+    def validate_autonomy(cls, value: str) -> str:
+        if value not in ("review", "auto"):
+            raise ValueError("autonomy 必须是 review | auto")
+        return value
 
     @field_validator("approval_policy")
     @classmethod

@@ -3,7 +3,7 @@
 
     任务 → 记忆检索 → 受控执行 → 确定性验收 → 情景记录 → 反思 → 候选提案(待审)
 
-学习在这里只做到"提案待审"。发布必须由用户显式批准(governance)。
+学习默认待审；auto 模式通过治理服务自动批准有效提案。
 """
 from __future__ import annotations
 
@@ -166,8 +166,26 @@ class Harness:
                        else ChatProvider(p)))
         self.reflector_factory = reflector_factory or self.provider_factory
         self._cancel_flags: dict[str, bool] = {}
+        # C2(2026-12-16): MCP 长连接在 Harness 级开一次, _registry() 重建时复用
+        self._mcp_conns: dict = {}
+        if self.cfg.mcp_servers:
+            from ..tools.mcp_client import McpConnection
+            for name, sc in self.cfg.mcp_servers.items():
+                try:
+                    self._mcp_conns[name] = McpConnection(
+                        name, sc["command"], sc.get("args") or [],
+                        sc.get("env") or {}, cwd=sc.get("cwd"),
+                        timeout_s=int(sc.get("timeout_s") or 30))
+                except Exception as e:
+                    print(f"[mcp] {name} 连接失败(跳过): {str(e)[:120]}")
 
     def close(self) -> None:
+        for conn in self._mcp_conns.values():
+            try:
+                conn.close()
+            except Exception:
+                pass
+        self._mcp_conns = {}
         self.db.close()
 
     # ── 装配 ──
@@ -182,14 +200,18 @@ class Harness:
         return p
 
     def _registry(self, workspace: str) -> ToolRegistry:
-        return ToolRegistry(workspace, context={"freehand_exe": self.cfg.freehand_exe},
-                            disabled=self.cfg.disabled_tools)
+        reg = ToolRegistry(workspace, context={"freehand_exe": self.cfg.freehand_exe},
+                           disabled=self.cfg.disabled_tools)
+        if self._mcp_conns:  # C2: MCP 工具注册(复用 Harness 级长连接)
+            from ..tools.mcp_client import register_mcp_tools
+            register_mcp_tools(reg, self.cfg.mcp_servers, pre_opened=self._mcp_conns)
+        return reg
 
     def _policy(self, registry: ToolRegistry, workspace: str) -> PolicyEngine:
         meta = {t["name"]: {"approval": t["approval"]} for t in registry.specs()}
         return PolicyEngine(workspace, self.cfg.approval_policy, tool_meta=meta,
                             allowed_tools=(self.cfg.tool_allow or None),
-                            denied_tools=self.cfg.tool_deny)
+                            denied_tools=self.cfg.tool_deny, autonomy=self.cfg.autonomy)
 
     def _snapshot_path(self, run_id: str) -> str:
         d = os.path.join(self.data_dir, "runs")
@@ -356,7 +378,7 @@ class Harness:
         # (2026-12-14 修复: 此块原先位于 return 之后, 永远不会执行)
         if passed is False and injected_ids:
             try:
-                self.memories.db.execute(
+                self.memory.db.execute(
                     "UPDATE memory_items SET regression_count = regression_count + 1 "
                     "WHERE id IN (%s)" % ",".join("?" * len(injected_ids)), injected_ids)
                 self.memories.db.commit()
@@ -397,7 +419,8 @@ class Harness:
             recorder("reflection.completed", {**summary, "proposals": []})
             return summary
         service = ProposalService(self.proposals, self.memory, valid_refs=refs,
-                                  registered_tools=self._registry(workspace).names())
+                                  registered_tools=self._registry(workspace).names(),
+                                  autonomy=self.cfg.autonomy, governance=self.governance)
         outcomes = service.submit(reflection, rid)
         for o in outcomes:
             recorder("proposal.created", {k: v for k, v in o.items() if k != "problems"})

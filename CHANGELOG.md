@@ -2,7 +2,22 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-17
+
+### Added
+
+- **MCP integration (C2)** — `HarnessConfig.mcp_servers` attaches stdio MCP servers as harness-level long-lived connections (shared across registry rebuilds, closed on `Harness.close()`). Their tools register as `mcp.<server>.<tool>` with `approval=always`. Server config keys: `command`, `args`, `env`, `cwd`, `timeout_s`.
+- **Autonomy mode (C3)** — `HarnessConfig.autonomy: "review"` (default) | `"auto"`. In `auto`, approval-required tools are approved automatically with an `approval.auto_approved` audit event, and validated novel memory proposals are published through governance with `actor="auto"` (conflicting items are superseded, all trail preserved). Deny rules, workspace jail and uncertain-replay protection stay active in both modes.
+- New test coverage: autonomy branches and file-state acceptance (`tests/unit/test_autonomy.py`, `tests/unit/test_acceptance_filestate.py`). Suite: 163 passed.
+
+### Fixed
+
+- **Negative file checks fail closed (P0-2)** — file reads are now three-valued (`ok` / `missing` / `error`): `file_not_exists` passes only when the file is *confirmed missing* (unreadable or out-of-workspace paths can no longer masquerade as "not exists"); `file_not_contains` requires the file to be actually readable (a missing file no longer vacuously satisfies a forbidden-text check).
+- **Regression counter typo** — `_finish` accessed `self.memories` (nonexistent attribute), so the failure-regression count for injected memories silently never ran; now uses `self.memory`.
+
+### Docs
+
+- `docs/implementation-status.md` and this changelog aligned with actual behavior.
 
 ## [0.4.1] - 2026-12-13
 

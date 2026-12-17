@@ -32,11 +32,12 @@ class PolicyEngine:
     def __init__(self, workspace_root: str, approval_policy: str = "dangerous",
                  allowed_tools: list[str] | None = None,
                  denied_tools: list[str] | None = None,
-                 tool_meta: dict | None = None):
+                 tool_meta: dict | None = None, autonomy: str = "review"):
         """approval_policy: dangerous(仅覆盖文件/危险文本需审批) | all(全部审批) | yolo(全放行)
         tool_meta: {工具名: {"approval": never|overwrite|always}} —— 来自 ToolRegistry.specs()。"""
         if approval_policy not in ("dangerous", "all", "yolo"):
             raise ValueError(f"未知审批策略: {approval_policy}")
+        self.autonomy = autonomy
         self.workspace_root = workspace_root
         self.approval_policy = approval_policy
         self.allowed_tools = set(allowed_tools) if allowed_tools else None

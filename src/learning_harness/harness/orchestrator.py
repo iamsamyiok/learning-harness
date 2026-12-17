@@ -289,7 +289,11 @@ class Orchestrator:
             if decision.decision == "approval_required":
                 self.on_event("approval.requested", {"tool": name, "reason": decision.reason,
                                                     "args": _summarize_args(args)})
-                approved = bool(confirm("approval", f"{name}: {decision.reason}")) if confirm else False
+                if self.policy.autonomy == "auto":
+                    approved = True
+                    self.on_event("approval.auto_approved", {"tool": name, "reason": decision.reason})
+                else:
+                    approved = bool(confirm("approval", f"{name}: {decision.reason}")) if confirm else False
                 self.on_event("approval.decided", {"tool": name, "decision":
                                                    "approved" if approved else "denied"})
                 if not approved:

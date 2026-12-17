@@ -1,5 +1,7 @@
 # Implementation status
 
+`autonomy` defaults to `review`. Setting it to `auto` in config.json automatically approves approval-required tools (including shell), but not denied actions. Valid novel proposals are approved by actor `auto`; their memories become active and detected conflicts become `superseded`.
+
 What works, how it is verified, and what is not there yet. This page is the source of truth for claims made in the README; update it when code changes.
 
 Legend: **✓ tested** — covered by an automated test that fails if the behaviour breaks · **○ untested** — code exists but no test exercises it · **✗ missing**.

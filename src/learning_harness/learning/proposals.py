@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """proposals — 候选提案的 证据校验 / 新颖性 / 冲突 检测与登记(LRN-003~007)。
 
-提案在这里只会进入 validated → pending_review 或 validation_failed。
-它永远不会在这一步变成 active —— 发布必须经过 governance 的用户审批。
+有效提案默认待审；auto 模式由治理服务发布并保留审批记录。
 """
 from __future__ import annotations
 
@@ -90,7 +89,9 @@ def _words(s: str) -> set[str]:
 
 class ProposalService:
     def __init__(self, proposals: ProposalRepo, memory, valid_refs: set[str] | None = None,
-                 registered_tools: list[str] | None = None):
+                 registered_tools: list[str] | None = None, autonomy: str = "review", governance=None):
+        self.autonomy = autonomy
+        self.governance = governance
         self.proposals = proposals
         self.memory = memory
         self.valid_refs = valid_refs or set()
@@ -127,11 +128,33 @@ class ProposalService:
                 out.append({"status": "merged_support", "title": title,
                             "duplicate_of": novelty["duplicate_of"], "support_runs": support})
                 continue
+            if self.autonomy == "auto":
+                # 同批次中较早发布的记忆也要参与去重和冲突检查。
+                active = [m for m in existing if m.get("status") == "active"]
             conflicts = check_conflict(raw, active)
             pid = self._store(raw, run_id, "pending_review",
                               {"valid": True, "problems": [], "conflicts": conflicts,
                                "evidence_check": evidence_check,
                                "note": "单次运行的证据最多到 E1; 冲突项需人工判断" if conflicts else ""})
+            if self.autonomy == "auto":
+                prop = self.proposals.get(pid)
+                if prop["status"] == "validation_failed":
+                    out.append({"status": "validation_failed", "id": pid, "title": title,
+                                "problems": prop["validation"]["problems"]})
+                    continue
+                if self.governance is None:
+                    from ..governance.approvals import GovernanceService
+                    from ..persistence.repositories import ApprovalRepo
+                    self.governance = GovernanceService(self.proposals, self.memory,
+                                                        ApprovalRepo(self.proposals.db))
+                result = self.governance.approve(pid, actor="auto", note="auto-promoted")
+                for old_id in conflicts:
+                    self.memory.set_status(old_id, "superseded")
+                existing = self.memory.list_items()
+                out.append({"status": "active", "id": pid, "title": title, "type": raw["type"],
+                            "conflicts": conflicts, "memory_item_id": result["memory_item_id"],
+                            "note": "auto-promoted", "source": "auto"})
+                continue
             out.append({"status": "pending_review", "id": pid, "title": title,
                         "type": raw.get("type"), "conflicts": conflicts})
         return out

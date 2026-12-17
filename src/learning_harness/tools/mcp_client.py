@@ -16,6 +16,7 @@ import json
 import os
 import subprocess
 import threading
+import time
 
 from .workspace import tool
 
@@ -27,14 +28,14 @@ class McpConnection:
     """一个 MCP stdio 服务器的连接: 进程存活期间保持 JSON-RPC 会话。"""
 
     def __init__(self, name: str, command: str, args: list[str], env: dict | None = None,
-                 timeout_s: int = 30):
+                 timeout_s: int = 30, cwd: str | None = None):
         self.name = name
         self.timeout_s = timeout_s
         env_full = dict(os.environ)
         env_full.update(env or {})
         self.proc = subprocess.Popen([command] + list(args), stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                     env=env_full, text=True, encoding="utf-8",
+                                     env=env_full, cwd=cwd, text=True, encoding="utf-8",
                                      errors="replace", bufsize=1)
         self._id = 0
         self._lock = threading.Lock()
@@ -89,8 +90,10 @@ class McpConnection:
             pass
 
 
-def register_mcp_tools(registry, servers: dict) -> list[str]:
-    """把所有配置的 MCP server 的工具注册进 ToolRegistry。返回注册的工具名列表。"""
+def register_mcp_tools(registry, servers: dict, pre_opened: dict | None = None) -> list[str]:
+    """把所有配置的 MCP server 的工具注册进 ToolRegistry。返回注册的工具名列表。
+    pre_opened: Harness 级已开的长连接 {name: McpConnection} — registry 每次运行
+    都会重建, 连接必须复用而不是每 registry 重开一个进程。"""
     registered: list[str] = []
     conns: dict = getattr(registry, "_mcp_connections", None)
     if conns is None:
@@ -98,8 +101,11 @@ def register_mcp_tools(registry, servers: dict) -> list[str]:
         registry._mcp_connections = conns
     for server_name, cfg in (servers or {}).items():
         try:
-            conn = McpConnection(server_name, cfg["command"],
-                                 cfg.get("args") or [], cfg.get("env") or {})
+            conn = (pre_opened or {}).get(server_name)
+            if conn is None:
+                conn = McpConnection(server_name, cfg["command"],
+                                     cfg.get("args") or [], cfg.get("env") or {},
+                                     cwd=cfg.get("cwd"))
             conns[server_name] = conn
         except Exception as e:
             print(f"[mcp] {server_name} 连接失败(跳过): {str(e)[:120]}")

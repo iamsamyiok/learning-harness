@@ -34,12 +34,20 @@ def _kind(key: str) -> str:
     return stem if stem in KINDS else ""
 
 
-def _read(workspace_root: str, rel: str) -> str | None:
+def _read(workspace_root: str, rel: str) -> tuple[str, str | None]:
+    """读工作区文件, 返回 (state, text)。P0-2(2026-12-17 复盘): 缺失≠不可读≠越界,
+    三态必须区分, 否则 file_not_exists 会把不可读当不存在、file_not_contains
+    会在文件缺失时空通过。state: ok=真实读到 | missing=确认缺失 | error=未知(越界/IO失败)"""
     try:
-        target = resolve_in_workspace(workspace_root, str(rel), must_exist=True)
-        return target.read_text(encoding="utf-8", errors="replace")
-    except (ToolError, OSError):
-        return None
+        target = resolve_in_workspace(workspace_root, str(rel))
+    except ToolError:
+        return "error", None  # 路径越界/非法 → 不可作为验收对象, 状态未知
+    try:
+        if not target.exists() or not target.is_file():
+            return "missing", None
+        return "ok", target.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "error", None
 
 
 class AcceptanceCriteria:
@@ -71,16 +79,22 @@ class AcceptanceCriteria:
 
     def _check(self, kind: str, spec: dict, reply: str, workspace_root: str, result: dict):
         if kind in ("file_exists", "file_not_exists", "file_contains", "file_not_contains"):
-            text = _read(workspace_root, spec.get("path", ""))
-            exists = text is not None
+            state, text = _read(workspace_root, spec.get("path", ""))
+            path = spec.get("path")
             if kind == "file_exists":
-                return exists, f"{spec.get('path')} {'存在' if exists else '不存在'}"
+                ok = state == "ok"  # P0-2: 真实读到才算存在(缺失/不可读/越界都不过)
+                return ok, f"{path} 状态={state}"
             if kind == "file_not_exists":
-                return not exists, f"{spec.get('path')} {'不存在' if not exists else '仍存在'}"
-            has = exists and str(spec.get("text", "")) in text
+                # P0-2: 只有确认缺失才通过; 未知状态(不可读/越界)判不过(fail-closed)
+                ok = state == "missing"
+                return ok, (f"{path} 状态={state}" if ok
+                            else f"{path} 状态={state}, 未知状态不得视为不存在")
+            has = state == "ok" and str(spec.get("text", "")) in (text or "")
             if kind == "file_contains":
-                return has, f"{spec.get('path')} {'包含' if has else '不包含'} {spec.get('text', '')!r}"
-            return not has, f"{spec.get('path')} {'仍包含' if has else '不包含'} {spec.get('text', '')!r}"
+                return has, f"{path} 状态={state}, {'包含' if has else '不包含'} {spec.get('text', '')!r}"
+            # P0-2: 文件必须真实可读才有资格通过禁词检查(缺失不再空通过)
+            ok = state == "ok" and not has
+            return ok, f"{path} 状态={state}, {'仍包含' if has else '不包含'} {spec.get('text', '')!r}"
         needle = str(spec.get("text", ""))
         low = reply.lower()
         if kind == "output_contains":
