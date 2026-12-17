@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""主路径集成测试: 受控执行循环 + 学习闭环(运行→反思→提案→批准→注入→回滚) + 崩溃恢复。
+"""主路径集成测试: 受控执行循环 + 学习闭环(运行→反思→合同试用发布→选择性注入→回滚) + 崩溃恢复。
 每条断言都对应一个"做错了就会失败"的行为。"""
 from __future__ import annotations
 
@@ -126,16 +126,14 @@ async def test_learning_loop_end_to_end(cfg):
         assert r1["memory_injected"] == []                            # 第一次运行: 记忆库是空的
         assert r1["reflection"]["triggered"] is True
         props = h.proposals.list()
-        assert len(props) == 1 and props[0]["status"] == "pending_review"
-        assert props[0]["payload"]["evidence_level"] == "E1"
-        assert h.memory.list_items() == []                             # 未经你批准 → 记忆库仍为空
-
-        pid = props[0]["id"]
-        h.governance.approve(pid, note="看起来靠谱")
+        assert len(props) == 1 and props[0]["status"] == "approved"    # 合同自动发布, 无待审队列
+        assert props[0]["payload"]["evidence_level"] == "E1"           # 模型自吹 E4 被压到 E1
+        assert props[0]["validation"]["contract"]["reason_codes"] == ["CONTRACT_OK"]
         items = h.memory.list_items()
-        assert len(items) == 1 and items[0]["status"] == "active"
+        assert len(items) == 1 and items[0]["status"] == "monitored"   # 试用期, 不是正式 active
         mid = items[0]["id"]
-        h.governance.approve(pid)                                      # 重复批准是幂等的
+        pid = props[0]["id"]
+        assert h.governance.approve(pid)["idempotent"] is True         # 重复发布幂等
         assert len(h.memory.list_items()) == 1
 
         queue += [final("done again")]
@@ -208,13 +206,14 @@ async def test_real_model_style_call_refs_are_accepted(cfg):
         r = await h.execute("create a/b.txt", acceptance={"file_exists": {"path": "a/b.txt"}},
                             task_type="file_task")
         outcomes = r["reflection"]["proposals"]
-        assert outcomes and outcomes[0]["status"] == "pending_review"
+        assert outcomes and outcomes[0]["status"] == "monitored"         # 合同自动进入试用期
         assert "[run] task_type: file_task" in _join(seen[0])            # 反思器知道本次任务的类型
     finally:
         h.close()
 
 
 async def test_evidence_grade_rises_only_with_evidence(cfg):
+    cfg.learning_mode = "review"  # 手动 promote 语义用旧模式隔离测试
     queue = [tool_call("workspace.write_file", path="n.md", content="x"),
              tool_call("workspace.read_file", path="n.md"), final("ok"), refl()]
     h, _ = make_harness(cfg, queue)
@@ -241,6 +240,7 @@ async def test_evidence_grade_rises_only_with_evidence(cfg):
 
 
 async def test_governance_lifecycle_reject_revoke_retire_rollback(cfg):
+    cfg.learning_mode = "review"  # 手动 reject/revoke 语义用旧模式隔离测试
     queue = [tool_call("workspace.write_file", path="a.md", content="x"),
              tool_call("workspace.read_file", path="a.md"), final("ok"),
              refl(title="规则甲", content="甲内容"),
@@ -288,12 +288,13 @@ async def test_reproposed_rule_counts_as_support_not_a_new_memory(cfg):
              refl(title="规则甲", content="甲内容")]
     h, _ = make_harness(cfg, queue)
     try:
-        r1 = await h.execute("first", task_type="file_task")
+        r1 = await h.execute("first", task_type="file_task",
+                             acceptance={"file_exists": {"path": "a.md"}})
         assert h.proposals.list()[0]["payload"]["run_id"] == r1["run_id"]   # 候选能追溯到来源运行
-        h.governance.approve(h.proposals.list()[0]["id"])
+        assert h.memory.list_items()[0]["status"] == "monitored"            # 合同自动试用发布
         mid = h.memory.list_items()[0]["id"]
-        r2 = await h.execute("second", task_type="file_task")
-        assert r2["memory_injected"] == [mid]
+        r2 = await h.execute("second", task_type="file_task",
+                             acceptance={"file_exists": {"path": "b.md"}})
         assert r2["reflection"]["proposals"][0]["status"] == "merged_support"
         assert h.memory.list_items()[0]["support_runs"] == [r2["run_id"]]   # 记为一次独立支持
         assert len(h.memory.list_items()) == 1                              # 而不是第二条重复记忆

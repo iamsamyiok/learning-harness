@@ -65,7 +65,7 @@ def learning_effectiveness_report(baseline: list[dict], candidate: list[dict]) -
         else:
             report["verdict"] = "效果不确定: 变化在噪声范围内(Δ={:+.0%})".format(delta)
         report["delta"] = round(delta, 3)
-    report["conditions"] = "同一基准任务集 / 同一模型与参数 / 每任务独立工作区 / 候选组注入 active 记忆"
+    report["conditions"] = "同一基准任务集 / 同一模型与参数 / 每任务独立工作区 / 候选组注入 active+试用记忆"
     report["negative_cases"] = sorted({
         r.get("task_id") for r in candidate if r.get("passed") is False})
     return report

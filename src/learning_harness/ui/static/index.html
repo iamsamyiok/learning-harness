@@ -141,11 +141,14 @@ async function runTask(){
     if(out.status === 'waiting_user') html += `<div class="meta">Agent 在等你的回答。在终端运行: <code>learning-harness resume ${esc(out.run_id)} --answer "…"</code></div>`;
     const refl = out.reflection || {};
     if(refl.triggered){
-      const pending = (refl.proposals || []).filter(p => p.status === 'pending_review');
+      const props = refl.proposals || [];
       html += `<div class="meta">反思: learning_value=${esc(refl.learning_value)}` +
         (refl.error ? ` · 未完成: ${esc(refl.error)}` : '') + `</div>`;
-      pending.forEach(p => html += `<div class="item"><span class="tag warn">待你审批</span> ${esc(p.title)} <span class="meta">${esc(p.id)}</span></div>`);
-      if(pending.length) html += `<div class="meta">到"学习候选"页审批。</div>`;
+      const tag = {monitored:'试用中(合同自动发布)', rejected:'合同自动拒绝',
+                   validation_failed:'校验未通过', pending_review:'待审(review 模式)',
+                   merged_support:'已合并为支持'};
+      props.forEach(p => html += `<div class="item"><span class="tag">${esc(tag[p.status] || p.status)}</span> ${esc(p.title)} <span class="meta">${esc((p.reason_codes || []).join(','))}</span></div>`);
+      if(props.length) html += `<div class="meta">自动决定与原因码见"学习候选"页。</div>`;
     } else html += `<div class="meta">反思未触发: ${esc(refl.reason || '')}</div>`;
     $('result').innerHTML = html;
   }catch(e){ $('result').classList.remove('hidden'); $('result').innerHTML = `<pre>${esc(e)}</pre>`; }
@@ -176,7 +179,7 @@ async function loadRuns(){
 async function loadProposals(){
   const items = await get('/api/proposals');
   const pending = items.filter(p => p.status === 'pending_review');
-  $('pendingBadge').textContent = pending.length ? `(${pending.length})` : '';
+  $('pendingBadge').textContent = pending.length ? `(待审 ${pending.length})` : '';
   if(!items.length){ $('proposals').innerHTML = '<div class="empty">还没有学习候选。跑几个多步骤任务后再来看。</div>'; return; }
   $('proposals').innerHTML = items.map(p => {
     const pl = p.payload, v = p.validation;
@@ -185,12 +188,13 @@ async function loadProposals(){
     let actions = '';
     if(p.status === 'pending_review') actions = `<button class="btn" onclick="decide('approve','${p.id}')">批准</button>
       <button class="btn danger" onclick="decide('reject','${p.id}')">拒绝</button>`;
-    if(p.status === 'approved') actions = `<button class="btn danger" onclick="decide('revoke','${p.id}')">撤销批准</button>`;
+    if(p.status === 'approved') actions = `<button class="btn danger" onclick="decide('revoke','${p.id}')">紧急撤销</button>`;
     return `<div class="item"><span class="tag ${st}">${esc(p.status)}</span><span class="tag gray">${esc(p.proposal_type)}</span>
       <span class="tag gray">证据 ${esc(pl.evidence_level || 'E1')}</span>
       <div class="title">${esc(pl.title)}</div><div class="meta">${esc(pl.content)}</div>
       <div class="meta">适用范围 ${esc(JSON.stringify(pl.scope || {}))} · 证据引用 ${esc((p.source_refs || []).join(', '))} · 来源 ${esc(pl.run_id || '')}</div>
-      ${(v.conflicts || []).length ? `<div class="meta" style="color:var(--bad)">! 与 ${esc(v.conflicts.join(', '))} 存在潜在冲突, 请人工判断</div>` : ''}
+      ${(v.contract) ? `<div class="meta">合同决定 ${esc(v.contract.action || '')} · 原因码 ${esc((v.contract.reason_codes || []).join(','))} ${esc(v.contract.detail || '')}</div>` : ''}
+      ${(v.conflicts || []).length ? `<div class="meta" style="color:var(--bad)">! 与 ${esc(v.conflicts.join(', '))} 存在潜在冲突(合同已按证据强弱处置)</div>` : ''}
       ${(v.problems || []).length ? `<div class="meta" style="color:var(--bad)">${esc(v.problems.join('; '))}</div>` : ''}
       <div class="row">${actions}<span class="meta">${esc(p.id)}</span></div></div>`;
   }).join('');
@@ -203,11 +207,11 @@ async function decide(action, id){
 
 async function loadMemory(){
   h_memory = await get('/api/memory');
-  if(!h_memory.length){ $('memory').innerHTML = '<div class="empty">记忆库为空。批准学习候选后, 相关任务运行时会把它们作为参考注入。</div>'; return; }
+  if(!h_memory.length){ $('memory').innerHTML = '<div class="empty">记忆库为空。任务候选通过自动学习合同后, 试用记忆会按相关性选择性注入相关任务。</div>'; return; }
   $('memory').innerHTML = h_memory.map(m => {
     const c = m.content || {};
     const st = {active:'ok', deprecated:'gray', rolled_back:'bad', monitored:'ok'}[m.status] || 'gray';
-    const actions = m.status === 'active'
+    const actions = (m.status === 'active' || m.status === 'monitored')
       ? `<button class="btn danger" onclick="memAction('rollback','${m.id}')">回滚</button>
          <button class="btn ghost" onclick="memAction('retire','${m.id}')">退役</button>` : '';
     return `<div class="item"><span class="tag ${st}">${esc(m.status)}</span><span class="tag gray">${esc(m.item_type)}</span>
@@ -227,7 +231,7 @@ async function memAction(action, id){
 async function loadStats(){
   const [s, m] = await Promise.all([get('/api/settings'), get('/api/metrics')]);
   const p = (s.providers || [])[0] || {};
-  $('meta').innerHTML = `模型 ${esc(p.model_name || '未配置')} · 审批策略 ${esc(s.approval_policy)} · 工作区 ${esc(s.workspace_root || '(当前目录)')}`;
+  $('meta').innerHTML = `模型 ${esc(p.model_name || '未配置')} · 学习模式 ${esc(s.learning_mode || 'contract')} · 工具审批 ${esc(s.approval_policy)} · 工作区 ${esc(s.workspace_root || '(当前目录)')}`;
   $('stats').innerHTML = `
     <div class="stat"><b>${m.total}</b><span>运行总数</span></div>
     <div class="stat"><b>${m.verified_rate === null ? '—' : Math.round(m.verified_rate * 100) + '%'}</span><span>确定性验收通过率</span></div>

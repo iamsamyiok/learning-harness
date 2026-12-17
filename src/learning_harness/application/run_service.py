@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """run_service — 一条被测试覆盖的主路径, CLI 与 API 共用:
 
-    任务 → 记忆检索 → 受控执行 → 确定性验收 → 情景记录 → 反思 → 候选提案(待审)
+    任务 → 选择性记忆检索 → 受控执行 → 确定性验收 → 情景记录 → 反思 →
+    候选提案 → 自动学习合同判定(试用发布 / 自动拒绝, 无需人工审批)
 
-学习默认待审；auto 模式通过治理服务自动批准有效提案。
+learning_mode="review" 时才回到旧版人工待审队列。
 """
 from __future__ import annotations
 
@@ -157,8 +158,14 @@ class Harness:
         self.approvals = ApprovalRepo(self.db)
         self.evaluations = EvaluationRepo(self.db)
         self.retrieval_logs = RetrievalLogRepo(self.db)
-        self.retriever = Retriever(self.memory, self.retrieval_logs)
-        self.governance = GovernanceService(self.proposals, self.memory, self.approvals)
+        self.retriever = Retriever(self.memory, self.retrieval_logs,
+                                   min_relevance=cfg.memory_min_relevance,
+                                   top_k=cfg.memory_top_k)
+        self.governance = GovernanceService(
+            self.proposals, self.memory, self.approvals,
+            contract_cfg={k: getattr(cfg, k) for k in
+                          ("contract_trial_max_injections", "contract_trial_ttl_days",
+                           "contract_promote_verified", "contract_rollback_regressions")})
         self.expiry = ExpiryService(self.approvals, self.memory, self.proposals)
         self.provider_factory = provider_factory or (
             lambda p: (FailoverChatProvider(self.cfg.providers)
@@ -237,9 +244,9 @@ class Harness:
 
         retrieval = {"injected": [], "skipped": []}
         if use_memory:
+            self.governance.sweep_trial()  # 过期/耗尽的试用记忆先自动退役
             retrieval = self.retriever.retrieve(goal, task_type, self.cfg.memory_budget_chars,
-                                                run_id=rid,
-                                                tool_names=set(self._registry(workspace).names()))
+                                                run_id=rid)
             recorder("memory.retrieved", {
                 "injected": [i["id"] for i in retrieval["injected"]],
                 "skipped": (retrieval.get("skipped") or [])[:30],
@@ -353,8 +360,13 @@ class Harness:
         self.runs.set_status(rid, run_status.value, f"{reason}; acceptance={evaluation['outcome']}")
         passed = evaluation["passed"]
         injected_ids = [i["id"] for i in retrieval.get("injected", [])]
-        for item_id in injected_ids:  # 只记录"注入后任务是否通过", 不等于"该记忆有效"
-            self.memory.record_outcome(item_id, passed is True)
+        if passed is not None:
+            for item_id in injected_ids:  # 只记录"注入后任务是否通过", 不等于"该记忆有效"
+                self.memory.record_outcome(item_id, passed is True)
+        contract_actions = self.governance.lifecycle_after_outcome(
+            injected_ids, passed, run_id=rid)
+        if contract_actions:
+            recorder("contract.lifecycle", {"actions": contract_actions})
         self.db.execute(
             "INSERT INTO experiences(id, run_id, summary, outcome, scope_json, created_at) "
             "VALUES(?,?,?,?,?,?)",
@@ -374,16 +386,6 @@ class Harness:
         skipped = {}  # 为什么没注入 —— 静默跳过会让人以为学习没生效
         for s in retrieval.get("skipped") or []:
             skipped[s.get("reason", "?")] = skipped.get(s.get("reason", "?"), 0) + 1
-        # E4(2026-12-13): 注入了记忆但任务失败 → regression_count +1(下次检索降权)
-        # (2026-12-14 修复: 此块原先位于 return 之后, 永远不会执行)
-        if passed is False and injected_ids:
-            try:
-                self.memory.db.execute(
-                    "UPDATE memory_items SET regression_count = regression_count + 1 "
-                    "WHERE id IN (%s)" % ",".join("?" * len(injected_ids)), injected_ids)
-                self.memories.db.commit()
-            except Exception:
-                pass
         # R6 零工具防御的标记透传到最终输出(诊断可见)
         guard = {k: result[k] for k in ("zero_tool_recovered", "zero_tool_flag") if k in result}
         return {"run_id": rid, "status": result["status"], "error_code": result.get("error_code", ""),
@@ -395,7 +397,8 @@ class Harness:
                 "model_calls": result.get("model_calls", 0),
                 "outcome": evaluation["outcome"], "passed": passed, "checks": evaluation["checks"],
                 "latency_ms": latency, "memory_injected": injected_ids,
-                "memory_skipped": skipped, "reflection": reflection, **guard}
+                "memory_skipped": skipped, "reflection": reflection,
+                "contract_actions": contract_actions, **guard}
 
     # ── 反思 → 提案 ──
     async def reflect_run(self, rid, goal, result, evaluation, recorder, workspace,
@@ -418,16 +421,28 @@ class Harness:
         if reflection.get("error"):
             recorder("reflection.completed", {**summary, "proposals": []})
             return summary
-        service = ProposalService(self.proposals, self.memory, valid_refs=refs,
-                                  registered_tools=self._registry(workspace).names(),
-                                  autonomy=self.cfg.autonomy, governance=self.governance)
-        outcomes = service.submit(reflection, rid)
+        service = ProposalService(
+            self.proposals, self.memory, valid_refs=refs,
+            registered_tools=self._registry(workspace).names(),
+            learning_mode=self.cfg.learning_mode, governance=self.governance,
+            contract_cfg={k: getattr(self.cfg, k) for k in
+                          ("contract_trial_max_injections", "contract_trial_ttl_days",
+                           "contract_promote_verified", "contract_rollback_regressions")})
+        outcomes = service.submit(
+            reflection, rid,
+            context={"passed": evaluation.get("passed"),
+                     "outcome": evaluation.get("outcome"),
+                     "task_type": task_type or ""})
         for o in outcomes:
-            recorder("proposal.created", {k: v for k, v in o.items() if k != "problems"})
+            recorder("proposal.created",
+                     {k: v for k, v in o.items() if k not in ("problems", "decision")})
         summary["proposals"] = outcomes
-        recorder("reflection.completed", {"learning_value": summary["learning_value"],
-                                          "n_proposals": len(outcomes),
-                                          "pending_review": sum(1 for o in outcomes if o["status"] == "pending_review")})
+        recorder("reflection.completed",
+                 {"learning_value": summary["learning_value"],
+                  "n_proposals": len(outcomes),
+                  "pending_review": sum(1 for o in outcomes if o["status"] == "pending_review"),
+                  "auto_published_trial": sum(1 for o in outcomes if o["status"] == "monitored"),
+                  "auto_rejected": sum(1 for o in outcomes if o["status"] == "rejected")})
         return summary
 
     # ── 崩溃恢复(RUN-008): 只标记, 绝不重放 ──

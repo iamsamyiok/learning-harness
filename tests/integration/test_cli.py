@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """真实命令行端到端: 起一个本地的 OpenAI 兼容模拟服务, 用真正的 learning-harness 命令走完
-小白第一次上手的完整流程: setup → doctor → run → proposals → approve → memory → 再 run(注入)。
+小白第一次上手的完整流程: setup → doctor → run → proposals(合同自动决定) → memory(试用) → 再 run(注入)。
 不使用脚本化对象 —— 配置文件、keys.env、SQLite、HTTP 请求全是真实发生的。"""
 from __future__ import annotations
 
@@ -207,8 +207,8 @@ def test_first_time_user_flow(lh):
     out_text = p.stdout
     assert (ws / "notes" / "todo.md").read_text(encoding="utf-8") == "- [ ] demo"
     assert "verified_success" in out_text and "注入记忆 0 条" in out_text
-    assert "1 条学习候选待审" in out_text and "写文件前先确认目录" in out_text
-    assert "learning-harness approve" in out_text                       # 告诉新手下一步做什么
+    assert "1 条经验已按学习合同进入试用期" in out_text and "写文件前先确认目录" in out_text
+    assert "learning-harness proposals" in out_text                     # 告诉新手去哪看自动决定
     assert srv.requests[0]["model"] == "mock-model" and "tools" not in srv.requests[0]   # 纯文本协议, 不用原生 tool_calls
     assert (ws / ".lh-write-probe").exists() is False                   # 体检探针已清理
     rid1 = re.search(r"(run_[0-9a-f]+)", out_text).group(1)
@@ -216,16 +216,16 @@ def test_first_time_user_flow(lh):
     assert "action.rejected" not in shown                                # 严格按剧本走完, 没有靠"纠正"蒙混
     assert shown.count("tool.execution_succeeded") == 2
 
-    # 4) 审批之前: 候选待审, 记忆库为空
+    # 4) 无需审批: 合同已自动发布为试用记忆, proposals 展示决定与原因码
     listing = run("proposals").stdout
-    assert "[pending_review]" in listing and "写文件前先确认目录" in listing and "证据 E1" in listing
-    assert "记忆库为空" in run("memory").stdout                 # 没批准 → 什么都没发布
-
-    # 5) 批准 → 进入记忆库
-    pid = re.search(r"^\s*(\S+)\s+\[pending_review\]", listing, re.M).group(1)
-    run("approve", pid, "--note", "看起来靠谱")
+    assert "[approved]" in listing and "写文件前先确认目录" in listing and "证据 E1" in listing
+    assert "CONTRACT_OK" in listing
     mem = run("memory").stdout
-    assert "写文件前先确认目录" in mem and "[active]" in mem and "证据 E1" in mem
+    assert "写文件前先确认目录" in mem and "[monitored]" in mem and "证据 E1" in mem
+
+    # 5) 人工 approve 仍可用但只是幂等干预, 不重复发布
+    pid = re.search(r"^\s*(\S+)\s+\[approved\]", listing, re.M).group(1)
+    assert "幂等" in run("approve", pid, "--note", "看起来靠谱").stdout
 
     # 6) 第二次同类任务: 经验被注入, 模型真的在请求里看到了它
     srv.script += [FINAL]

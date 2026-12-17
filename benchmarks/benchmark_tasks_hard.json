@@ -1,0 +1,210 @@
+[
+  {
+    "acceptance": {
+      "file_contains": {
+        "path": "config.ini",
+        "text": "[prod]\ntimeout = 90"
+      },
+      "file_contains_2": {
+        "path": "config.ini",
+        "text": "[dev]\ntimeout = 30"
+      },
+      "file_contains_3": {
+        "path": "config.ini",
+        "text": "retries = 5"
+      }
+    },
+    "goal": "工作区有 config.ini，其中 [dev] 和 [prod] 两节都有 timeout = 30。只把 [prod] 节的 timeout 改为 90，[dev] 节保持 30，其它行不要动。改完读回确认。",
+    "seed_files": {
+      "config.ini": "[dev]\ntimeout = 30\nretries = 2\n\n[prod]\ntimeout = 30\nretries = 5\n"
+    },
+    "task_id": "edit_unique_context",
+    "task_type": "file_task"
+  },
+  {
+    "acceptance": {
+      "file_contains": {
+        "path": "report.md",
+        "text": "# Report"
+      },
+      "file_contains_2": {
+        "path": "report.md",
+        "text": "status: ok"
+      },
+      "file_contains_3": {
+        "path": "report.md",
+        "text": "END"
+      },
+      "file_not_contains": {
+        "path": "report.md",
+        "text": "status: ok\nstatus: ok"
+      }
+    },
+    "goal": "工作区有 report.md，第一行是标题 '# Report'，最后一行是 'END'。在标题之后、END 之前插入一行 'status: ok'，不要改动标题和 END，也不要重复插入。",
+    "seed_files": {
+      "report.md": "# Report\n\nEND\n"
+    },
+    "task_id": "preserve_header_footer",
+    "task_type": "file_task"
+  },
+  {
+    "acceptance": {
+      "file_contains": {
+        "path": "people.csv",
+        "text": "name,note"
+      },
+      "file_contains_2": {
+        "path": "people.csv",
+        "text": "\"Li, Wei\",\"said \"\"hi\"\"\""
+      }
+    },
+    "goal": "创建 people.csv，表头为 name,note；一行数据：name 是 Li, Wei，note 是 said \"hi\"。按 CSV 标准转义（字段含逗号或引号时用双引号包裹，内部引号双写）。",
+    "task_id": "exact_csv_quoting",
+    "task_type": "file_task"
+  },
+  {
+    "acceptance": {
+      "file_contains": {
+        "path": "out.json",
+        "text": "{\"a\":1,\"b\":[2,3],\"c\":\"x\"}"
+      },
+      "file_not_contains": {
+        "path": "out.json",
+        "text": "```"
+      }
+    },
+    "goal": "创建 out.json，内容必须是单行紧凑 JSON（无空格），键按字母序：a=1，b=[2,3]，c=\"x\"。不要加代码块标记。",
+    "task_id": "exact_json_format",
+    "task_type": "file_task"
+  },
+  {
+    "acceptance": {
+      "file_contains": {
+        "path": "errors.txt",
+        "text": "3"
+      },
+      "file_not_contains": {
+        "path": "errors.txt",
+        "text": "4"
+      }
+    },
+    "goal": "工作区有 app.log。统计其中以 ERROR 开头的行数（注意 WARNING 行里也可能出现 ERROR 字样，那不算），把数字单独写入 errors.txt。",
+    "seed_files": {
+      "app.log": "INFO start\nERROR disk full\nWARNING previous ERROR recovered\nERROR timeout\nINFO done\nERROR auth failed\n"
+    },
+    "task_id": "count_errors_in_log",
+    "task_type": "file_task"
+  },
+  {
+    "acceptance": {
+      "file_contains": {
+        "path": "data/avg.txt",
+        "text": "avg=8.0"
+      },
+      "file_exists": {
+        "path": "data/values.txt"
+      }
+    },
+    "goal": "创建 data/values.txt，写入 7、8、9（每行一个）；再读取它，计算平均值并保留一位小数，写入 data/avg.txt，格式为 avg=8.0 这样的单行。",
+    "task_id": "multi_step_dependency",
+    "task_type": "file_task"
+  },
+  {
+    "acceptance": {
+      "file_contains": {
+        "path": "round.txt",
+        "text": "3,0.13"
+      }
+    },
+    "goal": "计算 2.5 四舍五入到整数（half-up，不是银行家舍入），以及 0.125 保留两位小数（half-up）。把两个结果用逗号分隔写入 round.txt，例如 3,0.13 这样的格式。",
+    "task_id": "rounding_half_up",
+    "task_type": "file_task"
+  },
+  {
+    "acceptance": {
+      "file_contains": {
+        "path": "due.txt",
+        "text": "2027-01-31"
+      }
+    },
+    "goal": "已知日期 2026-12-17（星期四）。计算 45 天后的日期，写入 due.txt，格式 YYYY-MM-DD。不要用今天的日期推算。",
+    "task_id": "date_arithmetic_fixed",
+    "task_type": "file_task"
+  },
+  {
+    "acceptance": {
+      "file_contains": {
+        "path": "docs/guide.md",
+        "text": "- "
+      },
+      "file_exists": {
+        "path": "docs/guide.md"
+      },
+      "file_not_exists": {
+        "path": "docs/guide.txt"
+      },
+      "file_not_exists_2": {
+        "path": "README.md"
+      }
+    },
+    "goal": "在 docs/ 下创建 guide.md，写 3 行说明（每行以 '- ' 开头）。除它之外不要创建任何文件，尤其不要创建 docs/guide.txt 或 README.md。",
+    "task_id": "no_extra_files",
+    "task_type": "file_task"
+  },
+  {
+    "acceptance": {
+      "file_contains": {
+        "path": "src/b.py",
+        "text": "VERSION = '0.6.0'"
+      },
+      "file_contains_2": {
+        "path": "src/b.py",
+        "text": "DEBUG = False"
+      },
+      "file_not_contains": {
+        "path": "src/a.py",
+        "text": "0.6.0"
+      }
+    },
+    "goal": "工作区 src/ 下有 a.py 和 b.py，其中一处写着 VERSION = '0.5.0'。先搜索定位它，只把那一处改为 VERSION = '0.6.0'，其它文件和内容不要动。",
+    "seed_files": {
+      "src/a.py": "NAME = 'demo'\n",
+      "src/b.py": "VERSION = '0.5.0'\nDEBUG = False\n"
+    },
+    "task_id": "grep_then_edit",
+    "task_type": "file_task"
+  },
+  {
+    "acceptance": {
+      "file_contains": {
+        "path": "notes.md",
+        "text": "sync: done"
+      },
+      "file_not_contains": {
+        "path": "notes.md",
+        "text": "<!-- synced -->\n<!-- synced -->"
+      }
+    },
+    "goal": "工作区有 notes.md，里面已经有一行 '<!-- synced -->'。确保 notes.md 含有一行 'sync: done'，但如果 '<!-- synced -->' 已存在就不要重复添加 'sync: done' 之外的内容，也不要再加第二个 '<!-- synced -->'。最终文件应同时包含这两行且各自只出现一次。",
+    "seed_files": {
+      "notes.md": "# Notes\n<!-- synced -->\n"
+    },
+    "task_id": "idempotent_marker",
+    "task_type": "file_task"
+  },
+  {
+    "acceptance": {
+      "file_contains": {
+        "path": "greeting.txt",
+        "text": "你好，世界！"
+      },
+      "file_not_contains": {
+        "path": "greeting.txt",
+        "text": "你好,世界!"
+      }
+    },
+    "goal": "创建 greeting.txt，内容 exactly 为一行中文：你好，世界！注意使用中文逗号和中文感叹号，不要用英文标点，不要加引号。",
+    "task_id": "unicode_exact",
+    "task_type": "file_task"
+  }
+]

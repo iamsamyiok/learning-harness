@@ -2,6 +2,29 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.6.0] - 2026-12-17
+
+### Changed (breaking)
+
+- **Automatic learning contract is now the default** (`learning_mode: "contract"`). Learning candidates no longer wait in a human approval queue: candidates from deterministically verified runs with real evidence refs, a specific scope and low-risk content are admitted automatically as trial memories (`monitored`, injection cap `contract_trial_max_injections`, TTL `contract_trial_ttl_days`); unverified runs, failed rules, high-risk content (credentials, bypassing safety, destructive shell, workspace escape), wildcard scopes and candidates weaker than a conflicting verified memory are auto-rejected. Every decision is audited with machine-readable reason codes (`CONTRACT_OK`, `CONTRACT_UNVERIFIED_RUN`, `CONTRACT_HIGH_RISK_CONTENT`, …). Set `learning_mode: "review"` to restore the legacy human queue. Manual `approve`/`reject`/`revoke`/`rollback`/`retire`/`promote` remain as overrides.
+- **Trial lifecycle is automatic**: repeated verified success promotes trial memories to `active`/E2; regressions beyond `contract_rollback_regressions` roll them back; exhausted/expired trials retire. A regressing paired-benchmark verdict rolls back/retires participating memories; a preliminarily-effective verdict promotes trials to E3. Evidence-insufficient verdicts (ceiling/inconclusive/exploratory) trigger no disposition.
+- **`autonomy` now only governs tool-execution approval**, decoupled from learning publication.
+
+### Added
+
+- **Selective retrieval**: relevance threshold (`memory_min_relevance`), top-k (`memory_top_k`) and character budget; relevance combines task type, mentioned/implied tools, keywords and text overlap. Unrelated same-task-type memories are skipped with recorded reasons (`low_relevance`, `top_k`, `budget`, `trial_expired`, `trial_exhausted`, …).
+- **Harder benchmark set** `benchmarks/benchmark_tasks_hard.json`: seeded edit traps (duplicate strings, preserve header/footer, idempotent markers), exact CSV/JSON/Unicode formats, log counting, rounding and fixed-date arithmetic. Tasks may declare `seed_files`, written into each run's isolated workspace. Not yet run against a real model — no learning effect is claimed.
+- **Docs consistency checks** in `scripts/check_docs.py` (CI): version sync across pyproject/`__init__`/CHANGELOG, no hard-coded test counts, no duplicate README headings, no stale human-approval positioning.
+- **PyPI Trusted Publishing + attestations** in `.github/workflows/publish.yml` (OIDC, no long-lived token). Requires one-time owner setup of the GitHub trusted publisher in PyPI project settings before it can succeed; until then releases fail closed.
+
+### Fixed
+
+- Regression counting for injected memories now actually runs (the old code path referenced a nonexistent attribute and swallowed the error; `record_outcome` counts both verified outcomes and regressions).
+- `skills sync` no longer crashes on undefined names and exports trial + active skill memories.
+- `__version__` was stale (0.4.4) relative to pyproject (0.5.0); both are now 0.6.0 and checked in CI.
+- Test suite is hermetic: DNS is mocked and proxy environment variables are cleared in tests, so host fake-IP DNS / proxy settings no longer fail web/provider tests.
+- Documentation inconsistencies: shell/web/edit/grep and other shipped tools are no longer listed as "not implemented"; duplicate Install heading removed; test counts no longer hard-coded.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

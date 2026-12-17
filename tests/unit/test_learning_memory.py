@@ -107,12 +107,14 @@ def _reflection(**prop):
 
 
 def _service(memory=None):
+    # 证据校验类用例用 review 模式隔离合同判定(合同行为另有专测)
     props = _Props()
     return ProposalService(props, memory or _Mem(), valid_refs={"step_1", "step_2", "run", "result"},
-                           registered_tools=["workspace.write_file", "workspace.list_files"]), props
+                           registered_tools=["workspace.write_file", "workspace.list_files"],
+                           learning_mode="review"), props
 
 
-def test_valid_proposal_becomes_pending_and_evidence_is_capped_at_e1():
+def test_valid_proposal_becomes_pending_in_review_mode_and_evidence_is_capped_at_e1():
     svc, props = _service()
     out = svc.submit(_reflection(), "run_1")
     assert out[0]["status"] == "pending_review"

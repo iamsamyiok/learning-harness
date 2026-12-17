@@ -14,9 +14,9 @@ How learning-harness is put together: modules, state machines, data model, event
       ┌───────────────┬───────────┼──────────────┬──────────────────┐
       ▼               ▼           ▼             ▼                  ▼
   memory/retriever  harness/   evaluation/   learning/        governance/
-  (inject approved  orchestrator acceptance   trajectory →     approve · reject
-   memories)        + policy   (deterministic) reflector →      · revoke · rollback
-                    engine +   verification   proposals         · retire · promote
+  (selectively      orchestrator acceptance   trajectory →     contract decision
+   inject relevant  + policy   (deterministic) reflector →      · trial lifecycle
+   memories)        engine +   verification   proposals         · manual overrides
                     tools/                                        · expiry
       │                                                            │
       └──────────────────────┬─────────────────────────────────────┘
@@ -51,10 +51,10 @@ The reported `tool_calls` counts calls that actually started executing; calls th
 | Gate | Question | Where |
 |---|---|---|
 | Action permission | May this tool call run now? | `PolicyEngine` + user approval |
-| Learning publish | May this candidate become memory? | `GovernanceService.approve` (human only) |
+| Learning publish | May this candidate become memory? | Automatic contract (`governance/contract.py`); manual approve is an override |
 | Policy safety | Is the candidate itself valid and non-conflicting? | `ProposalService` (evidence, skill structure, novelty, conflict) |
 
-Passing one never implies passing another: a perfectly executed run can produce an invalid candidate; an approved candidate can be revoked later without touching the run record.
+Passing one never implies passing another: a perfectly executed run can produce an invalid candidate; an admitted trial memory can be rolled back later without touching the run record.
 
 ## State machines (`core/enums.py`)
 
@@ -81,19 +81,20 @@ timeline + tool calls ──► build_trajectory()  ──► "[step_N] event �
                              ├─ check_proposal_evidence candidate must cite real refs, have content and a scope
                              ├─ _check_skill           skill ⇒ ≥ 1 step, every step uses a registered tool
                              ├─ check_novelty          duplicate of existing memory ⇒ "merged_support", not a new entry
-                             ├─ check_conflict         opposite type + overlapping topic ⇒ flagged for the human
+                             ├─ check_conflict         opposite type + overlapping topic ⇒ contract decides by evidence strength
                              └─ evidence_level capped at E1
                                                    ▼
-                                   pending_review  ──approve──►  active memory (version 1)
+                                   contract ──admit──► trial memory (monitored, E1, cap + TTL)
+                                            └─reject─► rejected + reason code (audited)
 ```
 
 `BatchInduction` (library only, not wired into the CLI) generalises failure signatures across runs at support ≥ 3.
 
 ## Memory and retrieval (`memory/retriever.py`)
 
-A memory item has a type (`fact | constraint | heuristic | failure_pattern | preference`), a scope (`task_types`, `tools`, `preconditions`), a version, and per-version content (`content`, `evidence_level`, promotion record).
+A memory item has a type (`fact | constraint | heuristic | failure_pattern | preference | skill`), a scope (`task_types`, `tools`, `keywords`, `preconditions`), a version, and per-version content (`content`, `evidence_level`, contract state, promotion record).
 
-Retrieval: load `active` items → drop expired → **scope check** → rank → pack into `memory_budget_chars` → log.
+Retrieval: load `active` + trial (`monitored`) items → drop expired/exhausted trials → **scope check** → **relevance threshold** (task type, mentioned/implied tools, keywords, text overlap) → rank → top-k + pack into `memory_budget_chars` → log with skip reasons.
 
 - With an explicit `--task-type`, `task_types` must contain it. Without one, scope keywords are matched against the goal text.
 - Ranking keeps the dimensions separate instead of collapsing them into one "trust" number:

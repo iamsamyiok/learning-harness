@@ -165,8 +165,18 @@ class HarnessConfig(BaseModel):
     context_limit_tokens: int = 32_000
     reserved_output_tokens: int = 2048
     memory_budget_chars: int = 3000
+    memory_top_k: int = 5                 # 选择性检索: 单次最多注入条数
+    memory_min_relevance: float = 0.34    # 选择性检索阈值(0~1); 低于此值不注入
     reflection_enabled: bool = True
     reflection_max_calls: int = 3
+    # 学习发布方式(v0.6): contract=自动学习合同(默认, 无需人工审批);
+    # review=旧版人工审批队列(仅为兼容保留, 需显式开启)。
+    learning_mode: str = "contract"
+    contract_trial_max_injections: int = 5   # 试用记忆最多注入次数, 未达晋级条件则自动退役
+    contract_trial_ttl_days: int = 30        # 试用记忆有效期(天)
+    contract_promote_verified: int = 3       # 自动晋级所需的已验证成功/独立支持次数
+    contract_rollback_regressions: int = 2   # 回归达到此数且多于已验证成功时自动回滚
+    # autonomy 只管"工具执行"审批(与学习发布解耦): review=危险工具需确认; auto=自动批准。
     autonomy: str = "review"
     approval_policy: str = "dangerous"  # dangerous | all | yolo
     failover: bool = True                 # 多渠道时自动故障转移(A1)
@@ -188,6 +198,20 @@ class HarnessConfig(BaseModel):
     def validate_autonomy(cls, value: str) -> str:
         if value not in ("review", "auto"):
             raise ValueError("autonomy 必须是 review | auto")
+        return value
+
+    @field_validator("learning_mode")
+    @classmethod
+    def validate_learning_mode(cls, value: str) -> str:
+        if value not in ("contract", "review"):
+            raise ValueError("learning_mode 必须是 contract | review")
+        return value
+
+    @field_validator("memory_min_relevance")
+    @classmethod
+    def validate_min_relevance(cls, value: float) -> float:
+        if not 0.0 <= value <= 1.0:
+            raise ValueError("memory_min_relevance 必须在 0~1 之间")
         return value
 
     @field_validator("approval_policy")

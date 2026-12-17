@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """文档一致性检查: 文档里以命令形式出现的子命令和 --参数, 必须真实存在于 CLI 解析器中;
-文档之间的本地链接必须指向存在的文件。用法: python scripts/check_docs.py"""
+文档之间的本地链接必须指向存在的文件; 版本号三处一致(pyproject/__init__/CHANGELOG);
+不写死测试数量; README 无重复标题; 不残留旧版"人工审批才学习"的定位表述。
+用法: python scripts/check_docs.py"""
 import re
 import sys
 from pathlib import Path
@@ -50,6 +52,41 @@ for name in DOCS:
 for path in sorted((ROOT / "src").rglob("*.py")):
     for m in re.finditer(r"learning-harness\s+(--[a-z][a-z-]*)", path.read_text(encoding="utf-8")):
         problems.append(f"{path.relative_to(ROOT)}: 提示用户运行不存在的 {m.group(0)}")
+
+
+# ── 版本一致性: pyproject == __init__.__version__ == CHANGELOG 最新版本 ──
+import tomllib
+from learning_harness import __version__ as pkg_version
+pyproject_version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+m = re.search(r"^## \[(\d+\.\d+\.\d+)\]", changelog, re.M)
+changelog_version = m.group(1) if m else "(missing)"
+if not (pyproject_version == pkg_version == changelog_version):
+    problems.append(
+        f"版本号不一致: pyproject={pyproject_version} __init__={pkg_version} "
+        f"CHANGELOG={changelog_version}")
+
+# ── 不写死测试数量 / 无重复标题 / 无过时定位 ──
+STALE_PHRASES = [
+    "Nothing enters memory until you approve",
+    "only after human approval",
+    "Nothing is learned without your approval",
+    "没有你的批准就不算学习",
+    "你批准后才成为记忆",
+    "a shell / command-execution tool;",   # shell 已实现, 不能再列入未实现
+]
+for name in DOCS:
+    text = (ROOT / name).read_text(encoding="utf-8")
+    if name != "CHANGELOG.md" and re.search(r"\b\d+ tests\b|测试集（\d+|suite \(\d+|\(\d+ tests\)", text):
+        problems.append(f"{name}: 写死了测试数量(会漂移, 请改为不写数字)")
+    if name in ("README.md", "README.zh-CN.md"):
+        headings = [h.strip() for h in re.findall(r"^#{2,3} (.+)$", text, re.M)]
+        for h in sorted({h for h in headings if headings.count(h) > 1}):
+            problems.append(f"{name}: 重复标题 {h!r}")
+    if name not in ("CHANGELOG.md", "docs/benchmark-results.md"):
+        for phrase in STALE_PHRASES:
+            if phrase in text:
+                problems.append(f"{name}: 残留过时表述 {phrase!r}")
 
 print(f"检查 {len(DOCS)} 份文档 · CLI 子命令 {len(subcmds)} 个 · 参数 {len(known)} 个")
 print("问题:", len(problems))

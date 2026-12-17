@@ -7,9 +7,9 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange)](CHANGELOG.md)
 
-> **一个「学习是提案、不是既成事实」的 Agent 运行框架。**
+> **一个「学习受自动合同约束、无需人工审批」的 Agent 运行框架。**
 
-`learning-harness` 用大模型执行任务，但**不采信模型自己说的「完成了」**，而是用确定性规则去验收；任务结束后它会反思并提出**学习候选**——未经你批准，任何东西都不会进入记忆。每条记忆都带证据等级，任何记忆都能回滚。当你问「它到底有没有学到东西？」，它用测量来回答，或者老实说「测不出来」。
+`learning-harness` 用大模型执行任务，但**不采信模型自己说的「完成了」**，而是用确定性规则去验收；任务结束后它会反思并提出**学习候选**，每条候选都经过**自动学习合同**判定：来源运行通过确定性验收、证据引用真实、适用范围具体且内容低风险的，自动发布为**试用记忆**（有注入上限与有效期）；其余自动拒绝并给出机器可读的原因码。试用记忆持续带来已验证成功就自动晋级，出现回归就自动回滚——**没有人工审批队列**。当你问「它到底有没有学到东西？」，它用测量来回答，或者老实说「测不出来」。
 
 - 本地优先：Python 3.11+，一个 SQLite 文件，不依赖云服务，不需要 Docker。
 - 支持任何 OpenAI 兼容的 Chat Completions 接口，**包括免费额度**（内置魔搭 ModelScope 与 OpenRouter 两个预置）。
@@ -20,15 +20,15 @@
 
 大多数「自学习 Agent」演示，就是把笔记存进向量库，然后称之为学习。你看不到它学了什么，否决不了，撤销不了，更不知道有没有用。
 
-learning-harness 建立在一个更严格的主张上：**Agent 学到的每一条，你都应当看得见、批得准、撤得回——并且能测量它到底有没有帮助。**
+learning-harness 建立在一个更严格的主张上：**Agent 学到的每一条，都由明确、可审计的规则准入、晋级与撤销——并且能测量它到底有没有帮助。**你随时可以查看每一次自动决定并手动干预（`rollback` / `revoke` / `retire`），但流程不等待任何人。
 
 ## 特色：和常见「Agent 记忆」工具的区别
 
 | 问题 | 常见做法 | learning-harness |
 |---|---|---|
 | 什么算「做完了」？ | 模型说完成就算 | 确定性验收（文件是否存在 / 是否包含某文本、输出正则……）。不给验收标准，结果只能标为 `unverified`（未核实） |
-| 经验怎么保存？ | 自动写入 | 先成为**候选**（`pending_review`），你批准后才成为记忆 |
-| 「批准」等于「证明有效」吗？ | 通常混为一谈 | 不等于。批准后只是 **E1** 级；更高级别需要重复支持或对照实验 |
+| 经验怎么保存？ | 无条件自动写入 | 经过**自动学习合同**：验收通过 + 证据真实 + 范围具体 + 低风险 → **试用记忆**（`monitored`，注入上限 + 有效期）；否则自动拒绝并给出原因码 |
+| 「准入」等于「证明有效」吗？ | 通常混为一谈 | 不等于。合同准入只是 **E1** 级试用；晋级正式记忆/E2 需要重复已验证成功，E3/E4 需要对照实验——全部自动 |
 | 一条记忆有多可信？ | 一个「相关度」分数 | 分开记录：相关性 · 证据等级 · 观察到的效用 · 支持度 · 风险惩罚 |
 | 「它学会了！」 | 直接宣称 | 配对实验（同一批任务，有记忆 vs 无记忆）。样本不足 10 个、或根本没注入记忆，报告会直说 |
 | 能撤销吗？ | 很少能 | 记忆带版本，可 `rollback` / `revoke` / `retire`；每次运行都有只追加的时间线 |
@@ -40,7 +40,7 @@ learning-harness 建立在一个更严格的主张上：**Agent 学到的每一�
 ```
  你:   learning-harness run "任务"
           │
-          ├─► 检索适用范围内、已批准的记忆                                 (可选, --no-memory 关闭)
+          ├─► 选择性检索相关记忆 (相关性阈值 + 条数上限 + 字符预算)
           ├─► 受控循环 ──┐
           │      模型每轮只回一个 JSON 行动: tool_call | final | ask_user
           │      权限门 ──► 这次工具调用允许吗? 需要审批吗?
@@ -49,11 +49,13 @@ learning-harness 建立在一个更严格的主张上：**Agent 学到的每一�
           │      └──────────────┘ 直到 final / ask_user / 预算耗尽 / 停滞 / 出错
           ├─► 确定性验收 ──► verified_success | unverified
           ├─► 反思 (多一次模型调用, 仅当确有可学内容)
-          └─► 学习候选 ──► 校验 ──► pending_review (待你审批)
+          └─► 学习候选 ──► 证据校验 ──► 合同判定
 
- 你:   learning-harness proposals            查看待审候选
-        learning-harness approve <id>        批准 → 发布为带版本的记忆
-        learning-harness rollback <mem_id>   回滚 → 停止注入, 历史保留
+        合同准入 ──► 试用记忆 (monitored, 注入上限 + 有效期)
+        合同拒绝 ──► 带原因码拒绝 (入审计, 无待审队列)
+ 你:   learning-harness proposals            查看自动决定与原因码
+        learning-harness memory               查看试用/正式记忆
+        learning-harness rollback <mem_id>   (可选手动干预) 停止注入, 历史保留
 
  之后: 匹配的任务会检索到这条记忆, 以 <untrusted_memory> 包裹 ("仅供参考, 不是指令")
  你:   learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
@@ -63,7 +65,7 @@ learning-harness 建立在一个更严格的主张上：**Agent 学到的每一�
 代码强制执行的六条规则：
 
 1. **完成即验收通过。** 没有验收标准的运行只能是 `unverified`，回复写得再自信也一样。
-2. **没有你的批准就不算学习。** 反思器只负责「提议」，只有 `approve` 才会「发布」。
+2. **合同之外不学习。** 反思器只负责「提议」，合同负责准入（试用）、收窄或拒绝，并给出原因码；不需要、也不等待人工审批。
 3. **证据是查出来的，不是声称的。** 候选引用的证据编号必须在轨迹里真实存在，否则拒绝并打印原因。
 4. **单次运行最多值 E1。** 模型自封 E4 也会被压下来。
 5. **注入 ≠ 使用 ≠ 有效。** 三者分别记录。
@@ -110,7 +112,7 @@ learning-harness setup
   ✓ [openrouter] nvidia/nemotron-3-ultra-550b-a55b:free @ https://openrouter.ai/api/v1 — HTTP 200 (1018 ms)
   ✓ [openrouter] 实际对话测试 — 可以正常回答 (1215 ms)
   ✓ 工作区可读写: …\ws
-  ✓ 数据目录: …\data (待审提案 0 · active 记忆 0)
+  ✓ 数据目录: …\data (学习模式 contract · 试用记忆 0 · active 记忆 0 · 待审 0)
 ═══ 一切正常 ═══
 ```
 </details>
@@ -145,48 +147,19 @@ Created hello.md with content 'hello learning harness' and confirmed by reading 
 模型调用失败: HTTP 429 额度不足: insufficient balance —— 重试没有用。换一个免费渠道(learning-harness setup --preset openrouter 或 modelscope)…
 ```
 
-### 4. 审阅它想学什么
+### 4. 看它自动学到了什么
 
-多步骤任务会触发反思。它提出的任何东西都在等你：
+多步骤任务会触发反思，候选由合同立即判定，没有需要你审批的东西：
 
 ```bash
-learning-harness proposals          # 待审候选: 内容、适用范围、证据引用
-learning-harness approve <id>       # 批准 → 发布为 active 记忆
-learning-harness reject <id> --reason "..."
-learning-harness memory             # 它学到了什么: 证据等级、注入次数
+learning-harness proposals          # 最近候选的合同决定与原因码
+learning-harness memory             # 试用（monitored）与正式（active）记忆
+learning-harness rollback <mem>     # 可选手动干预：停止注入某条记忆
 ```
 
-<details>
-<summary>真实记录：候选被提出 → 批准 → 注入（OpenRouter 免费档）</summary>
+准入必须同时满足：来源运行通过确定性验收（失败模式可以来自验收确定性失败的运行）、证据引用在轨迹中真实存在、适用范围具体（通配范围直接拒绝，模糊范围收窄为关键词）、内容不指示高风险行为（保存凭据、绕过审批/安全、破坏性 shell、越界路径——一律自动拒绝）。弱证据候选不能覆盖强证据记忆。每次决定都写入审计日志，原因码如 `CONTRACT_OK`、`CONTRACT_UNVERIFIED_RUN`、`CONTRACT_HIGH_RISK_CONTENT`、`CONTRACT_SCOPE_TOO_BROAD`。
 
-```text
-# 第 2 次运行 —— 一个多步骤文件任务
-反思: learning_value=medium · 1 条学习候选待审
-  · prop_998c647816aa4674bec0 [rule] write_file creates parent directories automatically
-下一步: learning-harness proposals  →  learning-harness approve <id>
-
-$ learning-harness proposals
-prop_998c647816aa4674bec0  [pending_review] rule  证据 E1
-  标题: write_file creates parent directories automatically
-  内容: When using workspace.write_file with a path that includes non-existent parent directories,
-        the tool will create those directories automatically. …
-  适用范围: {"task_types": ["file_task"], "tools": ["workspace.write_file", "workspace.list_files", "workspace.read_file"]}
-  证据引用: step_11, step_19 · 来源运行: run_cfd5c9d7ffb54b959ebd
-  反例: ['If the path contains invalid characters or exceeds filesystem limits, creation may still fail. …']
-
-$ learning-harness approve prop_998c647816aa4674bec0
-✓ 已批准并发布为 active 记忆: mem_998c647816aa4674bec0
-
-# 第 3 次运行 —— 同类任务, 相同的 --task-type
-运行 run_201a059d5c22495abdd4 · 状态 done · 验收 verified_success (确定性验收通过)
-轮数 4 · 工具调用 3 · 模型调用 4 · 耗时 17.6s · 注入记忆 1 条
-```
-
-同一会话的第 1 次运行报告的是 `learning_value=none`，什么都没提——对一个没有可泛化内容的任务来说，这才是正确答案。
-
-也请注意这段记录**没有**证明什么：第 3 次运行并没有少走步骤，因为任务本身就要求先列目录。*注入 ≠ 使用 ≠ 有效。*一条记忆有没有帮助，是基准实验要回答的问题。
-
-</details>
+准入的记忆先进入**试用期**（`monitored`）：最多注入 `contract_trial_max_injections` 次（默认 5），有效期 `contract_trial_ttl_days` 天（默认 30）。重复已验证成功自动晋级为 `active` 并升到 E2；回归超标自动回滚；试用耗尽或到期自动退役。在配置里设 `learning_mode: "review"` 可恢复旧版人工审批队列（仅为兼容保留）。
 
 ### 5. 看到记忆被用上
 
@@ -203,7 +176,7 @@ $ learning-harness approve prop_998c647816aa4674bec0
 learning-harness serve              # http://127.0.0.1:8765  (只监听本机)
 ```
 
-新建任务 · 运行记录（完整事件时间线）· 学习候选（批准 / 拒绝 / 撤销）· 记忆库（回滚 / 退役）。HTTP 接口的交互式文档在 `/api/docs`，OpenAPI 结构的静态副本见 [`docs/openapi.json`](docs/openapi.json)。
+新建任务 · 运行记录（完整事件时间线）· 学习候选（合同决定与原因码；撤销为紧急手动干预）· 记忆库（回滚 / 退役）。HTTP 接口的交互式文档在 `/api/docs`，OpenAPI 结构的静态副本见 [`docs/openapi.json`](docs/openapi.json)。
 
 每一步的完整图文教程：[`docs/tutorial.zh-CN.md`](docs/tutorial.zh-CN.md)。
 
@@ -211,15 +184,15 @@ learning-harness serve              # http://127.0.0.1:8765  (只监听本机)
 
 | 阶段 | 发生了什么 | 谁说了算 |
 |---|---|---|
-| 执行 | 模型每轮给出一个 JSON 行动；权限门；工具；观察 | 权限引擎 + 你的审批 |
+| 执行 | 模型每轮给出一个 JSON 行动；权限门；工具；观察 | 权限引擎（危险工具的执行审批与学习发布是两回事） |
 | 验收 | 按验收标准检查真实的工作区 | 确定性代码 |
 | 反思 | 模型阅读轨迹，提出观察、假设、候选 | 价值门槛（一步就成功的简单任务直接跳过） |
 | 校验 | 证据引用必须存在于轨迹；技能必须有具体步骤；重复的合并为支持 | 代码——不合格的候选被拒绝并给出原因 |
-| 审阅 | 候选停留在 `pending_review` | **你** |
-| 发布 | `approve` 创建一条带版本的记忆（E1） | **你** |
-| 使用 | 匹配的任务检索到它，按 相关性·证据·效用·支持·风险 排序 | 检索器（有日志） |
+| 合同判定 | 准入试用 / 收窄范围 / 带原因码拒绝 | 自动合同 |
+| 发布 | 试用记忆（`monitored`，E1，注入上限 + 有效期），带版本 | 自动合同 |
+| 使用 | 相关时才选择性注入（阈值 + 条数上限 + 预算），按 相关性·证据·效用·支持·风险 排序 | 检索器（有日志，未注入原因也记录） |
 | 测量 | `benchmark` 做「有 / 无记忆」配对实验 | 报告拒绝下强结论 |
-| 撤销 | `rollback` · `revoke` · `retire` | **你** |
+| 晋级 / 撤销 | 已验证成功自动晋级；回归或 benchmark 退化自动回滚/退役；手动 `rollback` · `revoke` · `retire` 仍可干预 | 自动合同（手动可选） |
 
 ## 安全模型
 
@@ -240,17 +213,19 @@ learning-harness serve              # http://127.0.0.1:8765  (只监听本机)
 | 等级 | 含义 | 怎样获得 |
 |---|---|---|
 | E0 | 直接观察到的事实 | 保留级别，不自动赋予 |
-| E1 | 单次运行的推断 | 任何被你批准的候选（单次运行的上限） |
-| E2 | 重复支持 | ≥ 3 个独立运行支持后 `promote <mem> --to E2` |
-| E3 | 对照实验验证 | `promote <mem> --to E3 --experiment <实验编号>` |
+| E1 | 单次运行的推断 | 任何被合同准入的试用记忆（单次运行的上限） |
+| E2 | 重复支持 | ≥ 3 次已验证成功/独立支持后自动晋级（手动 `promote` 也可以） |
+| E3 | 对照实验验证 | 配对 benchmark 判定初步有效时自动晋级（手动 `promote --experiment <编号>` 也可以） |
 | E4 | 持续验证 | `promote <mem> --to E4 --experiment <实验编号>` |
 
-等级只能通过这些命令提升；模型没有任何办法给自己升级。
+等级只能通过合同生命周期或带证据的手动 `promote` 提升；模型没有任何办法给自己升级。
 
 ## 它到底有没有学到东西？——诚实地测量
 
 ```bash
 learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5 --gap 2
+# 更难的任务集（带种子文件的编辑陷阱、精确格式、反例）:
+learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5 --gap 2
 ```
 
 每个任务在各自独立的工作区里跑两遍——无记忆（基线）和有记忆（候选），并交替先后顺序。`--gap` 让两次运行之间停一会儿（免费档建议加上）。模型服务的瞬时错误会换一个干净的工作区重跑；额度不足则中止实验，并把报告标为无效。结论刻意保守：
@@ -260,11 +235,11 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5 --ga
 | 候选组没有任何一次注入了记忆 | `无法评估`——而不是「没有效果」 |
 | 样本少于 10 个 | `探索性`——明确声明这不算结论 |
 | 通过率明显上升 | `初步有效` |
-| 明显下降 | `退化`——去检查已发布的记忆 |
+| 明显下降 | `退化`——参与的试用记忆自动回滚，正式记忆自动退役/降级，全部入审计 |
 | 无记忆组的通过率已经在 95% 以上 | `天花板`——任务对这个模型太简单，两个方向都下不了结论 |
 | 变化在噪声范围内 | `效果不确定` |
 
-**本项目现状：机制已建成并通过测试；但「学习带来了提升」这件事尚未被测量证明。** 第一次公开实验（2026-12-12，30 对样本，免费档）的结果是：无记忆 30/30 通过，有记忆 30/30 通过。这是「天花板」结果——自带的任务对这个模型太简单，所以既不能说明记忆有用，也不能说明没用。它能说明的是成本：有记忆的每次运行多花约 24% 的提示词 token。原始数字、这个结果能说什么不能说什么、下一轮实验要怎么改，见 [`docs/benchmark-results.md`](docs/benchmark-results.md)（英文）。
+**本项目现状：机制已建成并通过测试；但「学习带来了提升」这件事尚未被测量证明。** 自带简单任务集撞上了天花板，因此仓库新增了更难的种子任务集（`benchmarks/benchmark_tasks_hard.json`）；它还没有用真实模型跑过，所以同样不宣称效果。 第一次公开实验（2026-12-12，30 对样本，免费档）的结果是：无记忆 30/30 通过，有记忆 30/30 通过。这是「天花板」结果——自带的任务对这个模型太简单，所以既不能说明记忆有用，也不能说明没用。它能说明的是成本：有记忆的每次运行多花约 24% 的提示词 token。原始数字、这个结果能说什么不能说什么、下一轮实验要怎么改，见 [`docs/benchmark-results.md`](docs/benchmark-results.md)（英文）。
 
 ## 命令速查
 
@@ -274,9 +249,9 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5 --ga
 | `doctor` | 自检：配置、密钥、模型连通、真实对话探测、工作区、数据目录 |
 | `run 任务` · `-p 任务` | 执行任务。参数：`--acceptance` / `--acceptance-file`、`--task-type`、`--[no-]learn`、`--no-memory`、`--skills 目录`、`--yolo`、`--json`、`--workspace` |
 | `resume 运行ID --answer "…"` | 回答 Agent 的提问并继续 |
-| `proposals` · `--all` | 查看学习候选 |
-| `approve ID` · `reject ID` · `revoke ID` | 审批决定 |
-| `memory` · `--status active` | 查看记忆库（证据等级、使用情况） |
+| `proposals` · `--all` | 查看学习候选的合同决定与原因码 |
+| `approve ID` · `reject ID` · `revoke ID` | 可选手动干预 / 紧急撤销（不在默认流程里） |
+| `memory` · `--status monitored\|active` | 查看试用/正式记忆库（证据等级、使用情况） |
 | `rollback 记忆ID --reason` · `retire 记忆ID` | 停止注入某条记忆 |
 | `promote 记忆ID --to E2\|E3\|E4 [--experiment 编号]` | 提升证据等级 |
 | `runs` · `show 运行ID` | 运行记录 · 完整事件时间线 |
@@ -322,6 +297,10 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5 --ga
 | `run_timeout_s` / `tool_timeout_s` | 1800 / 120 | 墙钟时限 |
 | `reflection_enabled` / `reflection_max_calls` | true / 3 | 运行后的反思 |
 | `memory_budget_chars` | 3000 | 单次运行最多注入的记忆字符数 |
+| `memory_top_k` / `memory_min_relevance` | 5 / 0.34 | 选择性检索：最多注入条数与相关性阈值 |
+| `learning_mode` | `contract` | `contract`=自动合同准入（默认）；`review`=旧版人工审批队列 |
+| `contract_trial_max_injections` / `contract_trial_ttl_days` | 5 / 30 | 试用记忆注入上限与有效期 |
+| `contract_promote_verified` / `contract_rollback_regressions` | 3 / 2 | 自动晋级与自动回滚阈值 |
 | `context_limit_tokens` | 32000 | 超限时先裁剪旧的工具结果；系统提示和任务目标永不裁剪 |
 | `disabled_tools` | `[]` | 彻底移除某些工具 |
 
@@ -331,11 +310,11 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5 --ga
 
 逐模块明细见 [`docs/implementation-status.md`](docs/implementation-status.md)。概要：
 
-**已实现且被测试覆盖**——受控执行循环；权限引擎与审批门；确定性验收；轨迹与反思；证据校验；审阅流程（批准 / 拒绝 / 撤销 / 回滚 / 退役 / 晋级）；带适用范围的记忆检索与日志；配对基准实验与保守结论；不重放的崩溃恢复；脱敏导出；校验过的备份 / 恢复；命令行；本地网页界面与 HTTP 接口；密钥卫生。
+**已实现且被测试覆盖**——受控执行循环；权限引擎与工具审批门；确定性验收；轨迹与反思；证据校验；自动学习合同（试用准入、带原因码拒绝、自动晋级、回归/benchmark 自动回滚、审计日志；手动批准/拒绝/撤销/回滚/退役/晋级作为干预保留）；选择性记忆检索（阈值/条数/预算与未注入原因）；配对基准实验、保守结论与种子难任务；不重放的崩溃恢复；脱敏导出；校验过的备份 / 恢复；命令行；本地网页界面与 HTTP 接口；密钥卫生。
 
 **仓库里有、但尚未接入命令行或界面（实验性）**——向量检索接口（未捆绑嵌入模型）、影子策略、工作区快照、回归检测、流式（SSE）客户端、失败模式的批量归纳。
 
-**尚未实现**——把密钥存进系统钥匙串；完整的多页面工作台界面；图形界面桌面程序（Windows 版是控制台可执行文件，界面是本地网页）；英文界面（命令行与网页目前只有简体中文；提示词与行动协议本身与语言无关）；有选择性的检索（只要任务类型匹配，记忆就会被注入，即使这次任务根本用不到它提到的那几个工具）；一套难得能测出差异的基准任务（第一轮实验撞上了天花板）。
+**尚未实现**——把密钥存进系统钥匙串；完整的多页面工作台界面；图形界面桌面程序（Windows 版是控制台可执行文件，界面是本地网页）；英文界面（命令行与网页目前只有简体中文；提示词与行动协议本身与语言无关）；被测量证明的学习效果（第一轮实验撞上了天花板，更难的种子任务集仍需用真实模型跑一轮）。
 
 ## 常见问题
 
@@ -347,7 +326,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5 --ga
 
 **不给验收标准会怎样？** 任务照常执行，但结果是 `unverified`：框架不会称之为成功。
 
-**批准一条候选，等于证明它有效吗？** 不等于。那只表示你认为它合理。证明来自基准实验，而报告不会夸大实验结果。
+**合同准入一条候选，等于证明它有效吗？** 不等于。那只表示它满足准入规则并进入有上限的试用期。证明来自重复已验证成功或基准实验，而报告不会夸大实验结果。
 
 **我的数据在哪？** 在你本机上面那个目录里。除了你配置的模型服务方，数据不发给任何地方。
 
@@ -370,7 +349,7 @@ python -m pip install -e ".[dev]"
 python -m pytest tests -q
 ```
 
-测试集（127 条，约 30 秒，不联网、不需要 Key）包含每一条安全规则的单元测试，以及用真正的 `learning-harness` 可执行程序对着本地模拟模型服务跑的端到端流程：`setup → doctor → run → proposals → approve → memory → 再 run`。
+测试集（不联网、不需要 Key；测试中 DNS 被 mock、代理环境变量被清除）包含每一条安全与合同规则的单元测试，以及用真正的 `learning-harness` 可执行程序对着本地模拟模型服务跑的端到端流程：`setup → doctor → run → proposals → memory → 再 run`。文档一致性（命令、链接、版本同步、不写死测试数量、无过时定位）由 CI 中的 `python scripts/check_docs.py` 检查。
 
 ## 许可证
 

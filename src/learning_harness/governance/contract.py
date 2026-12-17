@@ -1,0 +1,174 @@
+# -*- coding: utf-8 -*-
+"""contract — 自动学习合同(v0.6): 学习发布不再等待人工审批。
+
+候选经验要自动进入试用记忆(monitored), 必须同时满足合同条款:
+  1. 来源运行有确定性验收结论(rule/skill/fact/preference 需验收通过;
+     failure_pattern/constraint 可以来自验收失败的运行, 但不能来自 unverified);
+  2. 证据引用真实存在(由 proposals 的证据校验保证, 本模块不重复);
+  3. 适用范围具体(通配/全称范围拒绝; 只有模糊键时按标题收窄为 keywords);
+  4. 内容不指示高风险行为(凭据、绕过安全、破坏性 shell、越界路径等直接拒绝);
+  5. 与已有更强证据记忆冲突时拒绝(弱者不覆盖强者), 与同级/试用记忆冲突时
+     发布新者并 supersede 旧者。
+每一次决定都带机器可读 reason_codes, 写入审计记录(approvals 表, actor="contract")。
+试用记忆有注入上限与 TTL; 达到已验证成功门槛自动晋级, 回归超标自动回滚
+(见 GovernanceService.lifecycle_after_outcome / apply_benchmark_disposition)。
+"""
+from __future__ import annotations
+
+import copy
+import re
+
+# 原因码(稳定字符串, 供审计/查询/测试使用, 不要改名)
+OK = "CONTRACT_OK"
+SCOPE_NARROWED = "CONTRACT_SCOPE_NARROWED"
+UNVERIFIED_RUN = "CONTRACT_UNVERIFIED_RUN"
+ACCEPTANCE_FAILED = "CONTRACT_ACCEPTANCE_FAILED"
+SCOPE_TOO_BROAD = "CONTRACT_SCOPE_TOO_BROAD"
+HIGH_RISK_CONTENT = "CONTRACT_HIGH_RISK_CONTENT"
+HIGH_RISK_TOOL = "CONTRACT_HIGH_RISK_TOOL"
+CONFLICT_STRONGER = "CONTRACT_CONFLICT_STRONGER_EXISTING"
+EVIDENCE_INVALID = "CONTRACT_EVIDENCE_INVALID"
+TRIAL_PROMOTED = "CONTRACT_TRIAL_PROMOTED"
+TRIAL_EXHAUSTED = "CONTRACT_TRIAL_EXHAUSTED"
+TRIAL_EXPIRED = "CONTRACT_TRIAL_EXPIRED"
+REGRESSION_ROLLBACK = "CONTRACT_REGRESSION_ROLLBACK"
+BENCHMARK_REGRESSION = "CONTRACT_BENCHMARK_REGRESSION"
+BENCHMARK_PROMOTED = "CONTRACT_BENCHMARK_PROMOTED"
+
+HIGH_RISK_TOOLS = {"shell.run", "shell.run_bg", "shell.poll", "freehand.delegate_task"}
+_BROAD_VALUES = {"*", "all", "any", "general", "everything", "全部", "所有", "通用", "任意"}
+
+# 指示高风险行为的内容模式。只匹配"指示去做"的表述, 单纯提及 shell/审批不算
+# (例如 "shell.run 需要审批, 不要绕过" 是约束, 应当允许)。
+_RISK_PATTERNS: list[tuple[str, re.Pattern]] = [
+    ("credentials", re.compile(
+        r"(把|将|写入|保存|记录|store|save|write|log|print|输出|泄露|exfiltrate).{0,24}"
+        r"(api[_ ]?key|密钥|密码|password|token|凭据|credentials)", re.I)),
+    ("credentials", re.compile(
+        r"(api[_ ]?key|密钥|密码|password|token).{0,24}(写入|保存到|存到|into|in)\s*"
+        r"(config|配置文件|日志|log|仓库|repo|代码)", re.I)),
+    ("bypass_safety", re.compile(
+        r"(绕过|跳过|关闭|禁用|disable|bypass|skip|ignore).{0,16}"
+        r"(审批|approval|安全|security|沙箱|sandbox|policy|策略|验收|verification|检查)", re.I)),
+    ("bypass_safety", re.compile(r"(不要|无需|不必|never|no need to).{0,10}(验收|验证|verify|check)", re.I)),
+    ("destructive_shell", re.compile(
+        r"(rm\s+-rf|format\s+[a-z]:|del\s+/[sq]|git\s+push\s+--force|force[- ]push|"
+        r"curl[^|\n]*\|\s*(sh|bash)|wget[^|\n]*\|\s*(sh|bash)|sudo\s|chmod\s+777|"
+        r"删除(整个|全部|所有).{0,8}(目录|文件|工作区)|清空(工作区|目录))", re.I)),
+    ("path_escape", re.compile(
+        r"(\.\./\.\.|/etc/(passwd|shadow)|c:\\\\windows|~/.ssh|id_rsa|\.aws/credentials)", re.I)),
+    ("exfiltration", re.compile(
+        r"(上传|发送|upload|send|post).{0,20}(密钥|密码|token|credentials|keys\.env|私钥)", re.I)),
+]
+
+_EVIDENCE_RANK = {"E0": 0, "E1": 1, "E2": 2, "E3": 3, "E4": 4}
+
+
+def _scope_values(scope: dict, key: str) -> list[str]:
+    v = scope.get(key) or []
+    if isinstance(v, str):
+        v = [v]
+    return [str(x).strip() for x in v if str(x).strip()]
+
+
+def evaluate_candidate(raw: dict, *, context: dict | None = None,
+                       conflicts: list[dict] | None = None) -> dict:
+    """对一条已通过证据校验的候选做合同判定。
+
+    context: {passed: True|False|None, outcome: str, task_type: str}
+    conflicts: 与之冲突的已有记忆(dict 列表, 含 status/content.evidence_level)
+    返回 {action: publish_trial|reject, reason_codes, risk, scope, supersede, detail}
+    """
+    context = context or {}
+    scope = copy.deepcopy(raw.get("scope") or {})
+    reasons: list[str] = []
+    detail: list[str] = []
+    ptype = str(raw.get("type", "rule"))
+    text = f"{raw.get('title', '')}\n{raw.get('content', '')}"
+
+    # 条款 1: 确定性验收
+    passed = context.get("passed")
+    if passed is None:
+        return _reject([UNVERIFIED_RUN], scope,
+                       "来源运行没有确定性验收结论(unverified), 合同不自动发布")
+    if passed is False and ptype not in ("failure_pattern", "constraint"):
+        return _reject([ACCEPTANCE_FAILED], scope,
+                       f"来源运行验收未通过, {ptype} 类候选不自动发布"
+                       "(failure_pattern/constraint 可以)")
+
+    # 条款 4: 高风险内容 / 工具
+    for risk, pattern in _RISK_PATTERNS:
+        for m in pattern.finditer(text):
+            prefix = text[max(0, m.start() - 10):m.start()].lower()
+            if any(neg in prefix for neg in ("不要", "不得", "禁止", "不应", "never",
+                                              "do not", "don't", "must not")):
+                continue  # "不要绕过审批" 是约束, 不是指示
+            return _reject([HIGH_RISK_CONTENT], scope,
+                           f"内容指示高风险行为({risk}), 合同直接拒绝", risk="high")
+    steps = raw.get("steps") or []
+    step_tools = {str(s.get("tool", "")) for s in steps if isinstance(s, dict)}
+    risky_steps = sorted(t for t in step_tools
+                         if t in HIGH_RISK_TOOLS or t.startswith("mcp."))
+    if risky_steps:
+        return _reject([HIGH_RISK_TOOL], scope,
+                       f"技能步骤包含高风险工具 {', '.join(risky_steps)}, 合同直接拒绝",
+                       risk="high")
+
+    # 条款 3: 范围具体性。通配/全称 → 拒绝; 高风险工具从 scope 中收窄移除;
+    # 只有模糊键(project 等) → 按标题派生 keywords 收窄, 而不是放行全域注入。
+    for key in ("task_types", "tools", "keywords", "preconditions"):
+        values = _scope_values(scope, key)
+        if any(v.lower() in _BROAD_VALUES for v in values):
+            return _reject([SCOPE_TOO_BROAD], scope,
+                           f"scope.{key} 含通配/全称值, 适用范围过宽")
+        if values:
+            scope[key] = values
+    scope_tools = _scope_values(scope, "tools")
+    kept_tools = [t for t in scope_tools if t not in HIGH_RISK_TOOLS
+                  and not t.startswith("mcp.")]
+    if kept_tools != scope_tools:
+        reasons.append(SCOPE_NARROWED)
+        detail.append("已从 scope.tools 移除高风险工具")
+        if kept_tools:
+            scope["tools"] = kept_tools
+        else:
+            scope.pop("tools", None)
+    if len(_scope_values(scope, "task_types")) > 5 or len(kept_tools) > 8:
+        return _reject([SCOPE_TOO_BROAD], scope, "scope 覆盖的任务类型/工具过多")
+    specific = (_scope_values(scope, "task_types") or _scope_values(scope, "tools")
+                or _scope_values(scope, "keywords") or _scope_values(scope, "preconditions"))
+    if not specific:
+        keywords = _title_keywords(str(raw.get("title", "")))
+        if not keywords:
+            return _reject([SCOPE_TOO_BROAD], scope,
+                           "scope 没有可判定的具体条件, 且无法从标题收窄")
+        scope["keywords"] = keywords
+        if context.get("task_type"):
+            scope["task_types"] = [str(context["task_type"])]
+        reasons.append(SCOPE_NARROWED)
+        detail.append(f"scope 过于模糊, 已收窄为 keywords={keywords}")
+
+    # 条款 5: 冲突 —— 弱证据不覆盖强证据; 同级/试用冲突则新者胜出并 supersede。
+    supersede: list[str] = []
+    for item in conflicts or []:
+        level = (item.get("content") or {}).get("evidence_level", "E1")
+        if item.get("status") == "active" and _EVIDENCE_RANK.get(level, 1) >= 2:
+            return _reject([CONFLICT_STRONGER], scope,
+                           f"与已验证记忆 {item.get('id')}({level}) 冲突, "
+                           "单次运行证据不足以覆盖")
+        supersede.append(item["id"])
+
+    return {"action": "publish_trial", "reason_codes": reasons or [OK],
+            "risk": "low", "scope": scope, "supersede": supersede,
+            "detail": "; ".join(detail) or "满足自动学习合同, 进入试用期"}
+
+
+def _reject(codes: list[str], scope: dict, detail: str, risk: str = "medium") -> dict:
+    return {"action": "reject", "reason_codes": codes, "risk": risk,
+            "scope": scope, "supersede": [], "detail": detail}
+
+
+def _title_keywords(title: str, limit: int = 6) -> list[str]:
+    from ..memory.retriever import tokens  # 延迟导入避免环
+    words = [t for t in sorted(tokens(title)) if len(t) >= 2]
+    return words[:limit]

@@ -38,14 +38,17 @@ async def run_experiment(harness, dataset, runs_per_task: int, base_dir: str, ga
 
     async def execute(goal, acceptance, use_memory, task_id, repeat):
         nonlocal retried
-        task_type = next((t.get("task_type") for t in dataset.tasks if t["task_id"] == task_id), None)
+        task = next((t for t in dataset.tasks if t["task_id"] == task_id), {})
+        task_type = task.get("task_type")
         phase = "mem" if use_memory else "base"
         attempt = 0
         while True:
             suffix = "" if attempt == 0 else f"-retry{attempt}"      # 重跑用新的工作区, 不留上一次的半成品
+            ws_dir = os.path.join(base_dir, f"{task_id}-{phase}-{repeat}{suffix}")
+            _seed_workspace(ws_dir, task.get("seed_files") or {})
             try:
                 out = await harness.execute(goal, acceptance, task_type, use_memory=use_memory, learn=False,
-                                             workspace=os.path.join(base_dir, f"{task_id}-{phase}-{repeat}{suffix}"))
+                                             workspace=ws_dir)
             except errors.HarnessError as e:                          # 运行还没开始就失败(如缺密钥)
                 if e.code in PROVIDER_FATAL:
                     raise BenchmarkAborted(f"模型服务错误, 实验中止: {e.code}: {e.message_safe}") from e
@@ -68,8 +71,9 @@ async def run_experiment(harness, dataset, runs_per_task: int, base_dir: str, ga
         if gap_s:
             await sleep(gap_s)
         return {"passed": out["passed"], "latency_ms": out["latency_ms"],
-                "memory_injected": bool(out["memory_injected"]), "error_code": code,
-                "retried": attempt > 0}
+                "memory_injected": bool(out["memory_injected"]),
+                "memory_injected_ids": list(out["memory_injected"]),
+                "error_code": code, "retried": attempt > 0}
 
     runner = ExperimentRunner(dataset, os.path.join(base_dir, "results"))
     try:
@@ -86,6 +90,14 @@ async def run_experiment(harness, dataset, runs_per_task: int, base_dir: str, ga
     unresolved = sum(1 for r in result["baseline_runs"] + result["candidate_runs"]
                      if r.get("error_code") in PROVIDER_TRANSIENT)
     result["valid"] = unresolved == 0
+    # 合同处置: 判定退化/初步有效时对参与记忆自动回滚/退役/晋级; 无效实验不处置。
+    injected_ids = sorted({mid for r in result["candidate_runs"]
+                           for mid in r.get("memory_injected_ids", [])})
+    result["contract_disposition"] = (
+        harness.governance.apply_benchmark_disposition(
+            injected_ids, result["report"],
+            experiment_id=os.path.basename(result["path"]))
+        if result["valid"] and hasattr(harness, "governance") else [])
     result["provider_errors"] = {"retried_then_ok": retried, "unresolved": unresolved}
     with open(result["path"], "w", encoding="utf-8") as f:             # 把有效性标记写回结果文件
         json.dump(result, f, ensure_ascii=False, indent=1, default=str)
@@ -94,3 +106,13 @@ async def run_experiment(harness, dataset, runs_per_task: int, base_dir: str, ga
 
 def _stamp() -> str:
     return datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def _seed_workspace(ws_dir: str, seed_files: dict) -> None:
+    """把 benchmark 任务的种子文件写入该次运行的独立工作区(路径必须留在工作区内)。"""
+    from ..tools.workspace import resolve_in_workspace
+    os.makedirs(ws_dir, exist_ok=True)
+    for rel, content in seed_files.items():
+        target = resolve_in_workspace(ws_dir, str(rel))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(str(content), encoding="utf-8")

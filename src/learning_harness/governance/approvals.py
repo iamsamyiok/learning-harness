@@ -1,25 +1,40 @@
 # -*- coding: utf-8 -*-
-"""approvals — 学习发布门(§9.2 / GOV-001~009)。
+"""approvals — 学习发布与生命周期治理(GOV-001~009, v0.6 自动学习合同)。
 
-三件事严格分开: 证据验证(validated) ≠ 用户批准(approved) ≠ 执行权限。
-这里的每个操作都写审计记录; 重复批准是幂等的; 每次修改都产生新版本, 旧版本保留。
+默认路径不再等待人工审批: 候选通过自动学习合同(governance.contract)后以
+试用状态(monitored)发布, 有注入上限与 TTL; 达到已验证成功门槛自动晋级为
+active 并提升证据等级, 回归超标或 benchmark 判定退化时自动回滚/退役。
+approve/reject/revoke/rollback/retire/promote 保留为可选的人工干预与紧急撤销,
+每个操作都写审计记录(approvals 表, 含 actor 与机器可读 reason_codes)。
 """
 from __future__ import annotations
 
+import datetime
+
 from ..core import errors
 from ..core.enums import ProposalStatus
+from . import contract as contract_mod
 
 APPROVABLE = {ProposalStatus.VALIDATED.value, ProposalStatus.PENDING_REVIEW.value}
+INJECTABLE = ("active", "monitored")
 
 
 class GovernanceService:
-    def __init__(self, proposals, memory, approvals):
+    def __init__(self, proposals, memory, approvals, contract_cfg: dict | None = None):
         self.proposals = proposals
         self.memory = memory
         self.approvals = approvals
+        cfg = contract_cfg or {}
+        self.trial_max_injections = int(cfg.get("contract_trial_max_injections", 5))
+        self.trial_ttl_days = int(cfg.get("contract_trial_ttl_days", 30))
+        self.promote_verified = int(cfg.get("contract_promote_verified", 3))
+        self.rollback_regressions = int(cfg.get("contract_rollback_regressions", 2))
 
-    # ── 批准 / 拒绝 ──
-    def approve(self, pid: str, actor: str = "user", note: str = "") -> dict:
+    # ── 发布 / 拒绝 ──
+    def approve(self, pid: str, actor: str = "user", note: str = "",
+                decision: dict | None = None, trial: bool = False) -> dict:
+        """发布候选为记忆。actor="contract" 且 trial=True 时进入试用期(monitored);
+        人工 approve 直接发布为 active(兼容旧流程)。重复批准幂等。"""
         prop = self.proposals.get(pid)
         if not prop:
             raise errors.PROPOSAL_EVIDENCE_INVALID(f"提案不存在: {pid}")
@@ -30,14 +45,35 @@ class GovernanceService:
         if prop["status"] not in APPROVABLE:
             raise errors.PROPOSAL_EVIDENCE_INVALID(
                 f"提案状态为 {prop['status']}, 不可审批(需先通过证据校验)")
-        aid = self.approvals.create("proposal", pid, "approved", actor, scope={"note": note})
-        item_id = self._activate(prop, aid, actor)
+        scope = {"note": note}
+        if decision:
+            scope["contract"] = {k: decision.get(k) for k in
+                                 ("action", "reason_codes", "risk", "detail")}
+        aid = self.approvals.create("proposal", pid, "approved", actor, scope=scope)
+        item_id = self._activate(prop, aid, actor, decision=decision, trial=trial)
         self.proposals.set_status(pid, ProposalStatus.APPROVED.value,
                                   {**prop["validation"], "approval_id": aid,
                                    "memory_item_id": item_id, "actor": actor,
-                                   **({"source": "auto", "note": note} if actor == "auto" else {})})
+                                   **({"contract": scope.get("contract")} if decision else {}),
+                                   **({"source": actor, "note": note} if actor != "user" else {})})
         return {"proposal_id": pid, "idempotent": False, "approval_id": aid,
-                "memory_item_id": item_id}
+                "memory_item_id": item_id,
+                "memory_status": "monitored" if trial else "active"}
+
+    def auto_reject(self, pid: str, decision: dict) -> dict:
+        """合同自动拒绝: 不进入任何待审队列, 审计记录带原因码。"""
+        prop = self.proposals.get(pid)
+        if not prop:
+            raise errors.PROPOSAL_EVIDENCE_INVALID(f"提案不存在: {pid}")
+        self.approvals.create("proposal", pid, "rejected", "contract",
+                              scope={"contract": {k: decision.get(k) for k in
+                                                  ("action", "reason_codes", "risk", "detail")},
+                                     "reason": decision.get("detail", "")})
+        self.proposals.set_status(pid, ProposalStatus.REJECTED.value,
+                                  {**prop["validation"], "contract": decision,
+                                   "reject_reason": decision.get("detail", "")})
+        return {"proposal_id": pid, "rejected": True,
+                "reason_codes": decision.get("reason_codes", [])}
 
     def reject(self, pid: str, reason: str = "", actor: str = "user") -> dict:
         prop = self.proposals.get(pid)
@@ -51,7 +87,7 @@ class GovernanceService:
         return {"proposal_id": pid, "rejected": True, "reason": reason}
 
     def revoke_proposal(self, pid: str, reason: str = "", actor: str = "user") -> dict:
-        """GOV-007: 撤销一次批准 → 对应知识立刻停止注入, 并保留历史版本。"""
+        """GOV-007: 撤销一次发布 → 对应知识立刻停止注入, 并保留历史版本。"""
         prop = self.proposals.get(pid)
         if not prop or prop["status"] != ProposalStatus.APPROVED.value:
             raise errors.PROPOSAL_EVIDENCE_INVALID("只有已批准的提案可以撤销")
@@ -65,61 +101,207 @@ class GovernanceService:
                                   {**prop["validation"], "revoked_reason": reason})
         return {"proposal_id": pid, "revoked": True, "memory_item_id": item_id}
 
-    # ── 知识生命周期 ──
-    def rollback_memory(self, item_id: str, reason: str) -> dict:
+    # ── 知识生命周期(人工干预保留) ──
+    def rollback_memory(self, item_id: str, reason: str, actor: str = "user",
+                        reason_code: str = "") -> dict:
         """GOV-005: 回滚 = 生成新版本并把状态置为 rolled_back, 旧版本全部保留。"""
         item = self.memory.get(item_id)
         if not item:
             raise errors.PROPOSAL_EVIDENCE_INVALID(f"记忆不存在: {item_id}")
-        if item["status"] not in ("active", "monitored"):
+        if item["status"] not in INJECTABLE:
             raise errors.PROPOSAL_EVIDENCE_INVALID(f"状态为 {item['status']} 的记忆不可回滚")
         version = self._new_version(item_id, {"rolled_back": True, "reason": reason,
+                                              "reason_code": reason_code,
                                               "rolled_back_from_version": self.memory.current_version(item_id)})
         self.memory.set_status(item_id, "rolled_back")
-        self.approvals.create("memory", item_id, "rolled_back", "user", scope={"reason": reason})
+        self.approvals.create("memory", item_id, "rolled_back", actor,
+                              scope={"reason": reason, "reason_code": reason_code})
         return {"memory_item_id": item_id, "rolled_back": True, "new_version": version}
 
-    def retire_memory(self, item_id: str, reason: str = "") -> dict:
-        """退役: 停止注入但保留内容(可人工恢复)。"""
+    def retire_memory(self, item_id: str, reason: str = "", actor: str = "user",
+                      reason_code: str = "") -> dict:
+        """退役: 停止注入但保留内容。"""
         item = self.memory.get(item_id)
-        if not item or item["status"] != "active":
+        if not item or item["status"] not in INJECTABLE:
             raise errors.PROPOSAL_EVIDENCE_INVALID(f"状态不符, 无法退役: {item_id}")
         self.memory.set_status(item_id, "deprecated")
-        self.approvals.create("memory", item_id, "deprecated", "user", scope={"reason": reason})
+        self.approvals.create("memory", item_id, "deprecated", actor,
+                              scope={"reason": reason, "reason_code": reason_code})
         return {"memory_item_id": item_id, "status": "deprecated"}
 
-    def promote_evidence(self, item_id: str, level: str, evidence: dict) -> dict:
-        """证据等级只能升不能凭空来: E2 需 ≥3 个独立运行支持; E3/E4 需要对照实验编号。"""
+    def promote_evidence(self, item_id: str, level: str, evidence: dict,
+                         actor: str = "user") -> dict:
+        """证据等级只能升不能凭空来: E2 需 ≥3 个独立运行支持或已验证成功;
+        E3/E4 需要对照实验编号。试用记忆晋级后转 active 并解除试用限制。"""
         if level not in ("E2", "E3", "E4"):
             raise errors.PROPOSAL_EVIDENCE_INVALID("只能提升到 E2 / E3 / E4")
         item = self.memory.get(item_id)
-        if not item or item["status"] != "active":
-            raise errors.PROPOSAL_EVIDENCE_INVALID(f"记忆不存在或非 active: {item_id}")
-        if level == "E2" and len(item.get("support_runs", [])) < 3:
-            raise errors.PROPOSAL_EVIDENCE_INVALID("升到 E2 需要至少 3 个独立运行的支持")
+        if not item or item["status"] not in INJECTABLE:
+            raise errors.PROPOSAL_EVIDENCE_INVALID(f"记忆不存在或非 active/monitored: {item_id}")
+        support = max(len(item.get("support_runs", [])), item.get("verified_outcomes", 0) or 0)
+        if level == "E2" and support < self.promote_verified:
+            raise errors.PROPOSAL_EVIDENCE_INVALID(
+                f"升到 E2 需要至少 {self.promote_verified} 个独立运行的支持")
         if level in ("E3", "E4") and not evidence.get("experiment_id"):
             raise errors.PROPOSAL_EVIDENCE_INVALID("升到 E3/E4 需要提供对照实验编号 experiment_id")
         content = dict(item["content"])
         content["evidence_level"] = level
         content["promotion"] = evidence
+        if content.get("contract_state") == "trial":
+            content["contract_state"] = "promoted"
         version = self._new_version(item_id, content)
-        self.approvals.create("memory", item_id, f"evidence_{level}", "user", scope=evidence)
+        if item["status"] == "monitored":
+            self.memory.set_status(item_id, "active")
+            # 晋级解除试用 TTL: 清除 expires_at(版本内容保留试用记录)
+            self.memory.db.execute(
+                "UPDATE memory_items SET expires_at=NULL WHERE id=?", (item_id,))
+        self.approvals.create("memory", item_id, f"evidence_{level}", actor, scope=evidence)
         return {"memory_item_id": item_id, "evidence_level": level, "new_version": version}
 
+    # ── 自动生命周期(合同) ──
+    def lifecycle_after_outcome(self, item_ids: list[str], passed: bool | None,
+                                run_id: str = "") -> list[dict]:
+        """一次运行结束后, 对被注入的记忆做自动晋级/回滚/退役判定。
+        passed=None(unverified)不触发任何处置——没有证据就不奖惩。"""
+        actions: list[dict] = []
+        if passed is None:
+            return actions
+        for item_id in item_ids:
+            item = self.memory.get(item_id)
+            if not item or item["status"] not in INJECTABLE:
+                continue
+            verified = item.get("verified_outcomes", 0) or 0
+            regressions = item.get("regression_count", 0) or 0
+            support = max(len(item.get("support_runs", [])), verified)
+            if (regressions >= self.rollback_regressions and regressions > verified) \
+                    or regressions >= self.rollback_regressions + 1:
+                self.rollback_memory(
+                    item_id,
+                    f"注入后回归 {regressions} 次(已验证成功 {verified} 次), 合同自动回滚",
+                    actor="contract", reason_code=contract_mod.REGRESSION_ROLLBACK)
+                actions.append({"memory_item_id": item_id, "action": "rolled_back",
+                                "reason_code": contract_mod.REGRESSION_ROLLBACK,
+                                "run_id": run_id})
+                continue
+            if item["status"] == "monitored" and support >= self.promote_verified \
+                    and regressions < verified:
+                self.promote_evidence(
+                    item_id, "E2",
+                    {"contract": contract_mod.TRIAL_PROMOTED, "run_id": run_id,
+                     "verified_outcomes": verified,
+                     "support_runs": len(item.get("support_runs", []))},
+                    actor="contract")
+                actions.append({"memory_item_id": item_id, "action": "promoted",
+                                "reason_code": contract_mod.TRIAL_PROMOTED,
+                                "run_id": run_id})
+                continue
+            if item["status"] == "monitored" \
+                    and (item.get("usage_count", 0) or 0) >= self.trial_max_injections:
+                self.retire_memory(
+                    item_id,
+                    f"试用注入已达上限 {self.trial_max_injections} 次仍未达到晋级门槛, 自动退役",
+                    actor="contract", reason_code=contract_mod.TRIAL_EXHAUSTED)
+                actions.append({"memory_item_id": item_id, "action": "deprecated",
+                                "reason_code": contract_mod.TRIAL_EXHAUSTED,
+                                "run_id": run_id})
+        return actions
+
+    def sweep_trial(self) -> list[dict]:
+        """清理过期/耗尽的试用记忆(检索前调用), 全部留审计。"""
+        actions: list[dict] = []
+        now = datetime.datetime.now(datetime.timezone.utc)
+        for item in self.memory.list_items(status="monitored"):
+            expired = False
+            if item.get("expires_at"):
+                try:
+                    exp = datetime.datetime.fromisoformat(
+                        str(item["expires_at"]).replace("Z", "+00:00"))
+                    if exp.tzinfo is None:
+                        exp = exp.replace(tzinfo=datetime.timezone.utc)
+                    expired = exp < now
+                except ValueError:
+                    expired = True
+            exhausted = (item.get("usage_count", 0) or 0) >= self.trial_max_injections
+            if expired or exhausted:
+                code = contract_mod.TRIAL_EXPIRED if expired else contract_mod.TRIAL_EXHAUSTED
+                self.retire_memory(item["id"],
+                                   "试用期到期, 自动退役" if expired else "试用注入次数耗尽, 自动退役",
+                                   actor="contract", reason_code=code)
+                actions.append({"memory_item_id": item["id"], "action": "deprecated",
+                                "reason_code": code})
+        return actions
+
+    def apply_benchmark_disposition(self, item_ids: list[str], report: dict,
+                                    experiment_id: str = "") -> list[dict]:
+        """benchmark 判定退化 → 参与记忆自动处置; 初步有效 → 试用记忆自动晋级 E3。
+        其它判定(天花板/不确定/探索性/无法评估)不奖惩——证据不足。"""
+        verdict = str(report.get("verdict", ""))
+        actions: list[dict] = []
+        for item_id in sorted(set(item_ids)):
+            item = self.memory.get(item_id)
+            if not item or item["status"] not in INJECTABLE:
+                continue
+            if verdict.startswith("退化"):
+                if item["status"] == "monitored":
+                    self.rollback_memory(item_id, f"benchmark 判定退化: {verdict}",
+                                         actor="contract",
+                                         reason_code=contract_mod.BENCHMARK_REGRESSION)
+                    action = "rolled_back"
+                else:
+                    level = (item.get("content") or {}).get("evidence_level", "E1")
+                    if level in ("E3", "E4"):
+                        # 强证据记忆不因一次实验直接销毁: 降为试用并缩短观察期
+                        self.memory.set_status(item_id, "monitored")
+                        self.approvals.create(
+                            "memory", item_id, "demoted_to_trial", "contract",
+                            scope={"reason": verdict,
+                                   "reason_code": contract_mod.BENCHMARK_REGRESSION,
+                                   "experiment_id": experiment_id})
+                        action = "demoted_to_trial"
+                    else:
+                        self.retire_memory(item_id, f"benchmark 判定退化: {verdict}",
+                                           actor="contract",
+                                           reason_code=contract_mod.BENCHMARK_REGRESSION)
+                        action = "deprecated"
+                actions.append({"memory_item_id": item_id, "action": action,
+                                "reason_code": contract_mod.BENCHMARK_REGRESSION})
+            elif verdict.startswith("初步有效") and item["status"] == "monitored":
+                self.promote_evidence(
+                    item_id, "E3",
+                    {"experiment_id": experiment_id or "benchmark",
+                     "contract": contract_mod.BENCHMARK_PROMOTED, "verdict": verdict},
+                    actor="contract")
+                actions.append({"memory_item_id": item_id, "action": "promoted",
+                                "reason_code": contract_mod.BENCHMARK_PROMOTED})
+        return actions
+
     # ── 内部 ──
-    def _activate(self, prop: dict, approval_id: str, actor: str) -> str:
+    def _activate(self, prop: dict, approval_id: str, actor: str,
+                  decision: dict | None = None, trial: bool = False) -> str:
         payload = prop["payload"]
         item_id = "mem_" + prop["id"][5:]
         version = self.memory.current_version(item_id) + 1
+        scope = (decision or {}).get("scope") or payload.get("scope") or {}
+        expires_at = payload.get("expires_at")
+        content = {"content": payload.get("content", ""),
+                   "evidence_level": payload.get("evidence_level", "E1"),
+                   "approved_by_approval_id": approval_id,
+                   "skill": payload.get("skill")}
+        if actor != "user":
+            content["source"] = actor
+        if trial:
+            expires_at = (datetime.datetime.now(datetime.timezone.utc)
+                          + datetime.timedelta(days=self.trial_ttl_days)).isoformat()
+            content.update({
+                "contract_state": "trial",
+                "trial_max_injections": self.trial_max_injections,
+                "trial_ttl_days": self.trial_ttl_days,
+                "contract_reason_codes": (decision or {}).get("reason_codes", []),
+            })
         self.memory.upsert_item(
-            item_id, prop["proposal_type"], "active", str(payload.get("title", ""))[:200],
-            payload.get("scope") or {}, version,
-            {"content": payload.get("content", ""),
-             "evidence_level": payload.get("evidence_level", "E1"),
-             "approved_by_approval_id": approval_id,
-             **({"source": "auto"} if actor == "auto" else {}),
-             "skill": payload.get("skill")},
-            list(prop.get("source_refs", [])), expires_at=payload.get("expires_at"))
+            item_id, prop["proposal_type"], "monitored" if trial else "active",
+            str(payload.get("title", ""))[:200], scope, version, content,
+            list(prop.get("source_refs", [])), expires_at=expires_at)
         return item_id
 
     def _new_version(self, item_id: str, overlay: dict) -> int:
