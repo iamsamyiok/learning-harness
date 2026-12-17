@@ -14,9 +14,9 @@ How learning-harness is put together: modules, state machines, data model, event
       ┌───────────────┬───────────┼──────────────┬──────────────────┐
       ▼               ▼           ▼             ▼                  ▼
   memory/retriever  harness/   evaluation/   learning/        governance/
-  (inject approved  orchestrator acceptance   trajectory →     approve · reject
-   memories)        + policy   (deterministic) reflector →      · revoke · rollback
-                    engine +   verification   proposals         · retire · promote
+  (selectively      orchestrator acceptance   trajectory →     contract decision
+   inject relevant  + policy   (deterministic) reflector →      · trial lifecycle
+   memories)        engine +   verification   proposals         · manual overrides
                     tools/                                        · expiry
       │                                                            │
       └──────────────────────┬─────────────────────────────────────┘
@@ -51,10 +51,10 @@ The reported `tool_calls` counts calls that actually started executing; calls th
 | Gate | Question | Where |
 |---|---|---|
 | Action permission | May this tool call run now? | `PolicyEngine` + user approval |
-| Learning publish | May this candidate become memory? | `GovernanceService.approve` (human only) |
+| Learning publish | May this candidate become memory? | Automatic contract (`governance/contract.py`); manual approve is an override |
 | Policy safety | Is the candidate itself valid and non-conflicting? | `ProposalService` (evidence, skill structure, novelty, conflict) |
 
-Passing one never implies passing another: a perfectly executed run can produce an invalid candidate; an approved candidate can be revoked later without touching the run record.
+Passing one never implies passing another: a perfectly executed run can produce an invalid candidate; an admitted trial memory can be rolled back later without touching the run record.
 
 ## State machines (`core/enums.py`)
 
@@ -81,28 +81,29 @@ timeline + tool calls ──► build_trajectory()  ──► "[step_N] event �
                              ├─ check_proposal_evidence candidate must cite real refs, have content and a scope
                              ├─ _check_skill           skill ⇒ ≥ 1 step, every step uses a registered tool
                              ├─ check_novelty          duplicate of existing memory ⇒ "merged_support", not a new entry
-                             ├─ check_conflict         opposite type + overlapping topic ⇒ flagged for the human
+                             ├─ check_conflict         opposite type + overlapping topic ⇒ contract decides by evidence strength
                              └─ evidence_level capped at E1
                                                    ▼
-                                   pending_review  ──approve──►  active memory (version 1)
+                                   contract ──admit──► trial memory (monitored, E1, cap + TTL)
+                                            └─reject─► rejected + reason code (audited)
 ```
 
 `BatchInduction` (library only, not wired into the CLI) generalises failure signatures across runs at support ≥ 3.
 
 ## Memory and retrieval (`memory/retriever.py`)
 
-A memory item has a type (`fact | constraint | heuristic | failure_pattern | preference`), a scope (`task_types`, `tools`, `preconditions`), a version, and per-version content (`content`, `evidence_level`, promotion record).
+A memory item has a type (`fact | constraint | heuristic | failure_pattern | preference | skill`), a scope (`task_types`, `tools`, `keywords`, `preconditions`), a version, and per-version content (`content`, `evidence_level`, contract state, promotion record).
 
-Retrieval: load `active` items → drop expired → **scope check** → rank → pack into `memory_budget_chars` → log.
+Retrieval: load `active` + trial (`monitored`) items → drop expired/exhausted trials → **scope check** → **relevance threshold** (task type, mentioned/implied tools, keywords, text overlap) → rank → top-k + pack into `memory_budget_chars` → log with skip reasons.
 
 - With an explicit `--task-type`, `task_types` must contain it. Without one, scope keywords are matched against the goal text.
 - Ranking keeps the dimensions separate instead of collapsing them into one "trust" number:
-  `score = 0.40·relevance + 0.25·evidence + 0.15·utility + 0.20·support − risk_penalty`
-  with `utility = (verified + 1) / (verified + regressions + 2)` (0.5 when nothing is recorded), and `risk_penalty = 0.5` after any observed regression.
+  `score = 0.32·relevance + 0.18·bm25 + 0.10·embedding + 0.05·recency + 0.18·evidence + 0.12·utility + 0.15·support − risk_penalty`
+  (hybrid multi-signal ranking aligned with Mem0/Zep; embedding signal is a local deterministic hash vector by default, `memory_embedding: off` disables it; only the preliminary top-50 candidates are embedded for scale), with credit-assignment utility from `memory/advanced.py` (Beta-smoothed, regression-weighted; 0.5 when nothing is recorded), and `risk_penalty = 0.5` after any observed regression. Namespace isolation (`memory_namespace`) filters before ranking; tiered compression fits injected blocks into the character budget (full → summary).
 - Injected text is wrapped in `<untrusted_memory>` and introduced as reference, not instruction.
 - "Injected", "verified after injection" and "independent support runs" are three different counters.
 
-`memory/vector.py` defines a `VectorRetriever` interface with a full-text fallback; no embedding provider is bundled.
+`memory/embedding.py` provides the bundled local hash-embedding signal; `memory/vector.py` defines a neural `VectorRetriever` interface with a full-text fallback (no neural provider bundled). Active memories with `scope.core` form a resident core block under its own budget. `learning/curriculum.py` generates practice tasks from failure patterns. `memory/advanced.py` holds the top-tier alignment layer: poisoning/privacy scan, consolidation relations (supports/conflicts/supersedes), credit assignment, compression, health metrics and longitudinal reports. `learning/skill_library.py` distils procedural skills from successful trajectories (Voyager-style, contract-governed); `sdk.py` exposes `LearningHarness` for programmatic use.
 
 ## Evaluation (`evaluation/`)
 

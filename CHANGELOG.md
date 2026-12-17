@@ -2,6 +2,48 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Maturity hardening**: bilingual core CLI/UI (`--lang zh|en`, config `language`, `LEARNING_HARNESS_LANG`); resident core-memory block (active `scope.core` memories under `core_memory_budget_chars`, trial memories can never be resident); local deterministic hash-embedding retrieval signal (`memory_embedding: hash|off`, top-50 scale guard, cached); automatic practice curriculum from failure patterns (`learning-harness curriculum`, SDK `curriculum()`, `/api/curriculum`); `/api/health` endpoint; `--json` on `proposals`/`memory`/`runs`; runnable `examples/` (SDK, contract, benchmark/curriculum); `scripts/bench_retrieval.py` deterministic retrieval benchmark; `SECURITY.md`, `CONTRIBUTING.md`, issue/PR templates, Dependabot; API stability policy (`docs/api.md`) and owner release checklist (`docs/release-checklist.md`); Ruff configuration; `py.typed`; Beta classifier.
+- **Reliability**: SQLite `busy_timeout`, additional indexes, future-schema guard, old-database auto-migration on restore, backup WAL checkpoint + microsecond names + post-restore integrity check with rollback, memory list JOIN (no N+1).
+
+### Fixed
+
+- Windows CI: examples now reconfigure stdout/stderr to UTF-8 (printing Chinese curriculum JSON crashed under a cp1252 console); backup verification builds its SQLite URI via `Path.as_uri()` so Windows paths with spaces/`#` verify correctly; a failed database migration no longer leaks the connection (which locked the file on Windows); benchmark seed files are written with `newline="\n"` so seeded content is byte-identical across platforms.
+- Export redaction no longer leaks grouped secret patterns (e.g. `ghp_…` tokens were partially preserved); redaction now covers GitHub/AWS/Slack tokens, private keys, email/phone PII and nested JSON strings.
+- Web API can no longer widen the authorised workspace via the `workspace` field; security headers added; run-list limit clamped.
+- Retrieval performance at 2,000 memories: hash embedding limited to preliminary top-50, tokenisation cached, relevance no longer eagerly recomputed in ranking.
+- Web UI proposals text no longer claims human approval is required; language toggle added.
+
+### Added
+
+- **Top-tier agent-memory alignment** (Mem0 / Letta / Zep-Graphiti / LangMem / Cognee / A-MEM / Reflexion / Voyager): hybrid retrieval (selective relevance + BM25 + optional embedding signal + recency decay + credit utility, explainable `score_parts`), memory consolidation with `supports`/`conflicts`/`supersedes` relations, credit assignment (utility score drives low-utility auto-retirement and high-utility promotion acceleration), procedural skill library distilled from successful trajectories with success-rate tracking, memory-poisoning/privacy defence (secret/PII/injection candidates auto-rejected with reason codes, never stored verbatim), longitudinal learning-curve/transfer/cost metrics in benchmark reports, tiered context compression under the injection budget, a Python SDK (`learning_harness.sdk.LearningHarness`: learn/search/decisions/health/skills), namespace isolation (`memory_namespace`, cross-namespace memories are never injected or merged), and learning-health observability (`learning-harness health` JSON: admission rate, rejection reasons, promotions/rollbacks, utility distribution).
+
+## [0.6.0] - 2026-12-17
+
+### Changed (breaking)
+
+- **Automatic learning contract is now the default** (`learning_mode: "contract"`). Learning candidates no longer wait in a human approval queue: candidates from deterministically verified runs with real evidence refs, a specific scope and low-risk content are admitted automatically as trial memories (`monitored`, injection cap `contract_trial_max_injections`, TTL `contract_trial_ttl_days`); unverified runs, failed rules, high-risk content (credentials, bypassing safety, destructive shell, workspace escape), wildcard scopes and candidates weaker than a conflicting verified memory are auto-rejected. Every decision is audited with machine-readable reason codes (`CONTRACT_OK`, `CONTRACT_UNVERIFIED_RUN`, `CONTRACT_HIGH_RISK_CONTENT`, …). Set `learning_mode: "review"` to restore the legacy human queue. Manual `approve`/`reject`/`revoke`/`rollback`/`retire`/`promote` remain as overrides.
+- **Trial lifecycle is automatic**: repeated verified success promotes trial memories to `active`/E2; regressions beyond `contract_rollback_regressions` roll them back; exhausted/expired trials retire. A regressing paired-benchmark verdict rolls back/retires participating memories; a preliminarily-effective verdict promotes trials to E3. Evidence-insufficient verdicts (ceiling/inconclusive/exploratory) trigger no disposition.
+- **`autonomy` now only governs tool-execution approval**, decoupled from learning publication.
+
+### Added
+
+- **Selective retrieval**: relevance threshold (`memory_min_relevance`), top-k (`memory_top_k`) and character budget; relevance combines task type, mentioned/implied tools, keywords and text overlap. Unrelated same-task-type memories are skipped with recorded reasons (`low_relevance`, `top_k`, `budget`, `trial_expired`, `trial_exhausted`, …).
+- **Harder benchmark set** `benchmarks/benchmark_tasks_hard.json`: seeded edit traps (duplicate strings, preserve header/footer, idempotent markers), exact CSV/JSON/Unicode formats, log counting, rounding and fixed-date arithmetic. Tasks may declare `seed_files`, written into each run's isolated workspace. Not yet run against a real model — no learning effect is claimed.
+- **Docs consistency checks** in `scripts/check_docs.py` (CI): version sync across pyproject/`__init__`/CHANGELOG, no hard-coded test counts, no duplicate README headings, no stale human-approval positioning.
+- **PyPI Trusted Publishing + attestations** in `.github/workflows/publish.yml` (OIDC, no long-lived token). Requires one-time owner setup of the GitHub trusted publisher in PyPI project settings before it can succeed; until then releases fail closed.
+
+### Fixed
+
+- Regression counting for injected memories now actually runs (the old code path referenced a nonexistent attribute and swallowed the error; `record_outcome` counts both verified outcomes and regressions).
+- `skills sync` no longer crashes on undefined names and exports trial + active skill memories.
+- `__version__` was stale (0.4.4) relative to pyproject (0.5.0); both are now 0.6.0 and checked in CI.
+- Test suite is hermetic: DNS is mocked and proxy environment variables are cleared in tests, so host fake-IP DNS / proxy settings no longer fail web/provider tests.
+- Documentation inconsistencies: shell/web/edit/grep and other shipped tools are no longer listed as "not implemented"; duplicate Install heading removed; test counts no longer hard-coded.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

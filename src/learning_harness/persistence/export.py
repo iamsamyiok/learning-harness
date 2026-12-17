@@ -11,15 +11,20 @@ SCHEMA_VERSION = 1
 SENSITIVE_KEYS = ("api_key", "token", "secret", "password", "authorization")
 _SECRET_PATTERNS = (
     re.compile(r"sk-[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9\-]{10,})\b"),
+    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
     re.compile(r"(?i)bearer\s+[A-Za-z0-9._\-]{16,}"),
     re.compile(r"(?i)((?:api[_-]?key|access[_-]?token|secret|password)\s*[=:]\s*)\S+"),
+    re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"),  # 邮箱 PII
+    re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)"),  # 中国大陆手机号 PII
 )
 MARK = "***REDACTED***"
 
 
 def redact_text(text: str) -> str:
     for pat in _SECRET_PATTERNS:
-        if pat.groups:
+        # 只有 key=value 形态保留键名前缀; 其余捕获组就是密钥本体, 必须整体掩码
+        if pat.pattern.startswith("(?i)((?:api"):
             text = pat.sub(lambda m: m.group(1) + MARK, text)
         else:
             text = pat.sub(MARK, text)
@@ -34,7 +39,15 @@ def redact(obj):
     if isinstance(obj, (list, tuple)):
         return [redact(x) for x in obj]
     if isinstance(obj, str):
-        return redact_text(obj)
+        out = redact_text(obj)
+        stripped = out.strip()
+        if stripped[:1] in ("{", "["):
+            try:
+                parsed = json.loads(stripped)
+            except ValueError:
+                return out
+            return json.dumps(redact(parsed), ensure_ascii=False)
+        return out
     return obj
 
 

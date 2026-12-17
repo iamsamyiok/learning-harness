@@ -12,6 +12,24 @@ from learning_harness.tools import web
 from learning_harness.tools.workspace import ToolError
 
 
+@pytest.fixture(autouse=True)
+def fake_dns(monkeypatch):
+    """零网络: DNS 解析全部 mock。公网域名解析到公网 IP, .invalid 解析失败,
+    IP 字面量原样返回(SSRF 闸据此判定)。宿主的 fake-IP DNS 不再污染测试。"""
+    import ipaddress
+
+    def fake_getaddrinfo(host, port, *a, **k):
+        if host.endswith(".invalid"):
+            raise socket.gaierror(f"Name or service not known: {host}")
+        try:
+            ip = str(ipaddress.ip_address(host))
+        except ValueError:
+            ip = "93.184.216.34"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 0))]
+
+    monkeypatch.setattr(web.socket, "getaddrinfo", fake_getaddrinfo)
+
+
 @pytest.fixture
 def local_server():
     """本地服务器 — web.fetch 的 SSRF 闸应当拒绝它(127.0.0.1 是私网)。"""

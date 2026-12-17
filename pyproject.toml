@@ -4,19 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "learning-harness"
-version = "0.5.0"
-description = "Self-learning agent harness: controlled execution, evidence-graded memory, human-gated learning, local-first"
+version = "0.6.0"
+description = "Self-learning agent harness: controlled execution, evidence-graded memory, automatic learning contract, local-first"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
 authors = [{ name = "iamsamyiok" }]
-keywords = ["agent", "harness", "self-learning", "agent-memory", "llm", "evidence", "human-in-the-loop",
-            "openai-compatible", "local-first"]
+keywords = ["agent", "harness", "self-learning", "agent-memory", "llm", "evidence", "openai-compatible", "local-first", "automatic-learning"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
@@ -32,7 +30,7 @@ dependencies = [
     "uvicorn>=0.29",
 ]
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.6", "build>=1.2"]
 serve = ["fastapi>=0.110", "uvicorn>=0.29"]
 
 [project.urls]
@@ -48,9 +46,18 @@ learning-harness = "learning_harness.main:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-learning_harness = ["ui/static/*.html"]
+learning_harness = ["ui/static/*.html", "py.typed"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# 轻量静态检查: 语法/未定义名/明显错误优先, 不做风格大扫除
+select = ["E9", "F63", "F7", "F82"]

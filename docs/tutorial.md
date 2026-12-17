@@ -99,7 +99,7 @@ The wizard:
   ✓ [openrouter] nvidia/nemotron-3-ultra-550b-a55b:free @ https://openrouter.ai/api/v1 — HTTP 200 (1018 ms)
   ✓ [openrouter] 实际对话测试 — 可以正常回答 (1215 ms)        ← a real chat request succeeded
   ✓ 工作区可读写: …                                           ← workspace is writable
-  ✓ 数据目录: … (待审提案 0 · active 记忆 0)                   ← pending candidates 0 · active memories 0
+  ✓ 数据目录: … (学习模式 contract · 试用记忆 0 · active 记忆 0 · 待审 0)  ← contract mode · trial/active memories
 ═══ 一切正常 ═══                                              ← all good
 ```
 
@@ -144,19 +144,20 @@ learning-harness run "在 notes/ 目录下新建 plan.md：先看一眼目录结
 This time the end may read:
 
 ```text
-反思: learning_value=medium · 1 条学习候选待审
-  · prop_998c647816aa4674bec0 [rule] write_file creates parent directories automatically
-下一步: learning-harness proposals  →  learning-harness approve <id>           ← next step
+反思: learning_value=medium · 1 条经验已按学习合同进入试用期(无需审批)
+  · [monitored] write_file creates parent directories automatically (CONTRACT_OK)
+下一步: learning-harness proposals 查看自动决定 · learning-harness memory 查看试用记忆
 ```
 
-A **candidate** was filed — nothing was saved yet. Inspect it:
+The candidate passed the automatic contract (verified run, real evidence, specific scope, low risk) and entered a **trial period** — no approval from you was needed or waited for. Inspect the decision:
 
 ```bash
 learning-harness proposals
 ```
 
 ```text
-prop_998c647816aa4674bec0  [pending_review] rule  证据 E1
+prop_998c647816aa4674bec0  [approved] rule  证据 E1
+  合同决定: publish_trial 原因码 CONTRACT_OK — 满足自动学习合同, 进入试用期
   标题: write_file creates parent directories automatically                    ← title
   内容: When using workspace.write_file with a path that includes …            ← the rule
   适用范围: {"task_types": ["file_task"], "tools": [...]}                     ← scope
@@ -167,12 +168,11 @@ prop_998c647816aa4674bec0  [pending_review] rule  证据 E1
 - `证据 E1` — based on a single run. E1 is the ceiling for one run; the model cannot raise it.
 - `证据引用` — the trajectory steps this is based on. Invented references get the candidate rejected.
 
-Approve or reject:
+Trial memories have an injection cap and a TTL; repeated verified success promotes them automatically, regressions roll them back automatically. Manual commands remain as overrides only:
 
 ```bash
-learning-harness approve prop_998c647816aa4674bec0      # ✓ 已批准并发布为 active 记忆 (= published as active memory)
-learning-harness reject <id> --reason "disagree"
-learning-harness memory                                 # list memory
+learning-harness memory                                 # trial (monitored) + active memory
+learning-harness rollback <memory-id> --reason "…"      # optional manual intervention
 ```
 
 ## 6. See the memory in use
@@ -209,7 +209,7 @@ Two honest notes:
 learning-harness serve          # http://127.0.0.1:8765 — this machine only
 ```
 
-Tabs: **新建任务** (new task) · **运行记录** (runs, click one for its event timeline) · **学习候选** (candidates: approve / reject / revoke) · **记忆库** (memory: rollback / retire). Stop with `Ctrl + C`.
+Tabs: **新建任务** (new task) · **运行记录** (runs, click one for its event timeline) · **学习候选** (contract decisions + reason codes) · **记忆库** (memory: rollback / retire). Stop with `Ctrl + C`.
 
 ## 9. Cheat sheet
 
@@ -219,8 +219,8 @@ Tabs: **新建任务** (new task) · **运行记录** (runs, click one for its e
 | `learning-harness -p "task"` | Shortcut for `run` |
 | `learning-harness run "task" --json` | Machine-readable result |
 | `learning-harness resume <run-id> --answer "…"` | Answer a question and continue |
-| `learning-harness proposals --all` | Include rejected / approved candidates |
-| `learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5` | Measure with/without-memory |
+| `learning-harness proposals --all` | All candidates with contract decisions |
+| `learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5` | Measure with/without-memory on the harder seeded set |
 
 ## 10. Where files live
 

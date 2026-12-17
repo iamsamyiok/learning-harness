@@ -1,0 +1,16 @@
+name: Bug report
+description: Report a reproducible bug
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: {label: What happened, description: Include exact commands and output. Never paste API keys.}
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes: {label: Expected behaviour}
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes: {label: learning-harness version / Python / OS}
+    validations: {required: true}

@@ -1,6 +1,6 @@
 # 新手教程（简体中文）
 
-这份教程假设你**完全没有用过命令行 Agent 框架**。照着做，大约 10 分钟，你会得到：一个能执行文件任务、会提出学习候选、由你批准后才记住经验的本地 Agent。
+这份教程假设你**完全没有用过命令行 Agent 框架**。照着做，大约 10 分钟，你会得到：一个能执行文件任务、会提出学习候选、由自动学习合同准入经验、无需人工审批的本地 Agent。
 
 [English tutorial](tutorial.md)
 
@@ -133,7 +133,7 @@ learning-harness setup
   ✓ [openrouter] nvidia/nemotron-3-ultra-550b-a55b:free @ https://openrouter.ai/api/v1 — HTTP 200 (1018 ms)
   ✓ [openrouter] 实际对话测试 — 可以正常回答 (1215 ms)
   ✓ 工作区可读写: …\ws
-  ✓ 数据目录: …\data (待审提案 0 · active 记忆 0)
+  ✓ 数据目录: …\data (学习模式 contract · 试用记忆 0 · active 记忆 0 · 待审 0)
 ═══ 一切正常 ═══
 ```
 
@@ -190,19 +190,20 @@ learning-harness run "在 notes/ 目录下新建 plan.md：先看一眼目录结
 这一次结尾可能变成：
 
 ```text
-反思: learning_value=medium · 1 条学习候选待审
-  · prop_998c647816aa4674bec0 [rule] write_file creates parent directories automatically
-下一步: learning-harness proposals  →  learning-harness approve <id>
+反思: learning_value=medium · 1 条经验已按学习合同进入试用期(无需审批)
+  · [monitored] write_file creates parent directories automatically (CONTRACT_OK)
+下一步: learning-harness proposals 查看自动决定 · learning-harness memory 查看试用记忆
 ```
 
-它发现了一条规律（「写文件时会自动创建父目录」），并且**只是提出了候选，没有自己记下来**。来看细节：
+它发现了一条规律（「写文件时会自动创建父目录」），候选通过了自动学习合同（验收通过、证据真实、范围具体、低风险），已进入**试用期**——不需要你批准。来看自动决定的细节：
 
 ```bash
 learning-harness proposals
 ```
 
 ```text
-prop_998c647816aa4674bec0  [pending_review] rule  证据 E1
+prop_998c647816aa4674bec0  [approved] rule  证据 E1
+  合同决定: publish_trial 原因码 CONTRACT_OK — 满足自动学习合同, 进入试用期
   标题: write_file creates parent directories automatically
   内容: When using workspace.write_file with a path that includes non-existent parent directories, …
   适用范围: {"task_types": ["file_task"], "tools": ["workspace.write_file", …]}
@@ -212,28 +213,17 @@ prop_998c647816aa4674bec0  [pending_review] rule  证据 E1
 
 | 字段 | 含义 |
 |---|---|
-| `[pending_review]` | 等你审批 |
+| `[approved]` + `CONTRACT_OK` | 合同已自动准入试用期（`monitored`）；被拒绝的会显示原因码 |
 | `证据 E1` | 这条经验只来自**一次**运行。E1 是单次运行的上限，模型不能自己往上抬 |
 | `适用范围` | 只对这类任务、这些工具有参考价值 |
 | `证据引用` | 这条经验基于轨迹里的哪几步。如果模型编造了不存在的编号，这条候选会被直接拒绝 |
 | `反例` | 模型自己列出的「这条经验可能不成立的情况」 |
 
-觉得合理就批准：
+试用记忆有注入上限和有效期：重复已验证成功会自动晋级为正式记忆，出现回归会自动回滚，试用耗尽或到期会自动退役。你不需要做任何事；想手动干预时仍可用 `learning-harness rollback <记忆id> --reason "原因"`。
 
 ```bash
-learning-harness approve prop_998c647816aa4674bec0
+learning-harness memory          # 看看它学到了什么(试用 monitored / 正式 active)
 ```
-
-```text
-✓ 已批准并发布为 active 记忆: mem_998c647816aa4674bec0
-  下次运行相关任务时, 它会被检索并注入(作为参考, 不是指令)。
-```
-
-```bash
-learning-harness memory          # 看看它学到了什么
-```
-
-不认同就拒绝：`learning-harness reject <id> --reason "不认同"`。
 
 ## 6. 看到经验被用上
 
@@ -248,7 +238,7 @@ learning-harness run "在 docs/ 目录下新建 guide.md：先看一眼目录结
 轮数 4 · 工具调用 3 · 模型调用 4 · 耗时 17.6s · 注入记忆 1 条
 ```
 
-**注入记忆 1 条**——你批准的那条经验，这次作为参考交给了模型。
+**注入记忆 1 条**——合同准入的那条试用经验，这次按相关性作为参考交给了模型。
 
 两点需要诚实说明：
 
@@ -263,7 +253,7 @@ learning-harness run "在 docs/ 目录下新建 guide.md：先看一眼目录结
 
 | 你想要 | 命令 |
 |---|---|
-| 撤回一次批准（记忆停止注入，历史保留） | `learning-harness revoke <候选id> --reason "原因"` |
+| 紧急撤销一条候选的发布（记忆停止注入，历史保留） | `learning-harness revoke <候选id> --reason "原因"` |
 | 回滚某条记忆 | `learning-harness rollback <记忆id> --reason "原因"` |
 | 让某条记忆先停用、但不删除 | `learning-harness retire <记忆id>` |
 | 看某次运行的完整过程（每一步事件） | `learning-harness show <运行id>` |
@@ -279,7 +269,7 @@ learning-harness serve
 
 - **新建任务**：填目标、验收标准（JSON）、任务类型，点「运行」。
 - **运行记录**：每次运行的状态；点运行编号可看完整事件时间线。
-- **学习候选**：批准 / 拒绝 / 撤销。
+- **学习候选**：合同决定与原因码（撤销为紧急手动干预）。
 - **记忆库**：回滚 / 退役。
 
 界面只在本机可访问（只监听 `127.0.0.1`）。按 `Ctrl + C` 停止。
@@ -292,8 +282,8 @@ learning-harness serve
 | `learning-harness -p "你的任务"` | `run` 的快捷方式 |
 | `learning-harness run "任务" --json` | 输出 JSON（给程序读） |
 | `learning-harness resume <运行id> --answer "回答"` | Agent 中途向你提问时，回答后继续 |
-| `learning-harness proposals --all` | 包括已被拒绝 / 已批准的候选 |
-| `learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5` | 测量「有没有记忆」到底差多少 |
+| `learning-harness proposals --all` | 全部候选及其合同决定 |
+| `learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5` | 用更难的种子任务集测量「有没有记忆」到底差多少 |
 
 ## 10. 文件都在哪
 
@@ -327,7 +317,7 @@ C:\Users\<你>\.learning-harness\        （macOS / Linux: ~/.learning-harness/�
 ## 12. 它不能做什么（v0.1.1）
 
 - **shell 命令（v0.2 新增）走审批闸**。`shell.run` 可在工作区里执行命令（构建、脚本、查系统信息）。默认 `dangerous` 策略下每次执行都要你确认；子进程环境不含任何密钥；`rm -rf` 类危险模式直接拦。
-- **批准 ≠ 证明有效**。批准只是「你认为合理」；是否真的有帮助，要靠 `benchmark` 实验。第一次公开实验（30 对样本）里，有没有记忆都是全部通过——任务对这个模型太简单，测不出差异，程序会把这种情况报告为「天花板」，而不是算成功或失败。详见 [benchmark-results.md](benchmark-results.md)（英文）。
+- **合同准入 ≠ 证明有效**。准入只是满足规则并进入有上限的试用期；是否真的有帮助，要靠重复已验证成功和 `benchmark` 实验。第一次公开实验（30 对样本）里，有没有记忆都是全部通过——任务对这个模型太简单，测不出差异，程序会把这种情况报告为「天花板」，而不是算成功或失败。详见 [benchmark-results.md](benchmark-results.md)（英文）。
 - **界面文字只有中文**（提示词和行动协议与语言无关）。
 
 更多：[README](../README.zh-CN.md) · [实现状态明细](implementation-status.md) · [架构说明](architecture.md)

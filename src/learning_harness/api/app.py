@@ -88,6 +88,15 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                 return JSONResponse({"detail": "写操作必须使用 application/json"}, status_code=415)
         return await call_next(request)
 
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        resp = await call_next(request)
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Referrer-Policy", "no-referrer")
+        resp.headers.setdefault("Cache-Control", "no-store")
+        return resp
+
     @app.exception_handler(errors.HarnessError)
     async def harness_error(request: Request, exc: errors.HarnessError):
         return JSONResponse(exc.to_dict(), status_code=400)
@@ -119,6 +128,24 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     def tools():
         return h._registry(cfg.resolved_workspace()).specs()
 
+    @app.get("/api/health")
+    def health():
+        from ..memory.advanced import health_metrics
+        approvals = []
+        for prop in h.proposals.list():
+            approvals.extend(h.approvals.all_for(prop["id"]))
+        for m in h.memory.list_items():
+            approvals.extend(h.approvals.all_for(m["id"]))
+        return health_metrics(h.proposals.list(), h.memory.list_items(), approvals)
+
+    @app.get("/api/curriculum")
+    def curriculum(max_tasks: int = 8):
+        from ..learning.curriculum import generate_curriculum
+        runs = [{"status": r["status"], "end_reason": r.get("end_reason", "")}
+                for r in h.runs.list(limit=100)]
+        return generate_curriculum(h.proposals.list(), h.memory.list_items(),
+                                   runs, max_tasks=max(1, min(int(max_tasks), 20)))
+
     @app.get("/api/metrics")
     def metrics():
         runs = []
@@ -137,13 +164,25 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
 
     @app.get("/api/runs")
     def list_runs(limit: int = 30, status: str | None = None):
-        return h.runs.list(limit=limit, status=status)
+        return h.runs.list(limit=max(1, min(int(limit), 200)), status=status)
 
     @app.post("/api/runs")
     def create_run(body: RunIn):  # 同步端点: FastAPI 在线程池里执行, 请求期间任务持续运行
+        if not body.goal.strip() or len(body.goal) > 20000:
+            raise HTTPException(400, "goal 不能为空且不超过 20000 字符")
+        workspace = body.workspace
+        if workspace:
+            # Web API 不得把授权工作区扩大到配置之外(CSRF/误操作防线);
+            # CLI 的 --workspace 是本机用户显式选择, 不受此限。
+            from pathlib import Path
+            root = Path(cfg.resolved_workspace()).resolve()
+            target = Path(workspace).resolve()
+            if target != root and root not in target.parents:
+                raise HTTPException(400, "workspace 必须位于已授权工作区之内")
+            workspace = str(target)
         out = asyncio.run(h.execute(body.goal, body.acceptance, body.task_type,
                                     use_memory=body.use_memory, learn=body.learn,
-                                    workspace=body.workspace))
+                                    workspace=workspace))
         return out
 
     @app.get("/api/runs/{rid}")

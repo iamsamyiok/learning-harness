@@ -107,12 +107,14 @@ def _reflection(**prop):
 
 
 def _service(memory=None):
+    # 证据校验类用例用 review 模式隔离合同判定(合同行为另有专测)
     props = _Props()
     return ProposalService(props, memory or _Mem(), valid_refs={"step_1", "step_2", "run", "result"},
-                           registered_tools=["workspace.write_file", "workspace.list_files"]), props
+                           registered_tools=["workspace.write_file", "workspace.list_files"],
+                           learning_mode="review"), props
 
 
-def test_valid_proposal_becomes_pending_and_evidence_is_capped_at_e1():
+def test_valid_proposal_becomes_pending_in_review_mode_and_evidence_is_capped_at_e1():
     svc, props = _service()
     out = svc.submit(_reflection(), "run_1")
     assert out[0]["status"] == "pending_review"
@@ -201,7 +203,7 @@ def test_expiry_and_ranking_dimensions():
               "verified_outcomes": 9, "support_runs": [1, 2, 3]}
     ranked = {x["id"]: x for x in r.rank([weak, strong], "x")}
     assert ranked["b"]["score"] > ranked["a"]["score"]
-    assert set(ranked["a"]["score_parts"]) == {"relevance", "evidence", "utility", "support", "risk_penalty"}
+    assert set(ranked["a"]["score_parts"]) == {"relevance", "bm25", "embedding", "recency", "evidence", "utility", "support", "risk_penalty"}  # v4 混合检索多信号
     assert ranked["a"]["score_parts"]["utility"] == 0.5                # 没有记录时是 0.5, 不是 0% 或 100%
     risky = {**strong, "id": "c", "regression_count": 2}
     assert r.rank([strong, risky], "x")[0]["id"] == "b"                # 出过回归的记忆被压低

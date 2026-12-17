@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""expiry — GOV-010 审批有效期: 过期的批准不能继续生效; 长期无人审理的提案会被关闭。"""
+"""expiry — GOV-010 有效期: 过期的批准不能继续生效; 试用/正式记忆到期自动退役;
+旧版 review 模式下长期无人审理的提案会被关闭(合同模式默认不产生待审队列)。"""
 from __future__ import annotations
 
 import datetime
@@ -50,15 +51,17 @@ class ExpiryService:
         return closed
 
     def expire_memory(self) -> list[str]:
-        """带 expires_at 且已到期的 active 记忆 → deprecated(不再注入)。"""
+        """带 expires_at 且已到期的 active/monitored 记忆 → deprecated(不再注入)。"""
         expired = []
-        for item in self.memory.list_items(status="active"):
+        items = self.memory.list_items(status="active") + self.memory.list_items(status="monitored")
+        for item in items:
             if item.get("expires_at"):
                 age = _age_s(item["expires_at"])
                 if age is not None and age >= 0:
                     self.memory.set_status(item["id"], "deprecated")
-                    self.approvals.create("memory", item["id"], "deprecated", "system",
-                                          scope={"reason": "expired"})
+                    self.approvals.create("memory", item["id"], "deprecated", "contract",
+                                          scope={"reason": "expired",
+                                                 "reason_code": "CONTRACT_TRIAL_EXPIRED"})
                     expired.append(item["id"])
         return expired
 

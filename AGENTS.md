@@ -4,13 +4,13 @@ Guidance for AI coding agents working in this repository, and for agents that wa
 
 ## What this project is
 
-`learning-harness` is a local-first agent harness in which learning is a proposal, not an event: tasks run through an OpenAI-compatible chat model, results are verified deterministically, and anything the agent "learns" waits in `pending_review` until a human approves it. Read [`README.md`](README.md) for the overview and [`docs/architecture.md`](docs/architecture.md) before changing core code.
+`learning-harness` is a local-first agent harness in which learning is governed by an automatic contract (v0.6): tasks run through an OpenAI-compatible chat model, results are verified deterministically, and learning candidates are admitted as capped trial memories or auto-rejected with reason codes — no human approval queue by default (`learning_mode: "review"` restores the legacy queue). Read [`README.md`](README.md) for the overview and [`docs/architecture.md`](docs/architecture.md) before changing core code.
 
 The non-negotiable properties — do not weaken them to make a test pass or a feature easier:
 
 1. A run is `verified_success` only if deterministic acceptance criteria all pass. Otherwise it is `unverified`.
-2. Nothing is published to memory without an explicit `approve`.
-3. A single run can produce evidence grade E1 at most; grades rise only through `promote` with the required evidence.
+2. Nothing is published to memory outside the automatic learning contract (`governance/contract.py`): deterministic acceptance, real evidence refs, specific scope, low risk. Manual `approve` is an override, not the default path.
+3. A single run can produce evidence grade E1 at most; grades rise only through the contract lifecycle (verified success / benchmark) or manual `promote` with the required evidence.
 4. Evidence references that do not exist in the trajectory are rejected, with the reason shown to the user.
 5. API keys never reach `config.json`, logs, exports, error messages or this repository.
 6. Side effects that may have happened are never replayed (`uncertain`).
@@ -29,7 +29,7 @@ python -m pytest tests -q
 - Always run tests with a hard time limit in automated contexts (e.g. `timeout 120 python -m pytest tests -q`). An infinite loop has hidden behind a "slow test" before.
 - To test a packaged build (Windows): build it with `python packaging/build_exe.py`, then run the CLI integration tests against it with `LEARNING_HARNESS_EXE=<path to learning-harness.exe> python -m pytest tests/integration/test_cli.py -q`. Do this whenever imports or dependencies change — modules loaded dynamically (`uvicorn`, `anyio`) are the usual casualties. CI does the same in `.github/workflows/windows-exe.yml` when packaging-related files change, and attaches the build to a release when one is published.
 - Tests must not write into the repository directory: use `tmp_path`. Result files contain local paths.
-- `tests/integration/test_cli.py` starts a local mock OpenAI-compatible HTTP server and drives the real `learning-harness` executable through `setup → doctor → run → proposals → approve → memory`. Mock responses are strict: when the script is exhausted the mock returns HTTP 500, so a test cannot pass by accident.
+- `tests/integration/test_cli.py` starts a local mock OpenAI-compatible HTTP server and drives the real `learning-harness` executable through `setup → doctor → run → proposals → memory`. Mock responses are strict: when the script is exhausted the mock returns HTTP 500, so a test cannot pass by accident.
 
 ## Layout
 
@@ -39,9 +39,10 @@ src/learning_harness/
   tools/          tool registry, path-safe workspace tools, calculator, executor (validation, timeouts)
   harness/        action parser, policy engine, orchestrator (the controlled loop)
   providers/      OpenAI-compatible chat adapter, SSE
-  memory/         retriever (ranking, scope, expiry), vector interface
-  learning/       trajectory, reflector, proposal validation, declarative skills
-  governance/     approve / reject / revoke / rollback / retire / promote, expiry
+  memory/         hybrid selective retriever (relevance+BM25+recency+utility, threshold, top-k, budget, skip reasons), advanced alignment layer (poison scan, consolidation, credit, health), vector interface
+  learning/       trajectory, reflector, proposal validation, declarative skills, skill library from trajectories
+  sdk.py          Python SDK facade (LearningHarness: learn/search/decisions/health/skills/curriculum)
+  governance/     automatic learning contract, approve / reject / revoke / rollback / retire / promote, expiry
   evaluation/     acceptance criteria, metrics, paired experiments, benchmark execution policy, regression detector
   persistence/    SQLite schema + migrations, repositories, event store, replay, export, backup
   application/    run_service: the tested main path shared by CLI and API
@@ -62,7 +63,7 @@ docs/             architecture, tutorial (en / zh-CN), implementation status, be
 - **Errors carry `message_safe` only.** `HarnessError` subclasses are classified in `core/errors.py`; the classification drives retry behaviour (`retryable`) and the user-facing hint.
 - **Fail closed.** If a check cannot run (approval cannot be asked, acceptance evaluator crashes, retrieval fails), the safe outcome is "not done" / "not injected", never "assume fine".
 - **Separate vocabularies on purpose.** Orchestrator result `status` (`done | waiting_user | …`) is not the stored run status (`succeeded | failed | …`). Document both; do not merge them silently.
-- **Comments and UI strings are Simplified Chinese; identifiers, docstrings' first lines and the action protocol are English-neutral.** Match the surrounding file.
+- **Comments are Simplified Chinese; core CLI/UI strings are bilingual via `core/i18n.py` (`--lang zh|en`); identifiers and the action protocol are English-neutral.** Match the surrounding file.
 - The specification is [`docs/development-plan-v2.md`](docs/development-plan-v2.md). Identifiers in comments such as `RUN-008`, `MEM-005`, `LRN-003`, `EVA-005`, `MOD-007` and `GOV-009` refer to requirements in that document.
 
 ## When you fix a bug

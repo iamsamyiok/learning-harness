@@ -2,9 +2,9 @@
 """main — learning-harness 命令行入口。
 
     learning-harness setup                 第一次使用: 选渠道、填免费 Key
-    learning-harness run "你的任务"           执行任务(自动反思并提出学习候选)
-    learning-harness proposals                查看待审候选
-    learning-harness approve <id>             批准 → 发布为可检索的记忆
+    learning-harness run "你的任务"           执行任务(自动反思, 学习合同自动判定发布/拒绝)
+    learning-harness proposals                查看学习候选的自动决定与原因码
+    learning-harness approve <id>             (可选人工干预) 手动发布候选为记忆
     learning-harness doctor                   自检
 
 快捷方式: learning-harness -p "你的任务"  等同于 run。
@@ -23,6 +23,7 @@ from . import __version__
 from .application.run_service import Harness
 from .core import errors
 from .core.config import PRESETS, HarnessConfig, ProviderConfig, config_path, keys_path, load_keys_env
+from .core.i18n import resolve_lang, t
 from .evaluation.benchmark import BenchmarkDataset
 from .evaluation.benchmark_runner import BenchmarkAborted, run_experiment
 from .providers.openai_compatible_chat import ChatProvider
@@ -31,9 +32,20 @@ OK, BAD, WARN = "✓", "✗", "!"
 
 
 # ── 通用 ──
+def _lang(args) -> str:
+    return resolve_lang(getattr(args, "lang", None),
+                        getattr(_cfg_cache[0], "language", None) if _cfg_cache[0] else None)
+
+
+_cfg_cache: list = [None]
+
+
 def _cfg(args) -> HarnessConfig:
     load_keys_env()   # 每条命令都先装载本机密钥: setup 之后无需用户手动 export
     cfg = HarnessConfig.load(getattr(args, "config", None))
+    if getattr(args, "lang", None):
+        cfg.language = args.lang
+    _cfg_cache[0] = cfg
     if getattr(args, "workspace", None):
         cfg.workspace_root = args.workspace
     if getattr(args, "yolo", False):
@@ -212,18 +224,22 @@ def cmd_doctor(args) -> None:
         h = Harness(cfg)
         pending = len(h.proposals.list(status="pending_review"))
         active = len(h.memory.list_items(status="active"))
-        print(f"  {OK} 数据目录: {h.data_dir} (待审提案 {pending} · active 记忆 {active})")
+        trial = len(h.memory.list_items(status="monitored"))
+        print(f"  {OK} 数据目录: {h.data_dir} (学习模式 {cfg.learning_mode} · "
+              f"试用记忆 {trial} · active 记忆 {active} · 待审 {pending})")
         h.close()
     except Exception as e:
         healthy = False
         print(f"  {BAD} 数据目录不可用: {type(e).__name__}: {e}")
-    print("═══", "一切正常" if healthy else "存在问题(见上)", "═══")
+    print("═══", t("doctor_ok" if healthy else "doctor_bad", _lang(args)), "═══")
     sys.exit(0 if healthy else 1)
 
 
 # ── run ──
 SKIPPED_NAMES = {"scope_mismatch": "适用范围不符", "expired": "已过期", "budget": "超出注入预算",
-                 "not_in_fts_results": "检索未命中"}
+                 "not_in_fts_results": "检索未命中", "low_relevance": "相关性不足",
+                 "top_k": "超出条数上限", "trial_expired": "试用期到期",
+                 "trial_exhausted": "试用注入次数耗尽", "not_injectable": "状态不可注入"}
 
 
 def _skipped_note(out: dict) -> str:
@@ -256,24 +272,32 @@ def _print_run(out: dict) -> None:
     print(out["reply"] or out.get("question") or "")
     refl = out.get("reflection") or {}
     if refl.get("triggered"):
-        pending = [p for p in refl.get("proposals", []) if p["status"] == "pending_review"]
+        props = refl.get("proposals", [])
+        published = [p for p in props if p["status"] == "monitored"]
+        rejected = [p for p in props if p["status"] in ("rejected", "validation_failed")]
+        pending = [p for p in props if p["status"] == "pending_review"]
         print("─" * 56)
-        print(f"反思: learning_value={refl.get('learning_value')}"
-              + (f" · {len(pending)} 条学习候选待审" if pending else " · 没有产生可登记的候选"))
-        for p in pending:
-            print(f"  · {p['id']} [{p.get('type')}] {p['title']}")
-            for cid in p.get("conflicts", []):
-                print(f"    ! 与 {cid} 存在冲突, 审批时请人工判断")
-        if refl.get("triggered") and not (pending or [p for p in refl.get("proposals", [])]):
-            print("  模型没有提出候选。")
-        for p in refl.get("proposals", []):     # 被拦下的候选也要说明原因, 不能只说"没有"
-            if p["status"] == "pending_review":
-                continue
+        summary = f"反思: learning_value={refl.get('learning_value')}"
+        if published:
+            summary += f" · {len(published)} 条经验已按学习合同进入试用期(无需审批)"
+        if rejected:
+            summary += f" · {len(rejected)} 条被合同自动拒绝"
+        if pending:
+            summary += f" · {len(pending)} 条学习候选待审(review 模式)"
+        if not props:
+            summary += " · 没有产生可登记的候选"
+        print(summary)
+        for p in props:
+            codes = ",".join(p.get("reason_codes") or [])
+            print(f"  · [{p['status']}] {p.get('title', '')}" + (f" ({codes})" if codes else ""))
             why = "; ".join(p.get("problems") or []) or p.get("reason") or ""
-            print(f"  · [{p['status']}] {p.get('title', '')}" + (f" — {why}" if why else ""))
+            if why and p["status"] in ("rejected", "validation_failed"):
+                print(f"    原因: {why}")
         if refl.get("error"):
             print(f"  反思未完成: {refl['error']}")
-        if pending:
+        if published:
+            print("下一步: learning-harness proposals 查看自动决定 · learning-harness memory 查看试用记忆")
+        elif pending:
             print("下一步: learning-harness proposals  →  learning-harness approve <id>")
     elif refl.get("reason"):
         print(f"反思: 未触发 ({refl['reason']})")
@@ -327,31 +351,44 @@ def cmd_resume(args) -> None:
 
 # ── 提案 / 记忆 ──
 def cmd_proposals(args) -> None:
+    """默认展示最近的学习候选及其自动决定(合同模式下没有待审队列);
+    --all 展示全部。review 模式的待审候选同样在这里看。"""
     h = _harness(args)
     try:
         closed = h.expiry.sweep_expired_proposals()
         if closed:
-            print(f"已关闭 {len(closed)} 条超期未审理的提案")
-        items = h.proposals.list() if args.all else (
-            h.proposals.list(status="pending_review") + h.proposals.list(status="validated"))
+            print(f"已关闭 {len(closed)} 条超期未审理的提案(review 模式遗留)")
+        items = h.proposals.list()
+        if not args.all:
+            items = items[:20]
+        if getattr(args, "json", False):
+            print(json.dumps(items, ensure_ascii=False, indent=2, default=str))
+            return
+        lang = _lang(args)
         if not items:
-            print("没有待审提案。")
+            print(t("proposals_empty", lang))
             return
         for p in items:
             payload = p["payload"]
-            conflicts = p["validation"].get("conflicts") or []
+            validation = p["validation"] or {}
+            contract = validation.get("contract") or {}
+            conflicts = validation.get("conflicts") or []
             print(f"{p['id']}  [{p['status']}] {p['proposal_type']}  证据 {payload.get('evidence_level', 'E1')}")
-            print(f"  标题: {payload.get('title', '')}")
-            print(f"  内容: {str(payload.get('content', ''))[:300]}")
-            print(f"  适用范围: {json.dumps(payload.get('scope', {}), ensure_ascii=False)}")
+            print(f"  {t('title', lang)}: {payload.get('title', '')}")
+            print(f"  {t('content', lang)}: {str(payload.get('content', ''))[:300]}")
+            print(f"  {t('scope', lang)}: {json.dumps(payload.get('scope', {}), ensure_ascii=False)}")
             print(f"  证据引用: {', '.join(p['source_refs'][:6]) or '(无)'}"
                   f" · 来源运行: {payload.get('run_id', '')}")
+            if contract:
+                print(f"  {t('contract_decision', lang)}: {contract.get('action', '')} "
+                      f"{t('reason_codes', lang)} {','.join(contract.get('reason_codes') or [])}"
+                      + (f" — {contract.get('detail', '')}" if contract.get("detail") else ""))
             if payload.get("counterexamples"):
                 print(f"  反例: {payload['counterexamples']}")
             if conflicts:
-                print(f"  ! 与 active 记忆存在潜在冲突: {', '.join(conflicts)}")
-            if p["validation"].get("problems"):
-                print(f"  校验问题: {p['validation']['problems']}")
+                print(f"  ! 与已有记忆存在潜在冲突: {', '.join(conflicts)}")
+            if validation.get("problems"):
+                print(f"  校验问题: {validation['problems']}")
             print()
     finally:
         h.close()
@@ -396,8 +433,12 @@ def cmd_memory(args) -> None:
     try:
         h.expiry.expire_memory()
         items = h.memory.list_items(status=args.status)
+        if getattr(args, "json", False):
+            print(json.dumps(items, ensure_ascii=False, indent=2, default=str))
+            return
+        lang = _lang(args)
         if not items:
-            print("记忆库为空。" + ("" if args.status else " 批准学习提案后这里会出现条目。"))
+            print(t("memory_empty", lang) + ("" if args.status else t("memory_empty_hint", lang)))
             return
         for m in items:
             level = m["content"].get("evidence_level", "?")
@@ -453,21 +494,26 @@ def cmd_promote(args) -> None:
 
 # ── 技能闭环(E3): 批准的 skill 型记忆 → 技能文件(可被 --skills 注入) ──
 def cmd_skills_sync(args) -> None:
+    """把可注入的 skill 型记忆(试用或正式)导出为技能文件, 可被 --skills 注入。"""
     h = _harness(args)
     try:
-        items = h.memory.list_items(status="active", item_type="skill") or []
+        items = (h.memory.list_items(status="active", item_type="skill")
+                 + h.memory.list_items(status="monitored", item_type="skill"))
         made = 0
         os.makedirs(args.dir, exist_ok=True)
         for m in items:
-            vid = m.get("current_version_id")
-            if not vid:
-                continue
-            body = next((v.get("content") for v in h.memory.versions(m["id"])
-                         if v.get("id") == vid and v.get("content")), None)
-            if not body:
+            body = (m.get("content") or {}).get("content") or ""
+            skill = (m.get("content") or {}).get("skill") or {}
+            if skill:
+                steps = "\n".join(
+                    f"{i}. {st.get('tool', '')} {json.dumps(st.get('args', {}), ensure_ascii=False)}"
+                    for i, st in enumerate(skill.get("steps", []), 1))
+                body = f"# {m['title']}\n\n{body}\n\n## 步骤\n{steps}\n"
+            if not body.strip():
                 continue
             fn = os.path.join(args.dir, f"skill-{m['id']}.md")
-            io.open(fn, "w", encoding="utf-8", newline=NL).write(body)
+            with open(fn, "w", encoding="utf-8", newline="\n") as f:
+                f.write(body if body.endswith("\n") else body + "\n")
             made += 1
         print(f"skills sync: {made} 个技能文件已写入 {args.dir}")
     finally:
@@ -475,12 +521,33 @@ def cmd_skills_sync(args) -> None:
 
 
 # ── 运行记录 ──
+def cmd_health(args) -> None:
+    """学习健康指标(JSON): 准入率/拒绝原因/晋级回滚/效用分布。"""
+    import json as _json
+    from .memory.advanced import health_metrics
+    h = _harness(args)
+    try:
+        approvals = []
+        for p in h.proposals.list():
+            approvals.extend(h.approvals.all_for(p["id"]))
+        for m in h.memory.list_items():
+            approvals.extend(h.approvals.all_for(m["id"]))
+        print(_json.dumps(health_metrics(h.proposals.list(),
+                                         h.memory.list_items(), approvals),
+                          ensure_ascii=False, indent=2))
+    finally:
+        h.close()
+
+
 def cmd_runs(args) -> None:
     h = _harness(args)
     try:
-        rows = h.runs.list(limit=args.limit, status=args.status)
+        rows = h.runs.list(limit=max(1, min(int(args.limit), 200)), status=args.status)
+        if getattr(args, "json", False):
+            print(json.dumps(rows, ensure_ascii=False, indent=2, default=str))
+            return
         if not rows:
-            print("没有运行记录。")
+            print(t("no_runs", _lang(args)))
         for r in rows:
             print(f"{r['id']}  [{r['status']}]  {str(r['end_reason'] or '')[:70]}  "
                   f"{str(r['started_at'])[:19]}")
@@ -547,6 +614,8 @@ def _print_experiment(result: dict) -> None:
     print(f"  结论: {report['verdict']}")
     if report.get("negative_cases"):
         print(f"  有记忆时未通过的任务: {', '.join(report['negative_cases'])}")
+    for act in result.get("contract_disposition") or []:
+        print(f"  合同处置: {act['memory_item_id']} → {act['action']} ({act['reason_code']})")
     print(f"  明细: {result['path']}")
 
 
@@ -556,11 +625,11 @@ def cmd_benchmark(args) -> None:
     base_dir = os.path.join(cfg.resolved_data_dir(), "bench", time.strftime("%Y%m%d-%H%M%S"))
     h = Harness(cfg)
     try:
-        active = len(h.memory.list_items(status="active"))
-        print(f"基准任务 {len(dataset)} 个 × 每条件 {args.runs} 次 · 记忆库 active {active} 条", flush=True)
+        active = len(h.memory.list_items(status="active")) + len(h.memory.list_items(status="monitored"))
+        print(f"基准任务 {len(dataset)} 个 × 每条件 {args.runs} 次 · 记忆库可注入 {active} 条", flush=True)
         if active == 0:
             print(f"  {WARN} 记忆库为空: 有记忆组将注入 0 条, 结论必然是「无法评估」。"
-                  "先跑几个任务并 approve 其候选。")
+                  "先跑几个带验收的任务, 让学习合同积累试用记忆。")
         result = asyncio.run(run_experiment(h, dataset, args.runs, base_dir, gap_s=args.gap,
                                             max_retries=args.max_retries,
                                             log=lambda line: print(line, flush=True)))   # 重定向到文件时也逐行可见
@@ -601,6 +670,27 @@ def cmd_restore(args) -> None:
     print(f"{OK} 已从 {out['restored_from']} 恢复; 恢复前的库另存为 {out['previous_db_saved_as']}")
 
 
+def cmd_curriculum(args) -> None:
+    """从失败模式自动生成带确定性验收的练习课程(JSON)。"""
+    from .learning.curriculum import generate_curriculum
+    h = _harness(args)
+    try:
+        runs = [{"status": r["status"], "end_reason": r.get("end_reason", "")}
+                for r in h.runs.list(limit=100)]
+        out = generate_curriculum(h.proposals.list(), h.memory.list_items(),
+                                  runs, max_tasks=args.max_tasks)
+    finally:
+        h.close()
+    text = json.dumps(out, ensure_ascii=False, indent=2)
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+        print(f"{OK} {t('curriculum_written', _lang(args))}: {args.out} "
+              f"({len(out['tasks'])} tasks)")
+    else:
+        print(text)
+
+
 def cmd_serve(args) -> None:
     try:
         import uvicorn
@@ -616,18 +706,20 @@ def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--config", help="配置文件路径(默认 ~/.learning-harness/config.json)")
     common.add_argument("--workspace", help="授权工作区(默认取配置)")
+    common.add_argument("--lang", choices=["zh", "en"],
+                        help="界面语言 zh|en(默认取配置 language 或环境变量 LEARNING_HARNESS_LANG)")
 
     parser = argparse.ArgumentParser(
         prog="learning-harness", formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="""一个会从任务中学习、但每一步学习都由你把关的本地 Agent 运行框架。
-A local agent harness that proposes what it learns — and only publishes it with your approval.
+        description="""一个会从任务中学习、由自动学习合同把关的本地 Agent 运行框架(无需人工审批)。
+A local agent harness whose learning is governed by an automatic contract — no human approval queue.
 
 第一次使用 / first time:
   learning-harness setup            选渠道、填免费 Key、指定工作区 (pick a provider, paste a free key)
   learning-harness doctor           自检 (check config / key / model / workspace)
   learning-harness run "你的任务"    执行一个任务 (run a task; it reflects and files learning candidates)
-  learning-harness proposals        查看待审的学习候选 (review pending candidates)
-  learning-harness approve <id>     批准 → 发布为可检索的记忆 (approve → becomes retrievable memory)
+  learning-harness proposals        查看学习候选的自动决定与原因码 (contract decisions + reason codes)
+  learning-harness approve <id>     (可选人工干预) 手动发布候选 (manual override only)
   learning-harness memory           查看记忆库 (list what it has learned)
 
 快捷方式 / shortcut:  learning-harness -p "你的任务"   等同于 / same as  run
@@ -668,14 +760,15 @@ A local agent harness that proposes what it learns — and only publishes it wit
     sp.add_argument("--answer")
     sp.add_argument("--json", action="store_true")
 
-    sp = add("proposals", "查看学习候选(默认只看待审)", cmd_proposals)
+    sp = add("proposals", "查看学习候选的自动决定与原因码(默认最近 20 条)", cmd_proposals)
     sp.add_argument("--all", action="store_true")
+    sp.add_argument("--json", action="store_true", help="以 JSON 输出")
 
-    sp = add("approve", "批准候选 → 发布为 active 记忆", cmd_approve)
+    sp = add("approve", "(可选人工干预) 手动发布候选为 active 记忆", cmd_approve)
     sp.add_argument("id")
     sp.add_argument("--note", default="")
 
-    sp = add("reject", "拒绝候选", cmd_reject)
+    sp = add("reject", "(可选人工干预) 手动拒绝候选", cmd_reject)
     sp.add_argument("id")
     sp.add_argument("--reason", default="")
 
@@ -683,8 +776,9 @@ A local agent harness that proposes what it learns — and only publishes it wit
     sp.add_argument("id")
     sp.add_argument("--reason", default="")
 
-    sp = add("memory", "查看记忆库", cmd_memory)
-    sp.add_argument("--status", help="按状态过滤: active / deprecated / rolled_back")
+    sp = add("memory", "查看记忆库(试用 monitored / 正式 active)", cmd_memory)
+    sp.add_argument("--status", help="按状态过滤: monitored / active / deprecated / rolled_back")
+    sp.add_argument("--json", action="store_true", help="以 JSON 输出")
 
     sp = add("rollback", "回滚一条记忆(保留历史版本)", cmd_rollback)
     sp.add_argument("id")
@@ -696,7 +790,7 @@ A local agent harness that proposes what it learns — and only publishes it wit
     sp = add("promote", "提升记忆的证据等级(E2 需 3 个独立运行支持; E3/E4 需实验编号)", cmd_promote)
     sp.add_argument("--suggest", action="store_true",
                     help="列出可晋级的记忆(active E1 且 verified_outcomes >= 3)")
-    sp2 = add("skills", "技能目录管理: sync 把已批准的技能记忆导出为技能文件(可被 --skills 注入)",
+    sp2 = add("skills", "技能目录管理: sync 把技能记忆导出为技能文件(可被 --skills 注入)",
               cmd_skills_sync)
     sp2.add_argument("dir", help="技能输出目录")
     sp.add_argument("id")
@@ -704,9 +798,14 @@ A local agent harness that proposes what it learns — and only publishes it wit
                     help="目标等级(用 --suggest 时可省)")
     sp.add_argument("--experiment", help="对照实验编号(E3/E4 必填)")
 
+    add("health", "学习健康指标 JSON(准入率/拒绝原因/晋级回滚/效用分布)", cmd_health)
+    sp = add("curriculum", "从失败模式自动生成带验收的练习课程 JSON", cmd_curriculum)
+    sp.add_argument("--out", help="输出文件(默认打印到 stdout)")
+    sp.add_argument("--max-tasks", type=int, default=8, help="最多生成任务数")
     sp = add("runs", "查看运行记录", cmd_runs)
     sp.add_argument("--status")
     sp.add_argument("--limit", type=int, default=20)
+    sp.add_argument("--json", action="store_true", help="以 JSON 输出")
 
     sp = add("show", "查看一次运行的完整轨迹", cmd_show)
     sp.add_argument("run_id")
@@ -757,7 +856,7 @@ def main(argv: list[str] | None = None) -> None:
     # 双击 exe 修复(2026-12-13): 无参数 + 交互终端 = 显示欢迎并暂停, 不秒退
     if not argv and sys.stdout.isatty() and sys.stdin.isatty():
         print("╔══════════════════════════════════════════════════╗")
-        print("║   learning-harness — 学习是提案, 不是既成事实      ║")
+        print("║   learning-harness — 学习受合同约束, 全自动准入    ║")
         print("║                                                  ║")
         print("║   第一次使用:  learning-harness setup             ║")
         print("║   跑一个任务:  learning-harness run \"你的任务\"    ║")
@@ -789,9 +888,9 @@ def main(argv: list[str] | None = None) -> None:
     except Exception as e:  # 未预期错误: 给新手一句人话, 而不是一屏 traceback
         if os.environ.get("LEARNING_HARNESS_DEBUG"):
             raise
-        _fail(f"发生未预期的错误({type(e).__name__}): {e}\n"
-              "  请先运行 learning-harness doctor 检查环境; 若仍失败, "
-              "设置环境变量 LEARNING_HARNESS_DEBUG=1 后重试可看到详细信息")
+        _lang_code = resolve_lang(getattr(args, "lang", None))
+        _fail(f"{t('unexpected', _lang_code)}({type(e).__name__}): {e}\n"
+              f"  {t('doctor_hint', _lang_code)}")
 
 
 if __name__ == "__main__":

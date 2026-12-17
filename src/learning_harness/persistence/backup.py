@@ -7,6 +7,7 @@ import hashlib
 import os
 import shutil
 import sqlite3
+from pathlib import Path
 
 from ..core import errors
 from .database import Database
@@ -28,7 +29,9 @@ def verify_backup(path: str, expected_sha256: str | None = None) -> dict:
     if expected_sha256 and digest != expected_sha256:
         raise errors.BACKUP_INVALID("备份文件校验和不匹配")
     try:
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        # Path.as_uri 正确处理 Windows 盘符/反斜杠与空格/# 等特殊字符;
+        # 手拼 f"file:{path}" 在 Windows 路径下会解析失败或打开错误文件。
+        conn = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
     except sqlite3.Error as e:
         raise errors.BACKUP_INVALID(f"无法打开备份: {e}")
     try:
@@ -54,7 +57,7 @@ class BackupManager:
         os.makedirs(backup_dir, exist_ok=True)
 
     def backup(self) -> dict:
-        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")  # 微秒防同秒覆盖
         path = os.path.join(self.backup_dir, f"harness-{stamp}.db")
         dest = sqlite3.connect(path)
         with dest:
@@ -71,8 +74,12 @@ class BackupManager:
         if os.path.isfile(path + ".sha256"):
             expected = open(path + ".sha256", encoding="utf-8").read().strip()
         info = verify_backup(path, expected)
-        pre = self.db.path + f".pre-restore-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        pre = self.db.path + f".pre-restore-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
         self.db.conn.commit()
+        try:  # 先把 WAL 落盘, 副本才是完整可回退的库
+            self.db.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except Exception:
+            pass
         shutil.copy2(self.db.path, pre)
         self.db.close()
         try:
@@ -84,5 +91,10 @@ class BackupManager:
         except OSError as e:
             self.db.reopen()
             raise errors.DATABASE_ERROR(f"恢复失败, 已保留原库副本: {pre} ({e})")
-        self.db.reopen()
+        self.db.reopen()  # reopen 内含 migrate: 旧备份自动升级到当前 schema
+        if not self.db.integrity_ok():
+            self.db.close()
+            shutil.copy2(pre, self.db.path)
+            self.db.reopen()
+            raise errors.BACKUP_INVALID("恢复后完整性检查失败, 已回退到恢复前数据库")
         return {"restored_from": path, "sha256": info["sha256"], "previous_db_saved_as": pre}

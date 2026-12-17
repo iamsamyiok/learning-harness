@@ -272,9 +272,11 @@ class MemoryRepo:
         self.db.execute("UPDATE memory_items SET usage_count=usage_count+1 WHERE id=?", (item_id,))
 
     def record_outcome(self, item_id: str, passed: bool) -> None:
-        if passed:
-            self.db.execute("UPDATE memory_items SET verified_outcomes=verified_outcomes+1 "
-                            "WHERE id=?", (item_id,))
+        """注入后验收通过 → verified_outcomes+1; 未通过 → regression_count+1。
+        两者都只是"注入后结果", 不等于该记忆导致了该结果。"""
+        column = "verified_outcomes" if passed else "regression_count"
+        self.db.execute(f"UPDATE memory_items SET {column}={column}+1 WHERE id=?",
+                        (item_id,))
 
     def add_support(self, item_id: str, run_id: str) -> int:
         """同一规则被不同运行的证据再次支持 → support+1; ≥3 个独立运行且当前为 E1 → 升为 E2。"""
@@ -289,32 +291,40 @@ class MemoryRepo:
         return len(runs)
 
     # ── 读取 ──
+    _SELECT = ("SELECT i.*, v.content_json AS _content_json, "
+               "v.evidence_json AS _evidence_json FROM memory_items i "
+               "LEFT JOIN memory_versions v ON v.id = i.current_version_id")
+
     def _decorate(self, row) -> dict:
         d = dict(row)
         d["scope"] = _loads(d.pop("scope_json"), {})
-        d["support_runs"] = _loads(d.pop("support_runs_json"), [])
-        vid = d.pop("current_version_id", None)
-        vrows = self.db.query("SELECT content_json, evidence_json FROM memory_versions WHERE id=?",
-                              (vid,)) if vid else []   # db.query 返回 list, 没有 fetchone
-        vrow = vrows[0] if vrows else None
-        d["content"] = _loads(vrow[0], {}) if vrow else {}
-        d["evidence"] = _loads(vrow[1], []) if vrow else []
+        d["support_runs"] = _loads(d.pop("support_runs_json", "[]"), [])
+        d.pop("current_version_id", None)
+        if "_content_json" in d:  # JOIN 路径: 一次查询带回当前版本(去 N+1)
+            d["content"] = _loads(d.pop("_content_json"), {})
+            d["evidence"] = _loads(d.pop("_evidence_json"), [])
+        else:
+            d["content"], d["evidence"] = {}, []
         return d
 
     def get(self, item_id: str) -> dict | None:
-        rows = self.db.query("SELECT * FROM memory_items WHERE id=?", (item_id,))
+        rows = self.db.query(self._SELECT + " WHERE i.id=?", (item_id,))
         return self._decorate(rows[0]) if rows else None
 
-    def list_items(self, status: str | None = None, item_type: str | None = None) -> list[dict]:
-        q, args = "SELECT * FROM memory_items WHERE 1=1", []
+    def list_items(self, status: str | None = None, item_type: str | None = None,
+                   limit: int | None = None) -> list[dict]:
+        q, args = self._SELECT + " WHERE 1=1", []
         if status:
-            q += " AND status=?"
+            q += " AND i.status=?"
             args.append(status)
         if item_type:
-            q += " AND item_type=?"
+            q += " AND i.item_type=?"
             args.append(item_type)
-        return [self._decorate(r) for r in self.db.query(
-            q + " ORDER BY created_at DESC, rowid DESC", tuple(args))]
+        q += " ORDER BY i.created_at DESC, i.rowid DESC"
+        if limit is not None:
+            q += " LIMIT ?"
+            args.append(max(0, int(limit)))
+        return [self._decorate(r) for r in self.db.query(q, tuple(args))]
 
     def versions(self, item_id: str) -> list[dict]:
         out = []

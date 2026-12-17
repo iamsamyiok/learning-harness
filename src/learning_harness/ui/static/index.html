@@ -53,22 +53,22 @@ th{color:var(--text2);font-weight:600;font-size:12px}
 <header>
   <div><h1>learning-<b>harness</b></h1>
     <div class="meta" id="meta">加载中…</div></div>
-  <button class="btn ghost" onclick="refreshAll()">刷新</button>
+  <span><button class="btn ghost" onclick="toggleLang()" id="langBtn">EN</button> <button class="btn ghost" onclick="refreshAll()" data-zh="刷新" data-en="Refresh">刷新</button></span>
 </header>
 
 <div class="stats" id="stats"></div>
 
 <nav>
-  <button class="on" data-tab="run" onclick="tab('run')">新建任务</button>
-  <button data-tab="runs" onclick="tab('runs')">运行记录</button>
+  <button class="on" data-tab="run" onclick="tab('run')" data-zh="新建任务" data-en="New task">新建任务</button>
+  <button data-tab="runs" onclick="tab('runs')" data-zh="运行记录" data-en="Runs">运行记录</button>
   <button data-tab="proposals" onclick="tab('proposals')">学习候选 <span id="pendingBadge"></span></button>
-  <button data-tab="memory" onclick="tab('memory')">记忆库</button>
+  <button data-tab="memory" onclick="tab('memory')" data-zh="记忆库" data-en="Memory">记忆库</button>
 </nav>
 
 <section id="tab-run">
   <div class="card">
-    <h2>给 Agent 一个任务</h2>
-    <label>任务目标</label>
+    <h2 data-zh="给 Agent 一个任务" data-en="Give the agent a task">给 Agent 一个任务</h2>
+    <label data-zh="任务目标" data-en="Goal">任务目标</label>
     <textarea id="goal" placeholder="例如: 在工作区创建 notes/todo.md，写入 3 条待办，然后读出来确认"></textarea>
     <label>验收标准(可选, JSON) —— 没有验收标准的任务只能算"模型自述完成"</label>
     <textarea id="acceptance" placeholder='{"file_exists": {"path": "notes/todo.md"}, "file_contains": {"path": "notes/todo.md", "text": "待办"}}'></textarea>
@@ -76,7 +76,7 @@ th{color:var(--text2);font-weight:600;font-size:12px}
     <input type="text" id="taskType" placeholder="如 file_task">
     <div class="row">
       <label class="chk"><input type="checkbox" id="learn" checked> 任务后反思并提出学习候选</label>
-      <label class="chk"><input type="checkbox" id="useMemory" checked> 注入已批准的记忆</label>
+      <label class="chk"><input type="checkbox" id="useMemory" checked> 注入已发布的记忆</label>
       <button class="btn" id="runBtn" onclick="runTask()">运行</button>
       <span class="meta" id="runState"></span>
     </div>
@@ -85,20 +85,20 @@ th{color:var(--text2);font-weight:600;font-size:12px}
 </section>
 
 <section id="tab-runs" class="hidden">
-  <div class="card"><h2>最近的运行</h2><div id="runs"></div></div>
+  <div class="card"><h2 data-zh="最近的运行" data-en="Recent runs">最近的运行</h2><div id="runs"></div></div>
   <div class="card hidden" id="trace"></div>
 </section>
 
 <section id="tab-proposals" class="hidden">
   <div class="card">
-    <h2>学习候选</h2>
-    <div class="meta">候选来自对任务轨迹的反思, 证据等级最高 E1(单次运行)。只有你批准后才会进入记忆库; 批准 ≠ 证明有效, 有效性要看"实验"。</div>
+    <h2 data-zh="学习候选" data-en="Learning candidates">学习候选</h2>
+    <div class="meta">候选来自对任务轨迹的反思, 证据等级最高 E1(单次运行)。默认由自动学习合同判定发布为试用记忆或自动拒绝, 无需人工审批; 发布 ≠ 证明有效, 有效性要看配对实验。</div>
     <div id="proposals"></div>
   </div>
 </section>
 
 <section id="tab-memory" class="hidden">
-  <div class="card"><h2>记忆库</h2><div id="memory"></div></div>
+  <div class="card"><h2 data-zh="记忆库" data-en="Memory">记忆库</h2><div id="memory"></div></div>
 </section>
 
 <div class="footer">仅监听 127.0.0.1 · 数据保存在本机 · 密钥不会出现在这个页面的任何地方</div>
@@ -141,11 +141,14 @@ async function runTask(){
     if(out.status === 'waiting_user') html += `<div class="meta">Agent 在等你的回答。在终端运行: <code>learning-harness resume ${esc(out.run_id)} --answer "…"</code></div>`;
     const refl = out.reflection || {};
     if(refl.triggered){
-      const pending = (refl.proposals || []).filter(p => p.status === 'pending_review');
+      const props = refl.proposals || [];
       html += `<div class="meta">反思: learning_value=${esc(refl.learning_value)}` +
         (refl.error ? ` · 未完成: ${esc(refl.error)}` : '') + `</div>`;
-      pending.forEach(p => html += `<div class="item"><span class="tag warn">待你审批</span> ${esc(p.title)} <span class="meta">${esc(p.id)}</span></div>`);
-      if(pending.length) html += `<div class="meta">到"学习候选"页审批。</div>`;
+      const tag = {monitored:'试用中(合同自动发布)', rejected:'合同自动拒绝',
+                   validation_failed:'校验未通过', pending_review:'待审(review 模式)',
+                   merged_support:'已合并为支持'};
+      props.forEach(p => html += `<div class="item"><span class="tag">${esc(tag[p.status] || p.status)}</span> ${esc(p.title)} <span class="meta">${esc((p.reason_codes || []).join(','))}</span></div>`);
+      if(props.length) html += `<div class="meta">自动决定与原因码见"学习候选"页。</div>`;
     } else html += `<div class="meta">反思未触发: ${esc(refl.reason || '')}</div>`;
     $('result').innerHTML = html;
   }catch(e){ $('result').classList.remove('hidden'); $('result').innerHTML = `<pre>${esc(e)}</pre>`; }
@@ -176,7 +179,7 @@ async function loadRuns(){
 async function loadProposals(){
   const items = await get('/api/proposals');
   const pending = items.filter(p => p.status === 'pending_review');
-  $('pendingBadge').textContent = pending.length ? `(${pending.length})` : '';
+  $('pendingBadge').textContent = pending.length ? `(待审 ${pending.length})` : '';
   if(!items.length){ $('proposals').innerHTML = '<div class="empty">还没有学习候选。跑几个多步骤任务后再来看。</div>'; return; }
   $('proposals').innerHTML = items.map(p => {
     const pl = p.payload, v = p.validation;
@@ -185,12 +188,13 @@ async function loadProposals(){
     let actions = '';
     if(p.status === 'pending_review') actions = `<button class="btn" onclick="decide('approve','${p.id}')">批准</button>
       <button class="btn danger" onclick="decide('reject','${p.id}')">拒绝</button>`;
-    if(p.status === 'approved') actions = `<button class="btn danger" onclick="decide('revoke','${p.id}')">撤销批准</button>`;
+    if(p.status === 'approved') actions = `<button class="btn danger" onclick="decide('revoke','${p.id}')">紧急撤销</button>`;
     return `<div class="item"><span class="tag ${st}">${esc(p.status)}</span><span class="tag gray">${esc(p.proposal_type)}</span>
       <span class="tag gray">证据 ${esc(pl.evidence_level || 'E1')}</span>
       <div class="title">${esc(pl.title)}</div><div class="meta">${esc(pl.content)}</div>
       <div class="meta">适用范围 ${esc(JSON.stringify(pl.scope || {}))} · 证据引用 ${esc((p.source_refs || []).join(', '))} · 来源 ${esc(pl.run_id || '')}</div>
-      ${(v.conflicts || []).length ? `<div class="meta" style="color:var(--bad)">! 与 ${esc(v.conflicts.join(', '))} 存在潜在冲突, 请人工判断</div>` : ''}
+      ${(v.contract) ? `<div class="meta">合同决定 ${esc(v.contract.action || '')} · 原因码 ${esc((v.contract.reason_codes || []).join(','))} ${esc(v.contract.detail || '')}</div>` : ''}
+      ${(v.conflicts || []).length ? `<div class="meta" style="color:var(--bad)">! 与 ${esc(v.conflicts.join(', '))} 存在潜在冲突(合同已按证据强弱处置)</div>` : ''}
       ${(v.problems || []).length ? `<div class="meta" style="color:var(--bad)">${esc(v.problems.join('; '))}</div>` : ''}
       <div class="row">${actions}<span class="meta">${esc(p.id)}</span></div></div>`;
   }).join('');
@@ -203,11 +207,11 @@ async function decide(action, id){
 
 async function loadMemory(){
   h_memory = await get('/api/memory');
-  if(!h_memory.length){ $('memory').innerHTML = '<div class="empty">记忆库为空。批准学习候选后, 相关任务运行时会把它们作为参考注入。</div>'; return; }
+  if(!h_memory.length){ $('memory').innerHTML = '<div class="empty">记忆库为空。任务候选通过自动学习合同后, 试用记忆会按相关性选择性注入相关任务。</div>'; return; }
   $('memory').innerHTML = h_memory.map(m => {
     const c = m.content || {};
     const st = {active:'ok', deprecated:'gray', rolled_back:'bad', monitored:'ok'}[m.status] || 'gray';
-    const actions = m.status === 'active'
+    const actions = (m.status === 'active' || m.status === 'monitored')
       ? `<button class="btn danger" onclick="memAction('rollback','${m.id}')">回滚</button>
          <button class="btn ghost" onclick="memAction('retire','${m.id}')">退役</button>` : '';
     return `<div class="item"><span class="tag ${st}">${esc(m.status)}</span><span class="tag gray">${esc(m.item_type)}</span>
@@ -227,7 +231,7 @@ async function memAction(action, id){
 async function loadStats(){
   const [s, m] = await Promise.all([get('/api/settings'), get('/api/metrics')]);
   const p = (s.providers || [])[0] || {};
-  $('meta').innerHTML = `模型 ${esc(p.model_name || '未配置')} · 审批策略 ${esc(s.approval_policy)} · 工作区 ${esc(s.workspace_root || '(当前目录)')}`;
+  $('meta').innerHTML = `模型 ${esc(p.model_name || '未配置')} · 学习模式 ${esc(s.learning_mode || 'contract')} · 工具审批 ${esc(s.approval_policy)} · 工作区 ${esc(s.workspace_root || '(当前目录)')}`;
   $('stats').innerHTML = `
     <div class="stat"><b>${m.total}</b><span>运行总数</span></div>
     <div class="stat"><b>${m.verified_rate === null ? '—' : Math.round(m.verified_rate * 100) + '%'}</span><span>确定性验收通过率</span></div>
@@ -239,7 +243,14 @@ async function refreshAll(){
   try{ await Promise.all([loadStats(), loadRuns(), loadProposals(), loadMemory()]); }
   catch(e){ $('meta').textContent = '无法连接本地服务: ' + e; }
 }
-tab('run'); refreshAll();
+let LANG = localStorage.getItem('lh-lang') || 'zh';
+function applyLang(){
+  document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
+  document.querySelectorAll('[data-zh]').forEach(el => { el.textContent = LANG === 'en' ? el.dataset.en : el.dataset.zh; });
+  $('langBtn').textContent = LANG === 'en' ? '中文' : 'EN';
+}
+function toggleLang(){ LANG = LANG === 'en' ? 'zh' : 'en'; localStorage.setItem('lh-lang', LANG); applyLang(); }
+applyLang(); tab('run'); refreshAll();
 </script>
 </body>
 </html>

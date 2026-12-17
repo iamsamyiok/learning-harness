@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """proposals — 候选提案的 证据校验 / 新颖性 / 冲突 检测与登记(LRN-003~007)。
 
-有效提案默认待审；auto 模式由治理服务发布并保留审批记录。
+默认走自动学习合同(v0.6): 通过证据校验的候选由合同判定自动发布为试用记忆
+或自动拒绝, 不等待人工审批; learning_mode="review" 时才进入旧版待审队列。
 """
 from __future__ import annotations
 
@@ -65,7 +66,7 @@ def check_novelty(prop: dict, existing: list[dict]) -> dict:
 
 
 def check_conflict(prop: dict, existing_active: list[dict]) -> list[str]:
-    """LRN-007: 同 scope 且主题词重叠但类型相反(如 rule 与 constraint) → 标记冲突, 供审批时人工判断。"""
+    """LRN-007: 同 scope 且主题词重叠但类型相反(如 rule 与 constraint) → 标记冲突, 交合同判定。"""
     conflicts = []
     mine = _words(prop.get("title", ""))
     for item in existing_active:
@@ -88,75 +89,137 @@ def _words(s: str) -> set[str]:
 
 
 class ProposalService:
-    def __init__(self, proposals: ProposalRepo, memory, valid_refs: set[str] | None = None,
-                 registered_tools: list[str] | None = None, autonomy: str = "review", governance=None):
-        self.autonomy = autonomy
+    def __init__(self, proposals, memory, valid_refs: set[str] | None = None,
+                 registered_tools: list[str] | None = None, autonomy: str | None = None,
+                 governance=None, learning_mode: str | None = None,
+                 contract_cfg: dict | None = None):
+        # autonomy 是旧参数: "auto" 等价于合同模式, "review" 等价于人工待审。
+        # 两者都未给时默认合同模式(v0.6 起学习发布不再等待人工审批)。
+        if learning_mode is None:
+            learning_mode = "review" if autonomy == "review" else "contract"
+        self.learning_mode = learning_mode
+        self.autonomy = autonomy or ("auto" if learning_mode == "contract" else "review")
+        self.contract_cfg = contract_cfg or {}
         self.governance = governance
         self.proposals = proposals
         self.memory = memory
         self.valid_refs = valid_refs or set()
         self.registered_tools = set(registered_tools or [])
 
-    def submit(self, reflection: dict, run_id: str) -> list[dict]:
-        """登记反思产出的每一条候选。返回每条的处置摘要。"""
+    def _gov(self):
+        if self.governance is None:
+            from ..governance.approvals import GovernanceService
+            from ..persistence.repositories import ApprovalRepo
+            self.governance = GovernanceService(self.proposals, self.memory,
+                                                ApprovalRepo(self.proposals.db),
+                                                contract_cfg=self.contract_cfg)
+        return self.governance
+
+    def submit(self, reflection: dict, run_id: str, context: dict | None = None) -> list[dict]:
+        """登记反思产出的每一条候选。返回每条的处置摘要(含合同决定与原因码)。
+
+        context: {passed, outcome, task_type} —— 来源运行的确定性验收结论,
+        是合同准入的必要条件; 缺省视为 unverified(fail-closed)。
+        """
+        from ..governance import contract as contract_mod
         out = []
         evidence_check = check_evidence(reflection, self.valid_refs)
-        existing = self.memory.list_items()
-        active = [m for m in existing if m.get("status") == "active"]
+        namespace = str((context or {}).get("namespace") or "default")
+        existing = [m for m in self.memory.list_items()
+                    if str((m.get("scope") or {}).get("namespace") or "default") == namespace]
         for raw in reflection.get("proposals", []):
             title = str(raw.get("title", ""))[:200]
             if raw.get("type") not in ALLOWED_TYPES:
-                out.append({"status": "rejected", "title": title, "reason": f"不支持的提案类型: {raw.get('type')}"})
-                continue
-            if not evidence_check["valid"]:
-                pid = self._store(raw, run_id, "validation_failed",
-                                  {"valid": False, "problems": evidence_check["problems"]})
-                out.append({"status": "validation_failed", "id": pid, "title": title,
-                            "problems": evidence_check["problems"]})
+                out.append({"status": "rejected", "title": title,
+                            "reason": f"不支持的提案类型: {raw.get('type')}",
+                            "reason_codes": [contract_mod.EVIDENCE_INVALID]})
                 continue
             ev = check_proposal_evidence(raw, self.valid_refs)
             skill_check = self._check_skill(raw)
-            if not ev["valid"] or not skill_check["valid"]:
+            problems = ([] if evidence_check["valid"] else evidence_check["problems"]) \
+                + ev["problems"] + skill_check["problems"]
+            if problems:
                 pid = self._store(raw, run_id, "validation_failed",
-                                  {"valid": False, "problems": ev["problems"] + skill_check["problems"]})
+                                  {"valid": False, "problems": problems,
+                                   "contract": {"action": "reject",
+                                                "reason_codes": [contract_mod.EVIDENCE_INVALID],
+                                                "detail": "; ".join(problems)}})
                 out.append({"status": "validation_failed", "id": pid, "title": title,
-                            "problems": ev["problems"] + skill_check["problems"]})
+                            "problems": problems,
+                            "reason_codes": [contract_mod.EVIDENCE_INVALID]})
                 continue
+            # 巩固(对标 A-MEM/Mem0): 近重复合并为支持, 关系 supports/conflicts/
+            # supersedes 全部记录; 命名空间外记忆不参与, 防跨域泄漏与误合并。
+            from ..memory.advanced import consolidate
+            raw.setdefault("scope", {})
+            if isinstance(raw["scope"], dict):
+                raw["scope"].setdefault("namespace", namespace)
+            consolidation = consolidate(raw, [m for m in existing
+                                              if m.get("status") in ("active", "monitored")])
             novelty = check_novelty(raw, existing)
+            if novelty["novel"] and consolidation["best"]["relation"] == "supports":
+                novelty = {"novel": False,
+                           "duplicate_of": consolidation["best"]["target_id"]}
             if not novelty["novel"]:
                 support = self.memory.add_support(novelty["duplicate_of"], run_id)
+                actions = []
+                if self.learning_mode == "contract":
+                    actions = self._gov().lifecycle_after_outcome(
+                        [novelty["duplicate_of"]], (context or {}).get("passed"), run_id)
                 out.append({"status": "merged_support", "title": title,
-                            "duplicate_of": novelty["duplicate_of"], "support_runs": support})
+                            "duplicate_of": novelty["duplicate_of"],
+                            "support_runs": support, "contract_actions": actions,
+                            "relation": "supports",
+                            "reason_codes": [contract_mod.CONSOLIDATED_SUPPORT],
+                            "consolidation": consolidation})
+                existing = [m for m in self.memory.list_items()
+                            if str((m.get("scope") or {}).get("namespace") or "default") == namespace]
                 continue
-            if self.autonomy == "auto":
-                # 同批次中较早发布的记忆也要参与去重和冲突检查。
-                active = [m for m in existing if m.get("status") == "active"]
-            conflicts = check_conflict(raw, active)
+            injectable = [m for m in existing if m.get("status") in ("active", "monitored")]
+            conflict_ids = check_conflict(raw, injectable)
+            for rel in consolidation["relations"]:
+                if rel["relation"] in ("conflicts", "supersedes") \
+                        and rel["target_id"] not in conflict_ids:
+                    conflict_ids.append(rel["target_id"])
+            conflicts = [m for m in injectable if m["id"] in conflict_ids]
+            if self.learning_mode == "review":
+                pid = self._store(raw, run_id, "pending_review",
+                                  {"valid": True, "problems": [], "conflicts": conflict_ids,
+                                   "evidence_check": evidence_check,
+                                   "note": "单次运行的证据最多到 E1; 冲突项由学习合同判定" if conflict_ids else ""})
+                out.append({"status": "pending_review", "id": pid, "title": title,
+                            "type": raw.get("type"), "conflicts": conflict_ids})
+                continue
+            decision = contract_mod.evaluate_candidate(
+                raw, context=context, conflicts=conflicts)
             pid = self._store(raw, run_id, "pending_review",
-                              {"valid": True, "problems": [], "conflicts": conflicts,
-                               "evidence_check": evidence_check,
-                               "note": "单次运行的证据最多到 E1; 冲突项需人工判断" if conflicts else ""})
-            if self.autonomy == "auto":
-                prop = self.proposals.get(pid)
-                if prop["status"] == "validation_failed":
-                    out.append({"status": "validation_failed", "id": pid, "title": title,
-                                "problems": prop["validation"]["problems"]})
-                    continue
-                if self.governance is None:
-                    from ..governance.approvals import GovernanceService
-                    from ..persistence.repositories import ApprovalRepo
-                    self.governance = GovernanceService(self.proposals, self.memory,
-                                                        ApprovalRepo(self.proposals.db))
-                result = self.governance.approve(pid, actor="auto", note="auto-promoted")
-                for old_id in conflicts:
-                    self.memory.set_status(old_id, "superseded")
-                existing = self.memory.list_items()
-                out.append({"status": "active", "id": pid, "title": title, "type": raw["type"],
-                            "conflicts": conflicts, "memory_item_id": result["memory_item_id"],
-                            "note": "auto-promoted", "source": "auto"})
+                              {"valid": True, "problems": [], "conflicts": conflict_ids,
+                               "relations": consolidation["relations"],
+                               "evidence_check": evidence_check, "contract": decision})
+            gov = self._gov()
+            if decision["action"] == "reject":
+                gov.auto_reject(pid, decision)
+                out.append({"status": "rejected", "id": pid, "title": title,
+                            "type": raw.get("type"), "conflicts": conflict_ids,
+                            "reason": decision["detail"],
+                            "reason_codes": decision["reason_codes"],
+                            "decision": decision})
                 continue
-            out.append({"status": "pending_review", "id": pid, "title": title,
-                        "type": raw.get("type"), "conflicts": conflicts})
+            result = gov.approve(pid, actor="contract", note="contract-trial",
+                                 decision=decision, trial=True)
+            for old_id in decision.get("supersede", []):
+                self.memory.set_status(old_id, "superseded")
+                gov.approvals.create("memory", old_id, "superseded", "contract",
+                                     scope={"reason": "被新试用记忆取代",
+                                            "by_proposal": pid,
+                                            "reason_codes": decision["reason_codes"]})
+            existing = [m for m in self.memory.list_items()
+                        if str((m.get("scope") or {}).get("namespace") or "default") == namespace]
+            out.append({"status": "monitored", "id": pid, "title": title,
+                        "type": raw["type"], "conflicts": conflict_ids,
+                        "memory_item_id": result["memory_item_id"],
+                        "reason_codes": decision["reason_codes"],
+                        "decision": decision, "source": "contract"})
         return out
 
     def _check_skill(self, raw: dict) -> dict:
