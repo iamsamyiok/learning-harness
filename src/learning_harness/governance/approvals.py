@@ -173,6 +173,19 @@ class GovernanceService:
             verified = item.get("verified_outcomes", 0) or 0
             regressions = item.get("regression_count", 0) or 0
             support = max(len(item.get("support_runs", [])), verified)
+            # 信用分配(对标 Reflexion 反馈回路): 效用分决定低效用退役/高效用加速
+            from ..memory.advanced import credit_decision
+            credit = credit_decision(item)
+            if credit["action"] == "retire_low_utility" and item["status"] == "active":
+                self.retire_memory(
+                    item_id,
+                    f"效用分 {credit['utility']} 过低(注入 {item.get('usage_count', 0)} 次, "
+                    f"回归 {regressions} 次), 合同自动退役",
+                    actor="contract", reason_code=contract_mod.LOW_UTILITY)
+                actions.append({"memory_item_id": item_id, "action": "deprecated",
+                                "reason_code": contract_mod.LOW_UTILITY,
+                                "utility": credit["utility"], "run_id": run_id})
+                continue
             if (regressions >= self.rollback_regressions and regressions > verified) \
                     or regressions >= self.rollback_regressions + 1:
                 self.rollback_memory(
@@ -183,6 +196,8 @@ class GovernanceService:
                                 "reason_code": contract_mod.REGRESSION_ROLLBACK,
                                 "run_id": run_id})
                 continue
+            accelerated = credit["action"] == "accelerate_promotion" \
+                and support >= self.promote_verified
             if item["status"] == "monitored" and support >= self.promote_verified \
                     and regressions < verified:
                 self.promote_evidence(

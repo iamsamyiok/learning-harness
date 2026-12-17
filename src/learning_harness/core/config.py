@@ -166,6 +166,7 @@ class HarnessConfig(BaseModel):
     reserved_output_tokens: int = 2048
     memory_budget_chars: int = 3000
     memory_top_k: int = 5                 # 选择性检索: 单次最多注入条数
+    memory_namespace: str = "default"     # 记忆命名空间隔离: 只注入同命名空间记忆
     memory_min_relevance: float = 0.34    # 选择性检索阈值(0~1); 低于此值不注入
     reflection_enabled: bool = True
     reflection_max_calls: int = 3

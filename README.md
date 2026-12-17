@@ -266,6 +266,7 @@ Each task runs twice in separate workspaces — without memory (baseline) and wi
 | `proposals` · `--all` | List learning candidates with contract decisions + reason codes |
 | `approve ID` · `reject ID` · `revoke ID` | Optional manual override / emergency revocation (not part of the default flow) |
 | `memory` · `--status monitored\|active` | List trial/promoted memory with evidence grade and usage |
+| `health` | Learning-health metrics as JSON (admission rate, rejection reasons, promotions/rollbacks, utility distribution) |
 | `rollback MEM --reason` · `retire MEM` | Stop injecting a memory |
 | `promote MEM --to E2\|E3\|E4 [--experiment ID]` | Raise evidence grade |
 | `runs` · `show RUN_ID` | Run records · full event timeline |
@@ -312,6 +313,7 @@ Add a numbered suffix (`file_exists_2`) to use a kind more than once. All checks
 | `reflection_enabled` / `reflection_max_calls` | true / 3 | Reflection after runs |
 | `memory_budget_chars` | 3000 | Max memory text injected per run |
 | `memory_top_k` / `memory_min_relevance` | 5 / 0.34 | Selective retrieval: max injected memories and relevance threshold |
+| `memory_namespace` | `default` | Namespace isolation: only same-namespace memories are injected or consolidated |
 | `learning_mode` | `contract` | `contract` = automatic admission (default); `review` = legacy human approval queue |
 | `contract_trial_max_injections` / `contract_trial_ttl_days` | 5 / 30 | Trial memory injection cap and time-to-live |
 | `contract_promote_verified` / `contract_rollback_regressions` | 3 / 2 | Auto-promotion and auto-rollback thresholds |
@@ -324,7 +326,7 @@ Environment variables: `LEARNING_HARNESS_HOME` (data directory) · `LEARNING_HAR
 
 Full list with per-module detail: [`docs/implementation-status.md`](docs/implementation-status.md). Summary:
 
-**Implemented and covered by the test-suite** — controlled execution loop; policy engine and tool approval gate; deterministic acceptance; trajectory and reflection; evidence validation; automatic learning contract (trial admission, reason-coded rejection, auto-promotion, regression/benchmark rollback, audit log; manual approve/reject/revoke/rollback/retire/promote as overrides); selective memory retrieval with threshold/top-k/budget and skip reasons; paired benchmark with conservative verdicts and seeded hard tasks; crash recovery without replay; redacted export; verified backup / restore; CLI; local web UI and HTTP API; key hygiene.
+**Implemented and covered by the test-suite** — controlled execution loop; policy engine and tool approval gate; deterministic acceptance; trajectory and reflection; evidence validation; automatic learning contract (trial admission, reason-coded rejection, auto-promotion, regression/benchmark rollback, audit log; manual approve/reject/revoke/rollback/retire/promote as overrides); hybrid selective retrieval (relevance + BM25 + recency + credit utility, threshold/top-k/budget, tiered compression, skip reasons); consolidation relations (supports/conflicts/supersedes); credit assignment; procedural skill library from successful trajectories; memory-poisoning/privacy rejection; namespace isolation; Python SDK (`learning_harness.sdk.LearningHarness`); learning-health metrics (`health` command); longitudinal metrics in benchmark reports; paired benchmark with conservative verdicts and seeded hard tasks; crash recovery without replay; redacted export; verified backup / restore; CLI; local web UI and HTTP API; key hygiene.
 
 **In the repository but not wired into the CLI or UI (experimental)** — vector-retrieval interface (no embedding provider bundled), shadow strategy, workspace snapshots, regression detector, streaming (SSE) client, batch induction of failure patterns.
 

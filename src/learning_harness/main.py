@@ -501,6 +501,24 @@ def cmd_skills_sync(args) -> None:
 
 
 # ── 运行记录 ──
+def cmd_health(args) -> None:
+    """学习健康指标(JSON): 准入率/拒绝原因/晋级回滚/效用分布。"""
+    import json as _json
+    from .memory.advanced import health_metrics
+    h = _harness(args)
+    try:
+        approvals = []
+        for p in h.proposals.list():
+            approvals.extend(h.approvals.all_for(p["id"]))
+        for m in h.memory.list_items():
+            approvals.extend(h.approvals.all_for(m["id"]))
+        print(_json.dumps(health_metrics(h.proposals.list(),
+                                         h.memory.list_items(), approvals),
+                          ensure_ascii=False, indent=2))
+    finally:
+        h.close()
+
+
 def cmd_runs(args) -> None:
     h = _harness(args)
     try:
@@ -732,6 +750,7 @@ A local agent harness whose learning is governed by an automatic contract — no
                     help="目标等级(用 --suggest 时可省)")
     sp.add_argument("--experiment", help="对照实验编号(E3/E4 必填)")
 
+    add("health", "学习健康指标 JSON(准入率/拒绝原因/晋级回滚/效用分布)", cmd_health)
     sp = add("runs", "查看运行记录", cmd_runs)
     sp.add_argument("--status")
     sp.add_argument("--limit", type=int, default=20)

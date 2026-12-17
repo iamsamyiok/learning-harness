@@ -20,6 +20,7 @@
 - **Memory**: a contract-admitted candidate, published as trial (`monitored`, E1, injection cap + TTL) with a scope (`task_types` / `tools` / `keywords` / `preconditions`); repeated verified success promotes it to `active`, regressions roll it back — all automatic and audited. Statuses: `monitored | active | deprecated | rolled_back | superseded`.
 - **Evidence grades**: E0 directly observed (reserved, not auto-assigned) · E1 single-run inference (ceiling for contract admission) · E2 ≥ 3 verified successes / independent supporting runs (automatic) · E3 controlled experiment (automatic on a preliminarily-effective benchmark verdict) · E4 sustained validation. Grades never rise by model claim.
 - **Injected ≠ used ≠ effective**: usage count, verified-after-injection count and support runs are tracked separately; "effective" is only claimed by a benchmark.
+- **Advanced learning (top-tier alignment)**: hybrid retrieval (relevance + BM25 + optional embedding signal + recency + credit utility), consolidation relations (supports/conflicts/supersedes), credit assignment (low-utility auto-retire, high-utility promotion acceleration), procedural skill library from successful trajectories, memory-poisoning/privacy auto-rejection (`CONTRACT_MEMORY_POISON` / `CONTRACT_SECRET_IN_CANDIDATE` / `CONTRACT_PII_IN_CANDIDATE`), namespace isolation (`memory_namespace`), tiered context compression, longitudinal metrics, Python SDK `learning_harness.sdk.LearningHarness` (learn_candidate/search/decisions/health/skills).
 - **Paired benchmark**: every task runs without memory (baseline) and with memory (candidate) in separate workspaces. Provider-side errors are retried or abort the experiment; a report has a `valid` flag. Verdicts: `无法评估` (nothing was injected), `探索性` (fewer than 10 samples), `初步有效`, `退化`, `天花板` (the no-memory group already passes ≥ 95 %: the task set is too easy, nothing can be concluded either way), `效果不确定`.
 
 ## Install
@@ -76,6 +77,7 @@ learning-harness approve PROPOSAL_ID --note "manual override"   # not required b
 learning-harness reject PROPOSAL_ID --reason "…"
 learning-harness revoke PROPOSAL_ID --reason "…"      # undo an approval; memory stops being injected
 learning-harness memory                      # list memory with evidence grade and usage
+learning-harness health                      # learning-health metrics JSON (admission rate, rejection reasons, utility)
 learning-harness rollback MEMORY_ID --reason "…"
 learning-harness retire MEMORY_ID
 learning-harness promote MEMORY_ID --to E2               # needs ≥ 3 independent supporting runs

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Top-tier agent-memory alignment** (Mem0 / Letta / Zep-Graphiti / LangMem / Cognee / A-MEM / Reflexion / Voyager): hybrid retrieval (selective relevance + BM25 + optional embedding signal + recency decay + credit utility, explainable `score_parts`), memory consolidation with `supports`/`conflicts`/`supersedes` relations, credit assignment (utility score drives low-utility auto-retirement and high-utility promotion acceleration), procedural skill library distilled from successful trajectories with success-rate tracking, memory-poisoning/privacy defence (secret/PII/injection candidates auto-rejected with reason codes, never stored verbatim), longitudinal learning-curve/transfer/cost metrics in benchmark reports, tiered context compression under the injection budget, a Python SDK (`learning_harness.sdk.LearningHarness`: learn/search/decisions/health/skills), namespace isolation (`memory_namespace`, cross-namespace memories are never injected or merged), and learning-health observability (`learning-harness health` JSON: admission rate, rejection reasons, promotions/rollbacks, utility distribution).
+
 ## [0.6.0] - 2026-12-17
 
 ### Changed (breaking)

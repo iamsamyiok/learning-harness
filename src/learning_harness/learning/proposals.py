@@ -124,7 +124,9 @@ class ProposalService:
         from ..governance import contract as contract_mod
         out = []
         evidence_check = check_evidence(reflection, self.valid_refs)
-        existing = self.memory.list_items()
+        namespace = str((context or {}).get("namespace") or "default")
+        existing = [m for m in self.memory.list_items()
+                    if str((m.get("scope") or {}).get("namespace") or "default") == namespace]
         for raw in reflection.get("proposals", []):
             title = str(raw.get("title", ""))[:200]
             if raw.get("type") not in ALLOWED_TYPES:
@@ -146,7 +148,18 @@ class ProposalService:
                             "problems": problems,
                             "reason_codes": [contract_mod.EVIDENCE_INVALID]})
                 continue
+            # 巩固(对标 A-MEM/Mem0): 近重复合并为支持, 关系 supports/conflicts/
+            # supersedes 全部记录; 命名空间外记忆不参与, 防跨域泄漏与误合并。
+            from ..memory.advanced import consolidate
+            raw.setdefault("scope", {})
+            if isinstance(raw["scope"], dict):
+                raw["scope"].setdefault("namespace", namespace)
+            consolidation = consolidate(raw, [m for m in existing
+                                              if m.get("status") in ("active", "monitored")])
             novelty = check_novelty(raw, existing)
+            if novelty["novel"] and consolidation["best"]["relation"] == "supports":
+                novelty = {"novel": False,
+                           "duplicate_of": consolidation["best"]["target_id"]}
             if not novelty["novel"]:
                 support = self.memory.add_support(novelty["duplicate_of"], run_id)
                 actions = []
@@ -155,11 +168,19 @@ class ProposalService:
                         [novelty["duplicate_of"]], (context or {}).get("passed"), run_id)
                 out.append({"status": "merged_support", "title": title,
                             "duplicate_of": novelty["duplicate_of"],
-                            "support_runs": support, "contract_actions": actions})
-                existing = self.memory.list_items()
+                            "support_runs": support, "contract_actions": actions,
+                            "relation": "supports",
+                            "reason_codes": [contract_mod.CONSOLIDATED_SUPPORT],
+                            "consolidation": consolidation})
+                existing = [m for m in self.memory.list_items()
+                            if str((m.get("scope") or {}).get("namespace") or "default") == namespace]
                 continue
             injectable = [m for m in existing if m.get("status") in ("active", "monitored")]
             conflict_ids = check_conflict(raw, injectable)
+            for rel in consolidation["relations"]:
+                if rel["relation"] in ("conflicts", "supersedes") \
+                        and rel["target_id"] not in conflict_ids:
+                    conflict_ids.append(rel["target_id"])
             conflicts = [m for m in injectable if m["id"] in conflict_ids]
             if self.learning_mode == "review":
                 pid = self._store(raw, run_id, "pending_review",
@@ -173,6 +194,7 @@ class ProposalService:
                 raw, context=context, conflicts=conflicts)
             pid = self._store(raw, run_id, "pending_review",
                               {"valid": True, "problems": [], "conflicts": conflict_ids,
+                               "relations": consolidation["relations"],
                                "evidence_check": evidence_check, "contract": decision})
             gov = self._gov()
             if decision["action"] == "reject":
@@ -191,7 +213,8 @@ class ProposalService:
                                      scope={"reason": "被新试用记忆取代",
                                             "by_proposal": pid,
                                             "reason_codes": decision["reason_codes"]})
-            existing = self.memory.list_items()
+            existing = [m for m in self.memory.list_items()
+                        if str((m.get("scope") or {}).get("namespace") or "default") == namespace]
             out.append({"status": "monitored", "id": pid, "title": title,
                         "type": raw["type"], "conflicts": conflict_ids,
                         "memory_item_id": result["memory_item_id"],

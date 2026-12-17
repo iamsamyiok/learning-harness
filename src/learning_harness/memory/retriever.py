@@ -119,14 +119,18 @@ def is_expired(item: dict, now: datetime.datetime | None = None) -> bool:
 
 
 class Retriever:
-    RANKING_VERSION = "v3-2026-12-selective"
+    RANKING_VERSION = "v4-2026-12-hybrid"
 
     def __init__(self, repo, log_repo=None, min_relevance: float = 0.34,
-                 top_k: int = 5):
+                 top_k: int = 5, namespace: str = "default",
+                 embedding_scores: dict | None = None):
         self.repo = repo
         self.log_repo = log_repo
         self.min_relevance = min_relevance
         self.top_k = top_k
+        self.namespace = namespace or "default"
+        # 可选 embedding 信号 {item_id: 0~1}; 无 provider 时为空, 优雅降级
+        self.embedding_scores = embedding_scores or {}
 
     @staticmethod
     def smooth_utility(verified: int, regressions: int) -> float:
@@ -142,17 +146,25 @@ class Retriever:
                 scope_tools = set((it.get('scope') or {}).get('tools') or [])
                 if scope_tools and (scope_tools & tool_names):
                     tool_bonus = 0.3
+            from .advanced import recency_score, utility_score
             parts = {
                 "relevance": it.get("relevance", relevance(it, goal_text, task_type)),
+                "bm25": it.get("bm25", 0.0),
+                "embedding": self.embedding_scores.get(it.get("id"), 0.0),
+                "recency": recency_score(it.get("created_at")),
                 "evidence": EVIDENCE_SCORE.get(it.get("content", {}).get("evidence_level", "E1"), 0.4),
-                "utility": self.smooth_utility(it.get("verified_outcomes", 0) or 0,
-                                               it.get("regression_count", 0) or 0),
+                "utility": utility_score(it.get("verified_outcomes", 0) or 0,
+                                         it.get("regression_count", 0) or 0,
+                                         it.get("usage_count", 0) or 0,
+                                         len(it.get("support_runs", []) or [])),
                 "support": 1.0 if len(it.get("support_runs", [])) >= 3 else 0.3,
                 "risk_penalty": 0.5 if (it.get("regression_count", 0) or 0) > 0 else 0.0,
             }
-            score = (0.40 * parts["relevance"] + 0.25 * parts["evidence"]
+            score = (0.32 * parts["relevance"] + 0.18 * parts["bm25"]
+                     + 0.10 * parts["embedding"] + 0.05 * parts["recency"]
+                     + 0.18 * parts["evidence"]
                      + tool_bonus
-                     + 0.15 * parts["utility"] + 0.20 * parts["support"] - parts["risk_penalty"])
+                     + 0.12 * parts["utility"] + 0.15 * parts["support"] - parts["risk_penalty"])
             ranked.append({**it, "score": round(score, 3), "score_parts": parts})
         ranked.sort(key=lambda x: (-x["score"], x.get("created_at", "")))
         return ranked
@@ -160,7 +172,8 @@ class Retriever:
     def retrieve(self, goal_text: str, task_type: str | None = None,
                  budget_chars: int = 3000, run_id: str = "",
                  tool_names: set | None = None,
-                 query: str | None = None) -> dict:
+                 query: str | None = None,
+                 namespace: str | None = None) -> dict:
         injected, skipped = [], []
         used = 0
         try:
@@ -175,7 +188,12 @@ class Retriever:
             if query:
                 fts_ids = {r["item_id"] for r in self.repo.search_fts(query)}
             candidates = []
+            want_ns = namespace or self.namespace
             for it in items:
+                item_ns = str((it.get("scope") or {}).get("namespace") or "default")
+                if item_ns != want_ns:
+                    skipped.append({"id": it["id"], "reason": "namespace_mismatch"})
+                    continue
                 if it.get("status") not in ("active", "monitored"):
                     skipped.append({"id": it["id"], "reason": "not_injectable"})
                 elif is_expired(it):
@@ -194,15 +212,24 @@ class Retriever:
                                         "relevance": rel})
                     else:
                         candidates.append({**it, "relevance": rel})
+            # 混合检索: BM25 词项信号与选择性相关分融合(对标 Mem0/Zep 多信号)
+            from .advanced import bm25_scores
+            docs = [f"{c.get('title','')} {(c.get('content') or {}).get('content','')}"
+                    for c in candidates]
+            for cand, bm in zip(candidates, bm25_scores(goal_text, docs)):
+                cand["bm25"] = bm
+                cand["relevance"] = round(min(1.0, 0.75 * cand["relevance"] + 0.25 * bm), 3)
             ranked = self.rank(candidates, goal_text, tool_names=tool_names,
                                task_type=task_type)
             for rank_i, it in enumerate(ranked):
                 if rank_i >= self.top_k:
                     skipped.append({"id": it["id"], "reason": "top_k"})
                     continue
-                block = self.format_item(it)
-                if used + len(block) <= budget_chars:
-                    injected.append({**it, "block": block})
+                remaining = budget_chars - used
+                block, detail = self.format_item(it, max_chars=remaining)
+                if block and len(block) <= remaining:
+                    injected.append({**it, "block": block, "detail_level": detail,
+                                     "injection_chars": len(block)})
                     used += len(block)
                 else:
                     skipped.append({"id": it["id"], "reason": "budget"})
@@ -217,6 +244,7 @@ class Retriever:
             return {"injected": [], "skipped": skipped, "budget_used": 0,
                     "error": f"{type(e).__name__}: {e}", "ranking_version": self.RANKING_VERSION}
         return {"injected": injected, "skipped": skipped, "budget_used": used,
+                "injection_cost_chars": used,
                 "ranking_version": self.RANKING_VERSION}
 
     @staticmethod
@@ -225,14 +253,37 @@ class Retriever:
         return bool(cap) and (item.get("usage_count", 0) or 0) >= int(cap)
 
     @staticmethod
-    def format_item(it: dict) -> str:
+    def format_item(it: dict, max_chars: int | None = None):
+        """分级注入: 预算充足给全文, 紧张给压缩摘要(标题/证据/技能步骤优先保留)。
+        无 max_chars 时保持旧行为返回 str; 有预算时返回 (block, detail_level)。"""
+        content = it.get("content", {}) or {}
+        verified = it.get("verified_outcomes", 0) or 0
+        regressions = it.get("regression_count", 0) or 0
         meta = ", ".join(x for x in [
             it.get("item_type"),
             "试用" if it.get("status") == "monitored" else "",
-            it.get("content", {}).get("evidence_level", ""),
-            f"验证通过 {it.get('verified_outcomes', 0)} 次" if it.get("verified_outcomes") else "",
+            content.get("evidence_level", ""),
+            f"验证通过 {verified} 次" if verified else "",
+            f"成功率 {verified}/{verified + regressions}" if (verified + regressions) else "",
         ] if x)
-        return f"- [{meta}] {it.get('title', '')}: {it.get('content', {}).get('content', '')}"
+        body = str(content.get("content", ""))
+        skill = content.get("skill") or {}
+        steps = skill.get("steps") or []
+        if steps:
+            seq = " → ".join(str(s.get("tool", "")) for s in steps if isinstance(s, dict))
+            if seq:
+                body = f"{body} [技能步骤: {seq}]"
+        block = f"- [{meta}] {it.get('title', '')}: {body}"
+        if max_chars is None:
+            return block
+        if len(block) <= max_chars:
+            return block, "full"
+        if max_chars < 60:
+            return "", "none"
+        from .advanced import compress_text
+        prefix = f"- [{meta}] {it.get('title', '')}: "
+        compressed, _ = compress_text(body, max(40, max_chars - len(prefix)))
+        return prefix + compressed, "summary"
 
     @classmethod
     def to_prompt_message(cls, retrieval: dict) -> dict | None:

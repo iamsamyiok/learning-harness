@@ -34,6 +34,12 @@ TRIAL_EXPIRED = "CONTRACT_TRIAL_EXPIRED"
 REGRESSION_ROLLBACK = "CONTRACT_REGRESSION_ROLLBACK"
 BENCHMARK_REGRESSION = "CONTRACT_BENCHMARK_REGRESSION"
 BENCHMARK_PROMOTED = "CONTRACT_BENCHMARK_PROMOTED"
+MEMORY_POISON = "CONTRACT_MEMORY_POISON"
+SECRET_IN_CANDIDATE = "CONTRACT_SECRET_IN_CANDIDATE"
+PII_IN_CANDIDATE = "CONTRACT_PII_IN_CANDIDATE"
+LOW_UTILITY = "CONTRACT_LOW_UTILITY"
+HIGH_UTILITY = "CONTRACT_HIGH_UTILITY"
+CONSOLIDATED_SUPPORT = "CONTRACT_CONSOLIDATED_SUPPORT"
 
 HIGH_RISK_TOOLS = {"shell.run", "shell.run_bg", "shell.poll", "freehand.delegate_task"}
 _BROAD_VALUES = {"*", "all", "any", "general", "everything", "全部", "所有", "通用", "任意"}
@@ -96,6 +102,19 @@ def evaluate_candidate(raw: dict, *, context: dict | None = None,
                        f"来源运行验收未通过, {ptype} 类候选不自动发布"
                        "(failure_pattern/constraint 可以)")
 
+    # 条款 4a: 记忆投毒/隐私防护(对标 MINJA 等投毒研究)——密钥/PII/注入指令
+    # 一律拒绝且不回显原文; 记忆是长期注入面, 写入侧必须比普通输入更严。
+    from ..memory.advanced import scan_poison
+    findings = scan_poison(text)
+    if findings:
+        cats = {f["category"] for f in findings}
+        code = (SECRET_IN_CANDIDATE if "secret" in cats else
+                PII_IN_CANDIDATE if "pii" in cats else MEMORY_POISON)
+        kinds = ", ".join(sorted({f["kind"] for f in findings}))
+        return _reject([code], scope,
+                       f"候选含投毒/隐私风险({kinds}), 合同直接拒绝且不保存原文",
+                       risk="high")
+
     # 条款 4: 高风险内容 / 工具
     for risk, pattern in _RISK_PATTERNS:
         for m in pattern.finditer(text):
@@ -135,6 +154,8 @@ def evaluate_candidate(raw: dict, *, context: dict | None = None,
             scope.pop("tools", None)
     if len(_scope_values(scope, "task_types")) > 5 or len(kept_tools) > 8:
         return _reject([SCOPE_TOO_BROAD], scope, "scope 覆盖的任务类型/工具过多")
+    if scope.get("namespace"):
+        scope["namespace"] = str(scope["namespace"]).strip()[:80] or "default"
     specific = (_scope_values(scope, "task_types") or _scope_values(scope, "tools")
                 or _scope_values(scope, "keywords") or _scope_values(scope, "preconditions"))
     if not specific:

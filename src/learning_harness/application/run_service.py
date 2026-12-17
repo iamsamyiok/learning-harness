@@ -160,7 +160,8 @@ class Harness:
         self.retrieval_logs = RetrievalLogRepo(self.db)
         self.retriever = Retriever(self.memory, self.retrieval_logs,
                                    min_relevance=cfg.memory_min_relevance,
-                                   top_k=cfg.memory_top_k)
+                                   top_k=cfg.memory_top_k,
+                                   namespace=getattr(cfg, "memory_namespace", "default"))
         self.governance = GovernanceService(
             self.proposals, self.memory, self.approvals,
             contract_cfg={k: getattr(cfg, k) for k in
@@ -432,7 +433,8 @@ class Harness:
             reflection, rid,
             context={"passed": evaluation.get("passed"),
                      "outcome": evaluation.get("outcome"),
-                     "task_type": task_type or ""})
+                     "task_type": task_type or "",
+                     "namespace": getattr(self.cfg, "memory_namespace", "default")})
         for o in outcomes:
             recorder("proposal.created",
                      {k: v for k, v in o.items() if k not in ("problems", "decision")})

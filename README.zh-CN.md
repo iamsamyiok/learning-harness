@@ -252,6 +252,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `proposals` · `--all` | 查看学习候选的合同决定与原因码 |
 | `approve ID` · `reject ID` · `revoke ID` | 可选手动干预 / 紧急撤销（不在默认流程里） |
 | `memory` · `--status monitored\|active` | 查看试用/正式记忆库（证据等级、使用情况） |
+| `health` | 学习健康指标 JSON（准入率、拒绝原因、晋级/回滚、效用分布） |
 | `rollback 记忆ID --reason` · `retire 记忆ID` | 停止注入某条记忆 |
 | `promote 记忆ID --to E2\|E3\|E4 [--experiment 编号]` | 提升证据等级 |
 | `runs` · `show 运行ID` | 运行记录 · 完整事件时间线 |
@@ -298,6 +299,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `reflection_enabled` / `reflection_max_calls` | true / 3 | 运行后的反思 |
 | `memory_budget_chars` | 3000 | 单次运行最多注入的记忆字符数 |
 | `memory_top_k` / `memory_min_relevance` | 5 / 0.34 | 选择性检索：最多注入条数与相关性阈值 |
+| `memory_namespace` | `default` | 命名空间隔离：只注入/合并同命名空间记忆 |
 | `learning_mode` | `contract` | `contract`=自动合同准入（默认）；`review`=旧版人工审批队列 |
 | `contract_trial_max_injections` / `contract_trial_ttl_days` | 5 / 30 | 试用记忆注入上限与有效期 |
 | `contract_promote_verified` / `contract_rollback_regressions` | 3 / 2 | 自动晋级与自动回滚阈值 |
@@ -310,7 +312,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 
 逐模块明细见 [`docs/implementation-status.md`](docs/implementation-status.md)。概要：
 
-**已实现且被测试覆盖**——受控执行循环；权限引擎与工具审批门；确定性验收；轨迹与反思；证据校验；自动学习合同（试用准入、带原因码拒绝、自动晋级、回归/benchmark 自动回滚、审计日志；手动批准/拒绝/撤销/回滚/退役/晋级作为干预保留）；选择性记忆检索（阈值/条数/预算与未注入原因）；配对基准实验、保守结论与种子难任务；不重放的崩溃恢复；脱敏导出；校验过的备份 / 恢复；命令行；本地网页界面与 HTTP 接口；密钥卫生。
+**已实现且被测试覆盖**——受控执行循环；权限引擎与工具审批门；确定性验收；轨迹与反思；证据校验；自动学习合同（试用准入、带原因码拒绝、自动晋级、回归/benchmark 自动回滚、审计日志；手动批准/拒绝/撤销/回滚/退役/晋级作为干预保留）；混合选择性检索（相关性+BM25+时近+信用效用，阈值/条数/预算与未注入原因）；配对基准实验、保守结论与种子难任务；不重放的崩溃恢复；脱敏导出；校验过的备份 / 恢复；命令行；本地网页界面与 HTTP 接口；密钥卫生；巩固关系（supports/conflicts/supersedes）；信用分配；成功轨迹技能库；记忆投毒/隐私拒绝；命名空间隔离；Python SDK（`learning_harness.sdk.LearningHarness`）；学习健康指标（`health` 命令）；benchmark 纵向指标。
 
 **仓库里有、但尚未接入命令行或界面（实验性）**——向量检索接口（未捆绑嵌入模型）、影子策略、工作区快照、回归检测、流式（SSE）客户端、失败模式的批量归纳。
 

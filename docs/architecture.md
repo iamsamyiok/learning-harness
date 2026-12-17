@@ -98,12 +98,12 @@ Retrieval: load `active` + trial (`monitored`) items → drop expired/exhausted 
 
 - With an explicit `--task-type`, `task_types` must contain it. Without one, scope keywords are matched against the goal text.
 - Ranking keeps the dimensions separate instead of collapsing them into one "trust" number:
-  `score = 0.40·relevance + 0.25·evidence + 0.15·utility + 0.20·support − risk_penalty`
-  with `utility = (verified + 1) / (verified + regressions + 2)` (0.5 when nothing is recorded), and `risk_penalty = 0.5` after any observed regression.
+  `score = 0.32·relevance + 0.18·bm25 + 0.10·embedding + 0.05·recency + 0.18·evidence + 0.12·utility + 0.15·support − risk_penalty`
+  (hybrid multi-signal ranking aligned with Mem0/Zep; embedding signal is optional and degrades to zero without a provider), with credit-assignment utility from `memory/advanced.py` (Beta-smoothed, regression-weighted; 0.5 when nothing is recorded), and `risk_penalty = 0.5` after any observed regression. Namespace isolation (`memory_namespace`) filters before ranking; tiered compression fits injected blocks into the character budget (full → summary).
 - Injected text is wrapped in `<untrusted_memory>` and introduced as reference, not instruction.
 - "Injected", "verified after injection" and "independent support runs" are three different counters.
 
-`memory/vector.py` defines a `VectorRetriever` interface with a full-text fallback; no embedding provider is bundled.
+`memory/vector.py` defines a `VectorRetriever` interface with a full-text fallback; no embedding provider is bundled. `memory/advanced.py` holds the top-tier alignment layer: poisoning/privacy scan, consolidation relations (supports/conflicts/supersedes), credit assignment, compression, health metrics and longitudinal reports. `learning/skill_library.py` distils procedural skills from successful trajectories (Voyager-style, contract-governed); `sdk.py` exposes `LearningHarness` for programmatic use.
 
 ## Evaluation (`evaluation/`)
 
