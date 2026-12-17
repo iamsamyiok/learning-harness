@@ -19,6 +19,10 @@ def compute_all_metrics(runs: list[dict]) -> dict:
     verified = sum(1 for r in runs if r.get("passed") is True)
     errors = Counter(r["error_code"] for r in runs if r.get("error_code"))
     latencies = [r["latency_ms"] for r in runs if isinstance(r.get("latency_ms"), (int, float))]
+    prompt_tokens = [r["prompt_tokens"] for r in runs
+                     if isinstance(r.get("prompt_tokens"), (int, float))]
+    completion_tokens = [r["completion_tokens"] for r in runs
+                         if isinstance(r.get("completion_tokens"), (int, float))]
     cached = [r.get("cached_tokens") for r in runs]
     known_cached = [c for c in cached if isinstance(c, int)]
     return {
@@ -29,6 +33,11 @@ def compute_all_metrics(runs: list[dict]) -> dict:
         "verified_rate": round(verified / total, 3),
         "repeat_errors": {k: v for k, v in errors.items() if v > 1},
         "avg_latency_ms": round(sum(latencies) / len(latencies), 1) if latencies else None,
+        "avg_prompt_tokens": (round(sum(prompt_tokens) / len(prompt_tokens), 1)
+                              if prompt_tokens else None),
+        "total_prompt_tokens": int(sum(prompt_tokens)) if prompt_tokens else None,
+        "avg_completion_tokens": (round(sum(completion_tokens) / len(completion_tokens), 1)
+                                  if completion_tokens else None),
         "memory_injected_runs": sum(1 for r in runs if r.get("memory_injected")),
         "cached_tokens": (f"{sum(known_cached)}/{sum(r.get('prompt_tokens') or 0 for r in runs)}"
                           if known_cached else "unknown"),

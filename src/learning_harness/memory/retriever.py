@@ -73,9 +73,12 @@ def scope_applies(scope: dict, goal_text: str, task_type: str | None) -> bool:
 # 目标文本 → 隐含工具: "创建文件" 虽没写工具名, 也与 workspace.write_file 相关。
 _IMPLIED = [
     (("创建", "写入", "写", "create", "write", "保存", "save"), "workspace.write_file"),
-    (("读取", "读", "查看", "read", "open"), "workspace.read_file"),
+    (("读取", "读", "查看", "检查", "确认", "read", "open", "check"), "workspace.read_file"),
     (("列出", "清单", "目录", "list"), "workspace.list_files"),
-    (("修改", "编辑", "替换", "edit", "replace", "更新"), "workspace.edit"),
+    # 插入/添加/确保类目标同样隐含编辑: 2026-12-17 实测 preserve_header_footer 与
+    # idempotent_marker 因目标无隐含工具词, 相关记忆一条未注入。
+    (("修改", "编辑", "替换", "更新", "插入", "添加", "追加", "确保",
+      "edit", "replace", "insert", "append", "ensure"), "workspace.edit"),
     (("搜索", "查找", "grep", "search", "find"), "workspace.grep"),
     (("计算", "calculate", "compute"), "calculator"),
     (("网页", "网站", "fetch", "url", "http"), "web.fetch"),
@@ -141,7 +144,7 @@ def is_expired(item: dict, now: datetime.datetime | None = None) -> bool:
 class Retriever:
     RANKING_VERSION = "v5-2026-12-hybrid-core"
 
-    def __init__(self, repo, log_repo=None, min_relevance: float = 0.34,
+    def __init__(self, repo, log_repo=None, min_relevance: float = 0.45,
                  top_k: int = 5, namespace: str = "default",
                  embedding_scores: dict | None = None,
                  embedding_mode: str = "hash",
@@ -253,6 +256,22 @@ class Retriever:
             for cand, bm in zip(candidates, bm25_scores(goal_text, docs)):
                 cand["bm25"] = bm
                 cand["relevance"] = round(min(1.0, 0.75 * cand["relevance"] + 0.25 * bm), 3)
+            # 阈值必须对融合后的相关分再判一次: 通用 file_task 记忆融合前 0.55
+            # (任务类型+隐含工具) 过阈值, 融合后地板约 0.413, 此前不再过滤,
+            # 于是 top_k 总被无关记忆填满(2026-12-17 实测候选组 +38% prompt tokens)。
+            # 例外: 相关性最高的一条即使略低于阈值也保留 —— 它是当前最相关的
+            # 试用记忆, 学习闭环靠它完成首次注入验证; 被砍的是填满 top_k 的其余地板记忆。
+            best_id = max(candidates, key=lambda c: c["relevance"])["id"] if candidates else None
+            kept = []
+            for cand in candidates:
+                if cand["relevance"] < self.min_relevance and cand["id"] != best_id:
+                    skipped.append({"id": cand["id"], "reason": "low_relevance",
+                                    "relevance": cand["relevance"]})
+                else:
+                    kept.append(cand)
+            candidates = kept
+            docs = [f"{c.get('title','')} {(c.get('content') or {}).get('content','')}"
+                    for c in candidates]
             emb_scores = dict(self.embedding_scores)
             if self.embedding_mode == "hash" and candidates:
                 # 规模保护: 只对初筛 top-50 算向量信号, 其余为 0(千级记忆时

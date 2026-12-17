@@ -315,7 +315,7 @@ Add a numbered suffix (`file_exists_2`) to use a kind more than once. All checks
 | `run_timeout_s` / `tool_timeout_s` | 1800 / 120 | Wall-clock limits |
 | `reflection_enabled` / `reflection_max_calls` | true / 3 | Reflection after runs |
 | `memory_budget_chars` | 3000 | Max memory text injected per run |
-| `memory_top_k` / `memory_min_relevance` | 5 / 0.34 | Selective retrieval: max injected memories and relevance threshold |
+| `memory_top_k` / `memory_min_relevance` | 5 / 0.45 | Selective retrieval: max injected memories and relevance threshold |
 | `memory_namespace` | `default` | Namespace isolation: only same-namespace memories are injected or consolidated |
 | `learning_mode` | `contract` | `contract` = automatic admission (default); `review` = legacy human approval queue |
 | `contract_trial_max_injections` / `contract_trial_ttl_days` | 5 / 30 | Trial memory injection cap and time-to-live |

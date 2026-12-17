@@ -603,7 +603,8 @@ def _print_experiment(result: dict) -> None:
     print("\n═══ 配对实验结果 ═══")
     for phase, key in (("无记忆(baseline)", "baseline"), ("有记忆(candidate)", "candidate")):
         m = report[key]
-        print(f"  {phase}: 通过 {m['verified']}/{m['total']} · 平均 {m['avg_latency_ms']} ms")
+        print(f"  {phase}: 通过 {m['verified']}/{m['total']} · 平均 {m['avg_latency_ms']} ms"
+              f" · 平均 prompt tokens {m.get('avg_prompt_tokens')}")
     print(f"  样本量: {report['sample_size']}")
     provider_errors = result.get("provider_errors") or {}
     if provider_errors.get("retried_then_ok"):

@@ -301,7 +301,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `run_timeout_s` / `tool_timeout_s` | 1800 / 120 | 墙钟时限 |
 | `reflection_enabled` / `reflection_max_calls` | true / 3 | 运行后的反思 |
 | `memory_budget_chars` | 3000 | 单次运行最多注入的记忆字符数 |
-| `memory_top_k` / `memory_min_relevance` | 5 / 0.34 | 选择性检索：最多注入条数与相关性阈值 |
+| `memory_top_k` / `memory_min_relevance` | 5 / 0.45 | 选择性检索：最多注入条数与相关性阈值 |
 | `memory_namespace` | `default` | 命名空间隔离：只注入/合并同命名空间记忆 |
 | `learning_mode` | `contract` | `contract`=自动合同准入（默认）；`review`=旧版人工审批队列 |
 | `contract_trial_max_injections` / `contract_trial_ttl_days` | 5 / 30 | 试用记忆注入上限与有效期 |

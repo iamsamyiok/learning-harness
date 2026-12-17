@@ -1,6 +1,6 @@
 # Benchmark results
 
-**Published result (2026-12-12): no detectable effect — the bundled tasks are too easy for the model tested.** The agent passed 30 of 30 runs *without* memory and 30 of 30 runs *with* memory. This is not evidence that memory helps. It is also not evidence that memory is useless: the no-memory group was already at 100 %, so there was nothing left to improve.
+**Published results (2026-12-12 and 2026-12-17): no detectable effect — both task sets are too easy for the models tested.** The agent passed 30 of 30 runs *without* memory and 30 of 30 runs *with* memory. This is not evidence that memory helps. It is also not evidence that memory is useless: the no-memory group was already at 100 %, so there was nothing left to improve.
 
 ## Experiment 1 — 2026-12-12
 
@@ -69,6 +69,90 @@ What the experiment does establish is narrower: seed → propose → approve →
 ### Note on the code used
 
 The experiment ran on the development tree that was released as v0.1.1. Two source files were edited after the paired phase had started, and neither changes how runs are executed or counted: `main.py` (progress output is now flushed line by line) and `evaluation/metrics.py` (the ceiling verdict above; pass rates and the delta are computed as before).
+
+## Experiment 2 — 2026-12-17 (AMD Token Factory, Hy4-flash, hard task set)
+
+**Ceiling again — but now on the harder seeded set, with a different model.**
+Baseline passed 58/60, candidate 60/60. The verdict printed by the command:
+
+```text
+无记忆(baseline): 通过 58/60 · 平均 24918.8 ms
+有记忆(candidate): 通过 60/60 · 平均 22001.8 ms
+样本量: 60
+结论: 天花板: 无记忆组通过率已达 97%, 没有提升空间 —— 这组任务对这个模型太简单, 测不出记忆的作用(既不能说有效, 也不能说没用); 换更难或验收更严的任务再测
+```
+
+| Item | Value |
+|---|---|
+| Date | 2026-12-17 (UTC+8), seed + paired phase |
+| Provider · model | AMD Token Factory · `Hy4-flash` (echo `self-dploy/Hy4-flash`), thinking disabled via the local proxy (disclosed; reasoning otherwise consumes `max_tokens`) |
+| Tasks | `benchmarks/benchmark_tasks_hard.json`, 12 tasks with seed files |
+| Command | `learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5 --gap 2` |
+| Seed | 12/12 verified success; contract approved 11 proposals, rejected 2; memories active 5 / monitored 4 / superseded 2 |
+| Paired samples | 60 (12 tasks × 5 repeats) |
+| Candidate runs injecting ≥1 memory | 50 / 60 (10 tasks × 5 memories each; `preserve_header_footer` and `idempotent_marker` injected 0) |
+| Provider errors retried / unresolved | 0 / 0 — `valid: true` |
+| Prompt tokens per run | baseline 6,668 · candidate 9,194 (+38 %) |
+| Latency | mean baseline 24.9 s · candidate 22.0 s; median baseline 17.1 s · candidate 19.6 s (baseline mean is skewed by two ~218 s provider-latency outliers) |
+| Failures | baseline only: `count_errors_in_log` 1/5, `date_arithmetic_fixed` 1/5 — model errors, no provider error codes |
+
+Full sanitized execution record:
+[`benchmarks/records/2026-12-17-amd-hy4-flash-round1.json`](../benchmarks/records/2026-12-17-amd-hy4-flash-round1.json)
+and the paired log beside it.
+
+### What this result says
+
+- **Still no measurable learning effect, and still a ceiling.** 58/60 without
+  memory leaves almost no room; 60/60 with memory proves neither benefit nor
+  harm. A public effectiveness claim still needs a task set where the
+  no-memory group fails materially more often, plus a second model.
+- **Memory cost is now the clearest signal.** Candidate runs used +38 %
+  prompt tokens, +0.45 model calls and +0.67 tool calls per run, and were
+  slower at the median. Retrieval filled top-k with generic read-back rules:
+  the relevance floor for same-task-type memories was ≈0.413 after BM25
+  blending, above the old 0.34 threshold, so unrelated memories were
+  injected into 10 of 12 tasks. Two tasks whose goals contain no implied-tool
+  words injected nothing, including the one memory written for them.
+- **Harness bugs found by this run and fixed** (see CHANGELOG): `health`
+  crashed on real audit-scope shapes; benchmark runs could not overwrite seed
+  files in non-interactive mode; benchmark records dropped token usage and
+  task type; retrieval threshold was not re-applied after BM25 blending
+  (default threshold now 0.45, best candidate still kept); implied-tool
+  vocabulary missed insert/ensure goals.
+
+## Experiment 3 — 2026-12-17 round 2 (same provider/model, fixed harness)
+
+After the round-1 fixes (retrieval threshold re-applied after BM25 blending,
+default `memory_min_relevance` 0.45, implied-tool vocabulary extended,
+benchmark token/task-type recording), the same experiment was rerun from a
+fresh seed. Seed: 11/12 verified success (`rounding_half_up` failed);
+contract approved 11, rejected 2. The first paired attempt was interrupted
+by a runtime restart at 96/120 runs and discarded; the record below is the
+full rerun (2 transient provider errors retried successfully, `valid: true`).
+
+```text
+无记忆(baseline): 通过 58/60 · 平均 18977.6 ms · 平均 prompt tokens 6931.8
+有记忆(candidate): 通过 59/60 · 平均 22116.0 ms · 平均 prompt tokens 7296.1
+样本量: 60
+结论: 天花板: 无记忆组通过率已达 97%, 没有提升空间 —— 这组任务对这个模型太简单, 测不出记忆的作用(既不能说有效, 也不能说没用); 换更难或验收更严的任务再测
+```
+
+| Metric | Round 1 | Round 2 |
+|---|---|---|
+| Baseline pass | 58/60 | 58/60 |
+| Candidate pass | 60/60 | 59/60 |
+| Candidate runs injecting ≥1 memory | 50/60 | 60/60 |
+| Memories injected per candidate run | ≈4.2 (usually top-k 5) | ≈1–2 (5 only on `grep_then_edit`) |
+| Prompt tokens/run, baseline → candidate | 6,668 → 9,194 (+38 %) | 6,932 → 7,296 (+5 %) |
+| Median latency, baseline → candidate | 17.1 s → 19.6 s | 14.8 s → 15.2 s |
+| Failures | baseline: count/date 1 each | date arithmetic: baseline 2, candidate 1 |
+
+The retrieval fix removed most of the memory token overhead (+38 % → +5 %)
+and every candidate run now injects at least one memory, including the two
+tasks that injected none in round 1. The verdict is unchanged: ceiling.
+`date_arithmetic_fixed` failures in both conditions are model arithmetic
+errors, not provider or harness errors. Full sanitized record:
+[`benchmarks/records/2026-12-17-amd-hy4-flash-round2.json`](../benchmarks/records/2026-12-17-amd-hy4-flash-round2.json).
 
 ## What would make the next experiment informative
 
