@@ -97,8 +97,12 @@ class Database:
         self._lock = threading.RLock()
         self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
-        self._configure()
-        self.migrate()
+        try:
+            self._configure()
+            self.migrate()
+        except Exception:
+            self.conn.close()  # 迁移失败不泄漏连接(Windows 下会锁住文件)
+            raise
 
     def _configure(self) -> None:
         self.conn.execute("PRAGMA journal_mode=WAL")
@@ -152,8 +156,12 @@ class Database:
         with self._lock:
             self.conn = sqlite3.connect(self.path, check_same_thread=False)
             self.conn.row_factory = sqlite3.Row
-            self._configure()
-            self.migrate()  # 恢复旧备份后自动补齐新迁移
+            try:
+                self._configure()
+                self.migrate()  # 恢复旧备份后自动补齐新迁移
+            except Exception:
+                self.conn.close()
+                raise
 
     def integrity_ok(self) -> bool:
         with self._lock:

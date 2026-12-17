@@ -306,6 +306,8 @@ async def test_benchmark_runner_seeds_and_disposes_on_regression(cfg, tmp_path):
         async def execute(self, goal, acceptance, task_type, use_memory, learn, workspace):
             seeded = Path(workspace, "config.ini").read_text(encoding="utf-8")
             assert "timeout = 30" in seeded          # 种子文件已写入独立工作区
+            # 逐字节一致: Windows 上种子换行不被翻译成 CRLF
+            assert Path(workspace, "config.ini").read_bytes() == b"timeout = 30\n"
             return {"passed": not use_memory, "latency_ms": 1, "error_code": "",
                     "memory_injected": [mid] if use_memory else []}
 

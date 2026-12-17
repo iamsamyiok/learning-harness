@@ -94,6 +94,10 @@ def test_old_database_upgrades_and_future_schema_rejected(tmp_path):
     db.close()
     with pytest.raises(RuntimeError, match="高于本程序支持"):
         Database(str(path))
+    # 迁移失败必须关连接, 否则 Windows 下文件被锁住无法移动/删除
+    moved = tmp_path / "old-moved.db"
+    path.rename(moved)
+    moved.rename(path)
 
 
 def test_concurrent_writers_and_backup_restore_roundtrip(tmp_path):
@@ -112,7 +116,8 @@ def test_concurrent_writers_and_backup_restore_roundtrip(tmp_path):
     [th.start() for th in threads]
     [th.join() for th in threads]
     assert not errors and len(db.query("SELECT id FROM tasks")) == 120
-    mgr = BackupManager(db, str(tmp_path / "backups"))
+    # 备份目录含空格与 #: verify_backup 的 SQLite URI 必须正确编码(Windows 路径)
+    mgr = BackupManager(db, str(tmp_path / "back ups #1"))
     info = mgr.backup()
     db.execute("DELETE FROM tasks")
     assert db.query("SELECT id FROM tasks") == []
@@ -180,8 +185,12 @@ def test_cli_lang_json_and_curriculum(tmp_path, monkeypatch, capsys):
 
 
 def test_examples_are_runnable():
+    # 模拟 Windows 英文版控制台(cp1252): 示例打印中文 JSON 不能崩溃,
+    # 输出按 UTF-8 解码(CI 抓到的真实失败)。
+    import os
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
     for name in ("sdk_quickstart.py", "contract_demo.py", "benchmark_demo.py"):
         r = subprocess.run([sys.executable, str(ROOT / "examples" / name)],
-                           capture_output=True, text=True, timeout=60,
-                           cwd=ROOT)
+                           capture_output=True, text=True, encoding="utf-8",
+                           timeout=60, cwd=ROOT, env=env)
         assert r.returncode == 0, (name, r.stdout, r.stderr)

@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Windows CI: examples now reconfigure stdout/stderr to UTF-8 (printing Chinese curriculum JSON crashed under a cp1252 console); backup verification builds its SQLite URI via `Path.as_uri()` so Windows paths with spaces/`#` verify correctly; a failed database migration no longer leaks the connection (which locked the file on Windows); benchmark seed files are written with `newline="\n"` so seeded content is byte-identical across platforms.
 - Export redaction no longer leaks grouped secret patterns (e.g. `ghp_…` tokens were partially preserved); redaction now covers GitHub/AWS/Slack tokens, private keys, email/phone PII and nested JSON strings.
 - Web API can no longer widen the authorised workspace via the `workspace` field; security headers added; run-list limit clamped.
 - Retrieval performance at 2,000 memories: hash embedding limited to preliminary top-50, tokenisation cached, relevance no longer eagerly recomputed in ranking.

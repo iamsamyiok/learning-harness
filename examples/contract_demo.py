@@ -2,6 +2,13 @@
 
 Run: python examples/contract_demo.py
 """
+import sys as _sys
+for _stream in (_sys.stdout, _sys.stderr):  # Windows cp1252 控制台打印中文不崩溃
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 import tempfile
 
 from learning_harness.sdk import LearningHarness

@@ -115,4 +115,5 @@ def _seed_workspace(ws_dir: str, seed_files: dict) -> None:
     for rel, content in seed_files.items():
         target = resolve_in_workspace(ws_dir, str(rel))
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(str(content), encoding="utf-8")
+        # newline="\n": 种子内容逐字节一致, Windows 上不被翻译成 CRLF
+        target.write_text(str(content), encoding="utf-8", newline="\n")

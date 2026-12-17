@@ -7,6 +7,7 @@ import hashlib
 import os
 import shutil
 import sqlite3
+from pathlib import Path
 
 from ..core import errors
 from .database import Database
@@ -28,7 +29,9 @@ def verify_backup(path: str, expected_sha256: str | None = None) -> dict:
     if expected_sha256 and digest != expected_sha256:
         raise errors.BACKUP_INVALID("备份文件校验和不匹配")
     try:
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        # Path.as_uri 正确处理 Windows 盘符/反斜杠与空格/# 等特殊字符;
+        # 手拼 f"file:{path}" 在 Windows 路径下会解析失败或打开错误文件。
+        conn = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
     except sqlite3.Error as e:
         raise errors.BACKUP_INVALID(f"无法打开备份: {e}")
     try:
