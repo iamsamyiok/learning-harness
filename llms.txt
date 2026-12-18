@@ -2,7 +2,7 @@
 
 > A local-first agent harness (Python 3.11+, SQLite, MIT) in which **learning is governed by an automatic contract, not a human approval queue**. It runs tasks through any OpenAI-compatible Chat Completions endpoint (free tiers included), verifies results with deterministic acceptance criteria instead of trusting the model, reflects on the trajectory, and admits learning candidates as capped **trial memories** only when the contract is satisfied (verified run, real evidence refs, specific scope, low risk); otherwise they are auto-rejected with reason codes. Memory is evidence-graded (E0–E4), versioned and rollback-able. Whether memory helps is measured by a paired benchmark that refuses to overstate weak evidence.
 >
-> Repository: https://github.com/iamsamyiok/learning-harness · License: MIT · Status: alpha (v0.6.0) · Author: iamsamyiok
+> Repository: https://github.com/iamsamyiok/learning-harness · License: MIT · Status: alpha (v0.7.0) · Author: iamsamyiok
 
 ## When to use it
 
@@ -81,6 +81,8 @@ learning-harness memory                      # list memory with evidence grade a
 learning-harness tune                      # contract self-tuning proposal (bounded, small-step)
 learning-harness tune --apply              # apply with audit record
 learning-harness tune --rollback           # restore previous parameters
+learning-harness dashboard                 # learning dashboard JSON (learned/effective/avoided failures/token trend)
+learning-harness dashboard --html dashboard.html
 learning-harness health                      # learning-health metrics JSON (admission rate, rejection reasons, utility)
 learning-harness curriculum --out curriculum.json --max-tasks 8   # practice curriculum from failure patterns
 learning-harness memory --json --lang en     # machine-readable output, English core UI (also proposals/runs --json)
@@ -129,9 +131,9 @@ learning-harness serve --port 8765          # web UI + HTTP API on http://127.0.
 
 ## HTTP API (local only)
 
-Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/openapi.json`. Main endpoints: `GET /api/settings`, `GET /api/tools`, `GET /api/metrics`, `GET /api/health`, `GET /api/curriculum`, `GET|POST /api/runs`, `GET /api/runs/{id}` (+ `/events`, `/replay`), `POST /api/runs/{id}/cancel|resume|feedback`, `GET /api/proposals`, `POST /api/proposals/{id}/approve|reject|revoke`, `GET /api/memory`, `POST /api/memory/{id}/rollback|retire|promote`, `POST /api/export`.
+Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/openapi.json`. Main endpoints: `GET /api/settings`, `GET /api/tools`, `GET /api/metrics`, `GET /api/health`, `GET /api/curriculum`, `GET /api/dashboard`, `GET|POST /api/runs`, `GET /api/runs/{id}` (+ `/events`, `/replay`), `POST /api/runs/{id}/cancel|resume|feedback`, `GET /api/proposals`, `POST /api/proposals/{id}/approve|reject|revoke`, `GET /api/memory`, `POST /api/memory/{id}/rollback|retire|promote`, `POST /api/export`.
 
-## Known limitations (v0.6.0)
+## Known limitations (v0.7.0)
 
 - Core CLI/UI text is bilingual (`--lang zh|en`, config `language`); long-form tutorials are zh/en but not every string is localised.
 - Memory retrieval is hybrid keyword/BM25 plus a local deterministic hash-embedding signal (`memory_embedding: hash|off`); no neural embedding provider is bundled, so synonym generalisation is limited.

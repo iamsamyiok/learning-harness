@@ -18,7 +18,19 @@ with LearningHarness(data_dir="./data", namespace="my-project") as lh:
     lh.longitudinal_curve(rounds)   # M2: sample efficiency / forgetting / negative transfer
     lh.skills()
     lh.curriculum()
+    lh.forget(item_id, reason)      # M4: explicit invalidation (audited)
+    lh.restore(item_id)             # M4: undo a forget
+    lh.abstract(supersede=False)    # M4: merge abstraction via contract
+    lh.tune()                       # M5: bounded self-tuning proposal
+    lh.distill(...)                 # M5: skill distillation + tool credit
+    lh.credit_report()              # M5: per-memory/type credit
+    lh.dashboard()                  # M6: learning dashboard
 ```
+
+Methods added in 0.7.0 (M3–M6) are additive; `api_version` stays `"1"`.
+Memory `content.memory_type` is one of
+`fact|convention|procedure|error_lesson|preference` (legacy item types map
+onto these); memory status may be `invalidated` (forgotten, restorable).
 
 Compatibility policy:
 
@@ -48,7 +60,8 @@ Compatibility policy:
 Local only (`127.0.0.1`). Schema: `docs/openapi.json`, interactive docs at
 `/api/docs` when serving. Writes require `application/json` and a same-origin
 `Origin` when present; foreign hosts are rejected. Endpoints include
-`/api/health` and `/api/curriculum` alongside runs/proposals/memory.
+`/api/health`, `/api/curriculum`, `/api/dashboard` and
+`POST /api/memory/{id}/forget|restore` alongside runs/proposals/memory.
 
 ## Configuration
 

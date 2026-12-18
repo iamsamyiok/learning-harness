@@ -63,6 +63,7 @@ th{color:var(--text2);font-weight:600;font-size:12px}
   <button data-tab="runs" onclick="tab('runs')" data-zh="运行记录" data-en="Runs">运行记录</button>
   <button data-tab="proposals" onclick="tab('proposals')">学习候选 <span id="pendingBadge"></span></button>
   <button data-tab="memory" onclick="tab('memory')" data-zh="记忆库" data-en="Memory">记忆库</button>
+  <button data-tab="dashboard" onclick="tab('dashboard')" data-zh="学习仪表盘" data-en="Dashboard">学习仪表盘</button>
 </nav>
 
 <section id="tab-run">
@@ -97,6 +98,12 @@ th{color:var(--text2);font-weight:600;font-size:12px}
   </div>
 </section>
 
+<section id="tab-dashboard" class="hidden">
+  <div class="card"><h2 data-zh="学习仪表盘" data-en="Learning dashboard">学习仪表盘</h2>
+  <div class="meta">学到什么 · 生效记忆 · 避免重复失败 · token 趋势(过程指标, 学习收益由配对 benchmark 判定)</div>
+  <div id="dashboard"></div></div>
+</section>
+
 <section id="tab-memory" class="hidden">
   <div class="card"><h2 data-zh="记忆库" data-en="Memory">记忆库</h2><div id="memory"></div></div>
 </section>
@@ -116,7 +123,8 @@ const OUTCOME = p => p === true ? '<span class="tag ok">verified_success</span>'
 
 function tab(name){
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
-  ['run','runs','proposals','memory'].forEach(t => $('tab-' + t).classList.toggle('hidden', t !== name));
+  ['run','runs','proposals','memory','dashboard'].forEach(t => $('tab-' + t).classList.toggle('hidden', t !== name));
+  if(name === 'dashboard') loadDashboard();
 }
 
 async function runTask(){
@@ -226,6 +234,21 @@ let h_memory = [];
 async function memAction(action, id){
   try{ await post(`/api/memory/${id}/${action}`, {reason: 'via web ui'}); }catch(e){ alert(e); }
   refreshAll();
+}
+
+async function loadDashboard(){
+  try{
+    const d = await get('/api/dashboard');
+    const item = m => `<div class="item"><span class="title">${esc(m.title)}</span>
+      <span class="tag">${esc(m.memory_type)}</span><span class="tag gray">${esc(m.status)}</span>
+      <span class="meta">注入 ${m.injections} · 验证 ${m.verified} · 回归 ${m.regressions}</span></div>`;
+    const a = d.avoided_repeat_failures || {};
+    $('dashboard').innerHTML =
+      `<h2>最近学到什么</h2>${(d.learned_recently||[]).map(item).join('') || '<div class="empty">(暂无)</div>'}
+       <h2>生效记忆</h2>${(d.effective_memories||[]).map(item).join('') || '<div class="empty">(暂无)</div>'}
+       <h2>避免重复失败</h2><div class="meta">错误教训 ${a.error_lessons_total||0} 条 · 已转正 ${a.error_lessons_promoted||0} · 弱注入中 ${a.error_lessons_weak||0} · 注入后验证 ${a.verified_after_lesson_injection||0} 次</div>
+       <h2>Token 趋势</h2><pre>${esc(JSON.stringify(d.token_trend||[], null, 1))}</pre>`;
+  }catch(e){ $('dashboard').innerHTML = '<div class="empty">仪表盘加载失败</div>'; }
 }
 
 async function loadStats(){

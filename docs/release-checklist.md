@@ -43,14 +43,14 @@ design). Never add a long-lived PyPI token as a workaround.
 ## 4. Tag and release
 
 ```bash
-git tag v0.6.0
-git push origin v0.6.0
+git tag v0.7.0
+git push origin v0.7.0
 # Then publish a GitHub Release for the tag; publish.yml uploads to PyPI
 # with attestations, windows-exe.yml attaches the exe + zip + SHA256SUMS.
 ```
 
 Verify afterwards: PyPI shows the new version with provenance/attestations,
-`pip install learning-harness==0.6.0` in a clean venv, then
+`pip install learning-harness==0.7.0` in a clean venv, then
 `learning-harness --version`, `learning-harness health` and the SDK
 quickstart example.
 

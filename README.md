@@ -214,6 +214,8 @@ Related memories can be merged into a general rule (M4): `learning-harness abstr
 
 The practice curriculum is weighted by the actual failure distribution (M5: by reason code and memory type), and the contract can tune its own trial parameters within hard bounds: `learning-harness tune` shows the proposal, `learning-harness tune --apply` applies it with an audit record, `learning-harness tune --rollback` restores the previous parameters. Admission safety clauses are never tuned.
 
+See it all in the learning dashboard (M6): `learning-harness dashboard` (JSON) or `learning-harness dashboard --html dashboard.html` — what was learned, which memories are effective, avoided repeat failures and the prompt-token trend; the web UI has the same view as a tab.
+
 ## Safety model
 
 - **Sandboxed by path.** Tools resolve every path inside the authorized workspace; `..`, sibling folders with the same prefix and symlink escapes are rejected.
