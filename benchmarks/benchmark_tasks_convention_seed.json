@@ -1,0 +1,134 @@
+[
+  {
+    "task_id": "seed_date_format",
+    "task_type": "file_task",
+    "goal": "项目惯例：报告里的日期一律写成 DD-Mon-YYYY 格式（英文月份缩写，如 05-Jan-2027）。把 2026-12-17 按此惯例写入 seed_date.txt，只写日期一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_date.txt",
+        "text": "17-Dec-2026"
+      }
+    }
+  },
+  {
+    "task_id": "seed_money_negative",
+    "task_type": "file_task",
+    "goal": "项目惯例：金额用 ¥ 加千分位逗号和两位小数，负数用括号表示，如 (¥1,234.50)。把金额 -9876.5 按此惯例写入 seed_money.txt，只写金额一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_money.txt",
+        "text": "(¥9,876.50)"
+      }
+    }
+  },
+  {
+    "task_id": "seed_truncate_decimal",
+    "task_type": "file_task",
+    "goal": "项目惯例：小数保留两位时一律向零截断，不四舍五入，如 1.239 写成 1.23。把 3.14159 按此惯例写入 seed_num.txt，只写数字一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_num.txt",
+        "text": "3.14"
+      }
+    }
+  },
+  {
+    "task_id": "seed_csv_semicolon",
+    "task_type": "file_task",
+    "goal": "项目惯例：CSV 文件用分号作分隔符，表头全大写，如 NAME;SCORE。创建 seed_people.csv，表头为 name、score，一行数据 Li、90。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_people.csv",
+        "text": "NAME;SCORE\nLi;90"
+      }
+    }
+  },
+  {
+    "task_id": "seed_boolean_yn",
+    "task_type": "file_task",
+    "goal": "项目惯例：布尔值写成 Y 或 N，如 active=Y。把 active=true 按此惯例写入 seed_flag.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_flag.txt",
+        "text": "active=Y"
+      }
+    }
+  },
+  {
+    "task_id": "seed_name_format",
+    "task_type": "file_task",
+    "goal": "项目惯例：英文人名写成 FAMILY, Given 格式，姓全大写，如 LI, Wei。把 Wei Li 按此惯例写入 seed_name.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_name.txt",
+        "text": "LI, Wei"
+      }
+    }
+  },
+  {
+    "task_id": "seed_status_code",
+    "task_type": "file_task",
+    "goal": "项目惯例：任务状态代码 completed 写 ST-CMP，failed 写 ST-ERR，如 status=ST-CMP。把 status=completed 按此惯例写入 seed_status.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_status.txt",
+        "text": "status=ST-CMP"
+      }
+    }
+  },
+  {
+    "task_id": "seed_priority_code",
+    "task_type": "file_task",
+    "goal": "项目惯例：优先级 urgent 写 P1，normal 写 P3，low 写 P5，如 priority=P1。把 priority=urgent 按此惯例写入 seed_priority.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_priority.txt",
+        "text": "priority=P1"
+      }
+    }
+  },
+  {
+    "task_id": "seed_file_size_kb",
+    "task_type": "file_task",
+    "goal": "项目惯例：文件大小用十进制 KB（1 KB = 1000 字节）并保留一位小数，如 2500 字节写 2.5 KB。把 4500 字节按此惯例写入 seed_size.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_size.txt",
+        "text": "4.5 KB"
+      }
+    }
+  },
+  {
+    "task_id": "seed_duration_format",
+    "task_type": "file_task",
+    "goal": "项目惯例：时长分钟数写成 HhMMm 格式，分钟补零，如 125 分钟写 2h05m。把 90 分钟按此惯例写入 seed_duration.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_duration.txt",
+        "text": "1h30m"
+      }
+    }
+  },
+  {
+    "task_id": "seed_per_mille",
+    "task_type": "file_task",
+    "goal": "项目惯例：比例不用百分号，一律写千分比，如 0.123 写 123‰。把 0.25 按此惯例写入 seed_ratio.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_ratio.txt",
+        "text": "250‰"
+      }
+    }
+  },
+  {
+    "task_id": "seed_release_tag",
+    "task_type": "file_task",
+    "goal": "项目惯例：版本发布标签写成 rel_主_次_补丁 格式，如 1.2.3 写 rel_1_2_3。把版本 2.0.1 按此惯例写入 seed_tag.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_tag.txt",
+        "text": "rel_2_0_1"
+      }
+    }
+  }
+]
