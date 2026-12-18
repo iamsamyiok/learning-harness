@@ -78,6 +78,9 @@ learning-harness approve PROPOSAL_ID --note "manual override"   # not required b
 learning-harness reject PROPOSAL_ID --reason "…"
 learning-harness revoke PROPOSAL_ID --reason "…"      # undo an approval; memory stops being injected
 learning-harness memory                      # list memory with evidence grade and usage
+learning-harness tune                      # contract self-tuning proposal (bounded, small-step)
+learning-harness tune --apply              # apply with audit record
+learning-harness tune --rollback           # restore previous parameters
 learning-harness health                      # learning-health metrics JSON (admission rate, rejection reasons, utility)
 learning-harness curriculum --out curriculum.json --max-tasks 8   # practice curriculum from failure patterns
 learning-harness memory --json --lang en     # machine-readable output, English core UI (also proposals/runs --json)

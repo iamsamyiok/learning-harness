@@ -212,6 +212,8 @@ Memory is typed (M3): **fact / convention / procedure / error lesson / preferenc
 
 Related memories can be merged into a general rule (M4): `learning-harness abstract` clusters them deterministically and submits the synthesized rule through the same contract, recording supports/conflicts/supersedes relations (`--supersede` retires the members). Forgetting is explicit and reversible: `learning-harness forget MEMORY_ID --reason "…"` invalidates a memory (stops injection, audited), `learning-harness restore-memory MEMORY_ID` brings it back, and `learning-harness forget --stale` sweeps decayed, never-verified memories. Nothing is deleted.
 
+The practice curriculum is weighted by the actual failure distribution (M5: by reason code and memory type), and the contract can tune its own trial parameters within hard bounds: `learning-harness tune` shows the proposal, `learning-harness tune --apply` applies it with an audit record, `learning-harness tune --rollback` restores the previous parameters. Admission safety clauses are never tuned.
+
 ## Safety model
 
 - **Sandboxed by path.** Tools resolve every path inside the authorized workspace; `..`, sibling folders with the same prefix and symlink escapes are rejected.

@@ -590,6 +590,55 @@ def cmd_skills_sync(args) -> None:
 
 
 # ── 运行记录 ──
+def cmd_tune(args) -> None:
+    """合同自调参(M5): 默认只建议; --apply 受限应用并审计; --rollback 恢复。"""
+    from .governance.tuning import BOUNDS, propose_tuning
+    from .memory.advanced import health_metrics
+    cfg = _cfg(args)
+    current = {k: getattr(cfg, k) for k in BOUNDS}
+    h = _harness(args)
+    try:
+        if args.rollback:
+            history = [a for a in h.approvals.all_for("contract")
+                       if a["decision"] == "tuned"]
+            if not history:
+                _fail("没有可回滚的调参记录")
+            previous = (history[-1].get("scope") or {}).get("previous") or {}
+            for k, v in previous.items():
+                if k in BOUNDS:
+                    setattr(cfg, k, int(v))
+            cfg.save(getattr(cfg, "_source_path", None))
+            h.approvals.create("contract", "contract", "tune_rollback",
+                               "contract",
+                               scope={"reason_code": "CONTRACT_TUNE_ROLLBACK",
+                                      "restored": previous})
+            print(json.dumps({"rolled_back_to": previous},
+                             ensure_ascii=False, indent=2))
+            return
+        approvals = []
+        for p in h.proposals.list():
+            approvals.extend(h.approvals.all_for(p["id"]))
+        for m in h.memory.list_items():
+            approvals.extend(h.approvals.all_for(m["id"]))
+        health = health_metrics(h.proposals.list(), h.memory.list_items(),
+                                approvals)
+        proposal = propose_tuning(health, current)
+        if args.apply and proposal["changes"]:
+            for k, v in proposal["proposed"].items():
+                setattr(cfg, k, int(v))
+            cfg.save(getattr(cfg, "_source_path", None))
+            h.approvals.create(
+                "contract", "contract", "tuned", "contract",
+                scope={"reason_code": "CONTRACT_TUNED",
+                       "changes": proposal["changes"],
+                       "previous": proposal["current"],
+                       "rationale": proposal["rationale"]})
+            proposal["applied"] = True
+        print(json.dumps(proposal, ensure_ascii=False, indent=2))
+    finally:
+        h.close()
+
+
 def cmd_health(args) -> None:
     """学习健康指标(JSON): 准入率/拒绝原因/晋级回滚/效用分布。"""
     import json as _json
@@ -932,6 +981,10 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp = add("abstract", "合并抽象: 聚类记忆归纳通用规则(经合同准入)", cmd_abstract)
     sp.add_argument("--supersede", action="store_true",
                     help="通用规则准入后取代成员记忆(可审计)")
+
+    sp = add("tune", "合同自调参: 建议/受限应用(--apply)/回滚(--rollback), 全审计", cmd_tune)
+    sp.add_argument("--apply", action="store_true", help="应用调参建议(钳制在安全边界内)")
+    sp.add_argument("--rollback", action="store_true", help="恢复上一次调参前的参数")
 
     add("health", "学习健康指标 JSON(准入率/拒绝原因/晋级回滚/效用分布)", cmd_health)
     sp = add("curriculum", "从失败模式自动生成带验收的练习课程 JSON", cmd_curriculum)
