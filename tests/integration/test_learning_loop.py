@@ -158,6 +158,45 @@ async def test_learning_loop_end_to_end(cfg):
         h.close()
 
 
+async def test_freeze_memory_keeps_benchmark_repeats_comparable(cfg):
+    """配对 benchmark 冻结: 注入照常, 但 usage/outcome/生命周期不中途变化。
+
+    回归背景: learn=False 只关反思, 试用记忆在配对阶段仍会被计数、晋级
+    甚至耗尽上限退役, 后面的重复运行注入 0 条 —— 违反预注册协议
+    「配对阶段记忆不中途变化」, 且会把实验自身污染误读为检索失败。
+    """
+    cfg.contract_trial_max_injections = 1   # 上限压到 1: 不冻结的话第二次就该被耗尽
+    queue = [tool_call("workspace.write_file", path="notes.md", content="x"),
+             tool_call("workspace.read_file", path="notes.md"), final("written notes.md"),
+             refl()]
+    h, _ = make_harness(cfg, queue)
+    try:
+        r1 = await h.execute("create notes.md", acceptance={"file_exists": {"path": "notes.md"}},
+                             task_type="file_task")
+        assert r1["passed"] is True
+        mid = h.memory.list_items()[0]["id"]
+        for i in range(3):                  # 超过试用上限的重复运行仍应注入同一条
+            queue += [final(f"done {i}")]
+            r = await h.execute(f"create notes{i}.md",
+                                acceptance={"output_contains": {"text": f"done {i}"}},
+                                task_type="file_task", learn=False, freeze_memory=True)
+            assert r["memory_injected"] == [mid] and r["contract_actions"] == []
+        row = h.memory.list_items()[0]
+        assert row["status"] == "monitored"                 # 没被晋级/退役
+        assert (row["usage_count"] or 0) == 0               # 没累加注入计数
+        assert (row["verified_outcomes"] or 0) == 0         # 没累加 outcome
+        # 解冻后恢复正常计数与生命周期
+        queue += [final("done again")]
+        r = await h.execute("create notes9.md",
+                            acceptance={"output_contains": {"text": "done again"}},
+                            task_type="file_task", learn=False)
+        assert r["memory_injected"] == [mid]
+        row = h.memory.list_items()[0]
+        assert row["usage_count"] == 1 and row["verified_outcomes"] == 1
+    finally:
+        h.close()
+
+
 async def test_forged_evidence_never_reaches_memory(cfg):
     queue = [final("nothing really happened"), refl(ref="step_999")]
     h, _ = make_harness(cfg, queue)
@@ -178,6 +217,23 @@ async def test_single_step_success_is_not_reflected(cfg):
         assert r["reflection"]["triggered"] is False
         assert "low_value" in r["reflection"]["reason"]
         assert len(calls) == 1                                         # 没有为反思多花一次模型调用
+    finally:
+        h.close()
+
+
+async def test_single_step_verified_artifact_is_reflected(cfg):
+    """单步写文件 + file_contains 验收通过 → 反思(回归: 惯例种子 11/12 曾被跳过)。"""
+    queue = [tool_call("workspace.write_file", path="d.txt", content="17-Dec-2026"),
+             final("written d.txt"),
+             refl(title="日期写 DD-Mon-YYYY", content="报告日期一律写 DD-Mon-YYYY 格式")]
+    h, _ = make_harness(cfg, queue)
+    try:
+        r = await h.execute("把日期按项目惯例写入 d.txt",
+                            acceptance={"file_contains": {"path": "d.txt", "text": "17-Dec-2026"}},
+                            task_type="file_task")
+        assert r["passed"] is True and r["reflection"]["triggered"] is True
+        assert r["reflection"]["reason"] == "verified_artifact_content"
+        assert h.memory.list_items()[0]["status"] == "monitored"
     finally:
         h.close()
 

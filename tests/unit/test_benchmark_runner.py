@@ -23,9 +23,11 @@ class FakeHarness:
     def __init__(self, script=None):
         self.script = script or (lambda use_memory, n: _out())
         self.calls: list[tuple] = []
+        self.kwargs: list[dict] = []
 
     async def execute(self, goal, acceptance, task_type=None, use_memory=True, learn=True, workspace=None, **kw):
         self.calls.append((use_memory, workspace))
+        self.kwargs.append(kw)
         item = self.script(use_memory, len(self.calls))
         if isinstance(item, Exception):
             raise item
@@ -56,6 +58,8 @@ def test_clean_experiment_is_valid_and_retries_nothing(tmp_path):
     h = FakeHarness(lambda mem, n: _out(injected=1 if mem else 0))
     result, _ = _run(h, base_dir=str(tmp_path))
     assert result["valid"] is True
+    # 配对阶段必须冻结记忆状态(预注册协议), 且不学习
+    assert all(k.get("freeze_memory") is True for k in h.kwargs)
     assert result["provider_errors"] == {"retried_then_ok": 0, "unresolved": 0}
     assert len(result["baseline_runs"]) == 1 and len(result["candidate_runs"]) == 1
     saved = json.load(open(result["path"], encoding="utf-8"))

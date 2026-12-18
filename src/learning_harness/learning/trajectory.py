@@ -42,7 +42,12 @@ def build_trajectory(timeline: list[dict], tool_calls: list[dict], goal: str,
 
 def should_reflect(result: dict, evaluation: dict | None, reflection_enabled: bool,
                    budget_left: int) -> tuple[bool, str]:
-    """LRN-001 价值门槛: 纯文本一问一答没有可学内容; 失败/验收未过/多步工具才值得反思。"""
+    """LRN-001 价值门槛: 纯文本一问一答没有可学内容; 失败/验收未过/多步工具
+    值得反思。单步成功另看证据类型: file_contains 验收确定性核实了产物
+    的确切内容/格式, 用户明说的项目惯例正沉淀在这类任务里(2026-12-18
+    惯例迁移种子实测: 12/12 通过但 11 个被旧门槛按步数跳过, 记忆未形成);
+    只验存在(file_exists)或只验回复文本的单步成功仍跳过, 省反思调用。
+    是否真有可学内容由反思器判断, 是否准入由学习合同把关。"""
     if not reflection_enabled:
         return False, "reflection_disabled"
     if budget_left <= 0:
@@ -58,4 +63,9 @@ def should_reflect(result: dict, evaluation: dict | None, reflection_enabled: bo
         return True, "acceptance_not_passed"
     if (result.get("tool_calls") or 0) >= 2:
         return True, "multi_step_task"
+    checks = (evaluation or {}).get("checks") or []
+    if passed and (result.get("tool_calls") or 0) >= 1 and any(
+            str(c.get("name", "")).startswith("file_contains") and c.get("passed")
+            for c in checks if isinstance(c, dict)):
+        return True, "verified_artifact_content"
     return False, "low_value_single_step"

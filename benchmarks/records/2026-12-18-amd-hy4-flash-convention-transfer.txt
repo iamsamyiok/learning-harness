@@ -1,0 +1,136 @@
+基准任务 12 个 × 每条件 5 次 · 记忆库可注入 15 条
+  transfer_date_format   无记忆 #1: 未通过 · 16.2s · 注入 0 条
+  transfer_date_format   有记忆 #1: 通过 · 17.3s · 注入 4 条
+  transfer_date_format   有记忆 #2: 通过 · 8.7s · 注入 4 条
+  transfer_date_format   无记忆 #2: 未通过 · 14.5s · 注入 0 条
+  transfer_date_format   无记忆 #3: 未通过 · 23.7s · 注入 0 条
+  transfer_date_format   有记忆 #3: 通过 · 15.3s · 注入 4 条
+  transfer_date_format   有记忆 #4: 通过 · 15.4s · 注入 4 条
+  transfer_date_format   无记忆 #4: 未通过 · 12.8s · 注入 0 条
+  transfer_date_format   无记忆 #5: 未通过 · 15.6s · 注入 0 条
+  transfer_date_format   有记忆 #5: 通过 · 7.5s · 注入 4 条
+  transfer_money_negative 无记忆 #1: 未通过 · 13.8s · 注入 0 条
+  transfer_money_negative 有记忆 #1: 未通过 · 6.8s · 注入 4 条
+  transfer_money_negative 有记忆 #2: 未通过 · 5.0s · 注入 4 条
+  transfer_money_negative 无记忆 #2: 未通过 · 19.4s · 注入 0 条
+  transfer_money_negative 无记忆 #3: 未通过 · 15.2s · 注入 0 条
+  transfer_money_negative 有记忆 #3: 未通过 · 5.0s · 注入 4 条
+  transfer_money_negative 有记忆 #4: 未通过 · 2.9s · 注入 4 条
+  transfer_money_negative 无记忆 #4: 未通过 · 38.7s · 注入 0 条
+  transfer_money_negative 无记忆 #5: 未通过 · 12.9s · 注入 0 条
+  transfer_money_negative 有记忆 #5: 未通过 · 13.3s · 注入 4 条
+  transfer_truncate_decimal 无记忆 #1: 未通过 · 34.9s · 注入 0 条
+  transfer_truncate_decimal 有记忆 #1: 未通过 · 11.0s · 注入 5 条
+  transfer_truncate_decimal 有记忆 #2: 未通过 · 9.3s · 注入 5 条
+  transfer_truncate_decimal 无记忆 #2: 未通过 · 24.2s · 注入 0 条
+  transfer_truncate_decimal 无记忆 #3: 未通过 · 35.5s · 注入 0 条
+  transfer_truncate_decimal 有记忆 #3: 未通过 · 9.2s · 注入 5 条
+  transfer_truncate_decimal 有记忆 #4: 未通过 · 17.7s · 注入 5 条
+  transfer_truncate_decimal 无记忆 #4: 未通过 · 26.2s · 注入 0 条
+  transfer_truncate_decimal 无记忆 #5: 未通过 · 35.0s · 注入 0 条
+  transfer_truncate_decimal 有记忆 #5: 未通过 · 11.6s · 注入 5 条
+  transfer_csv_semicolon 无记忆 #1: 未通过 · 15.0s · 注入 0 条
+  transfer_csv_semicolon 有记忆 #1: 未通过 · 9.1s · 注入 3 条
+  transfer_csv_semicolon 有记忆 #2: 通过 · 7.2s · 注入 3 条
+  transfer_csv_semicolon 无记忆 #2: 未通过 · 21.6s · 注入 0 条
+  transfer_csv_semicolon 无记忆 #3: 未通过 · 17.0s · 注入 0 条
+  transfer_csv_semicolon 有记忆 #3: 通过 · 8.4s · 注入 3 条
+  transfer_csv_semicolon 有记忆 #4: 未通过 · 21.1s · 注入 3 条
+  transfer_csv_semicolon 无记忆 #4: 未通过 · 12.8s · 注入 0 条
+  transfer_csv_semicolon 无记忆 #5: 未通过 · 18.9s · 注入 0 条
+  transfer_csv_semicolon 有记忆 #5: 未通过 · 7.5s · 注入 3 条
+  transfer_boolean_yn    无记忆 #1: 未通过 · 17.6s · 注入 0 条
+  transfer_boolean_yn    有记忆 #1: 未通过 · 4.1s · 注入 4 条
+  transfer_boolean_yn    有记忆 #2: 未通过 · 3.2s · 注入 4 条
+  transfer_boolean_yn    无记忆 #2: 未通过 · 14.0s · 注入 0 条
+  transfer_boolean_yn    无记忆 #3: 未通过 · 42.2s · 注入 0 条
+  transfer_boolean_yn    有记忆 #3: 未通过 · 3.7s · 注入 4 条
+  transfer_boolean_yn    有记忆 #4: 未通过 · 9.4s · 注入 4 条
+  transfer_boolean_yn    无记忆 #4: 未通过 · 15.5s · 注入 0 条
+  transfer_boolean_yn    无记忆 #5: 未通过 · 15.1s · 注入 0 条
+  transfer_boolean_yn    有记忆 #5: 未通过 · 2.7s · 注入 4 条
+  transfer_name_format   无记忆 #1: 未通过 · 21.5s · 注入 0 条
+  transfer_name_format   有记忆 #1: 未通过 · 3.1s · 注入 4 条
+  transfer_name_format   有记忆 #2: 未通过 · 3.2s · 注入 4 条
+  transfer_name_format   无记忆 #2: 未通过 · 24.0s · 注入 0 条
+  transfer_name_format   无记忆 #3: 未通过 · 17.8s · 注入 0 条
+  transfer_name_format   有记忆 #3: 未通过 · 3.1s · 注入 4 条
+  transfer_name_format   有记忆 #4: 未通过 · 4.3s · 注入 4 条
+  transfer_name_format   无记忆 #4: 未通过 · 20.3s · 注入 0 条
+  transfer_name_format   无记忆 #5: 未通过 · 20.0s · 注入 0 条
+  transfer_name_format   有记忆 #5: 未通过 · 9.2s · 注入 4 条
+  transfer_status_code   无记忆 #1: 未通过 · 17.3s · 注入 0 条
+  transfer_status_code   有记忆 #1: 通过 · 12.7s · 注入 5 条
+  transfer_status_code   有记忆 #2: 通过 · 21.7s · 注入 5 条
+  transfer_status_code   无记忆 #2: 未通过 · 97.1s · 注入 0 条
+  transfer_status_code   无记忆 #3: 未通过 · 28.0s · 注入 0 条
+  transfer_status_code   有记忆 #3: 通过 · 17.2s · 注入 5 条
+  transfer_status_code   有记忆 #4: 通过 · 13.4s · 注入 5 条
+  transfer_status_code   无记忆 #4: 未通过 · 89.6s · 注入 0 条
+  transfer_status_code   无记忆 #5: 未通过 · 43.6s · 注入 0 条
+  transfer_status_code   有记忆 #5: 通过 · 11.9s · 注入 5 条
+  transfer_priority_code 无记忆 #1: 未通过 · 35.2s · 注入 0 条
+  transfer_priority_code 有记忆 #1: 未通过 · 24.0s · 注入 5 条
+  transfer_priority_code 有记忆 #2: 通过 · 7.7s · 注入 5 条
+  transfer_priority_code 无记忆 #2: 未通过 · 25.3s · 注入 0 条
+  transfer_priority_code 无记忆 #3: 未通过 · 16.6s · 注入 0 条
+  transfer_priority_code 有记忆 #3: 未通过 · 8.1s · 注入 5 条
+  transfer_priority_code 有记忆 #4: 未通过 · 9.4s · 注入 5 条
+  transfer_priority_code 无记忆 #4: 未通过 · 18.6s · 注入 0 条
+  transfer_priority_code 无记忆 #5: 未通过 · 13.5s · 注入 0 条
+  transfer_priority_code 有记忆 #5: 通过 · 6.8s · 注入 5 条
+  transfer_file_size_kb  无记忆 #1: 未通过 · 69.8s · 注入 0 条
+  transfer_file_size_kb  有记忆 #1: 未通过 · 13.3s · 注入 4 条
+  transfer_file_size_kb  有记忆 #2: 未通过 · 3.4s · 注入 4 条
+  transfer_file_size_kb  无记忆 #2: 未通过 · 17.3s · 注入 0 条
+  transfer_file_size_kb  无记忆 #3: 未通过 · 27.7s · 注入 0 条
+  transfer_file_size_kb  有记忆 #3: 未通过 · 20.1s · 注入 4 条
+  transfer_file_size_kb  有记忆 #4: 未通过 · 7.7s · 注入 4 条
+  transfer_file_size_kb  无记忆 #4: 未通过 · 66.6s · 注入 0 条
+  transfer_file_size_kb  无记忆 #5: 未通过 · 55.5s · 注入 0 条
+  transfer_file_size_kb  有记忆 #5: 未通过 · 4.7s · 注入 4 条
+  transfer_duration_format 无记忆 #1: 未通过 · 25.2s · 注入 0 条
+  transfer_duration_format 有记忆 #1: 通过 · 8.8s · 注入 5 条
+  transfer_duration_format 有记忆 #2: 通过 · 9.1s · 注入 5 条
+  transfer_duration_format 无记忆 #2: 未通过 · 38.1s · 注入 0 条
+  transfer_duration_format 无记忆 #3: 未通过 · 16.4s · 注入 0 条
+  transfer_duration_format 有记忆 #3: 通过 · 10.3s · 注入 5 条
+  transfer_duration_format 有记忆 #4: 通过 · 9.9s · 注入 5 条
+  transfer_duration_format 无记忆 #4: 未通过 · 24.9s · 注入 0 条
+  transfer_duration_format 无记忆 #5: 未通过 · 15.6s · 注入 0 条
+  transfer_duration_format 有记忆 #5: 通过 · 12.4s · 注入 5 条
+  transfer_per_mille     无记忆 #1: 未通过 · 70.2s · 注入 0 条
+  transfer_per_mille     有记忆 #1: 未通过 · 3.7s · 注入 4 条
+  transfer_per_mille     有记忆 #2: 未通过 · 3.3s · 注入 4 条
+  transfer_per_mille     无记忆 #2: 未通过 · 24.5s · 注入 0 条
+  transfer_per_mille     无记忆 #3: 未通过 · 18.8s · 注入 0 条
+  transfer_per_mille     有记忆 #3: 未通过 · 3.1s · 注入 4 条
+  transfer_per_mille     有记忆 #4: 未通过 · 6.7s · 注入 4 条
+  transfer_per_mille     无记忆 #4: 未通过 · 34.6s · 注入 0 条
+  transfer_per_mille     无记忆 #5: 未通过 · 21.9s · 注入 0 条
+  transfer_per_mille     有记忆 #5: 未通过 · 10.6s · 注入 4 条
+  transfer_release_tag   无记忆 #1: 未通过 · 30.3s · 注入 0 条
+  transfer_release_tag   有记忆 #1: 通过 · 7.3s · 注入 4 条
+  transfer_release_tag   有记忆 #2: 通过 · 19.3s · 注入 4 条
+  transfer_release_tag   无记忆 #2: 未通过 · 20.9s · 注入 0 条
+  transfer_release_tag   无记忆 #3: 未通过 · 13.8s · 注入 0 条
+  transfer_release_tag   有记忆 #3: 通过 · 11.5s · 注入 4 条
+  transfer_release_tag   有记忆 #4: 通过 · 8.3s · 注入 4 条
+  transfer_release_tag   无记忆 #4: 未通过 · 22.7s · 注入 0 条
+  transfer_release_tag   无记忆 #5: 未通过 · 33.0s · 注入 0 条
+  transfer_release_tag   有记忆 #5: 通过 · 15.5s · 注入 4 条
+
+═══ 配对实验结果 ═══
+  无记忆(baseline): 通过 0/60 · 平均 27744.6 ms · 平均 prompt tokens 6918.6
+  有记忆(candidate): 通过 24/60 · 平均 9624.2 ms · 平均 prompt tokens 3513.5
+  样本量: 60
+  结论: 初步有效(通过率 +40%)
+  有记忆时未通过的任务: transfer_boolean_yn, transfer_csv_semicolon, transfer_file_size_kb, transfer_money_negative, transfer_name_format, transfer_per_mille, transfer_priority_code, transfer_truncate_decimal
+  合同处置: mem_404a9b40f2b84e0d83ad → promoted (CONTRACT_BENCHMARK_PROMOTED)
+  合同处置: mem_4b9ad2e108884bb79605 → promoted (CONTRACT_BENCHMARK_PROMOTED)
+  合同处置: mem_94021891fecc4a2b8458 → promoted (CONTRACT_BENCHMARK_PROMOTED)
+  合同处置: mem_c238e0bbce904e0fa525 → promoted (CONTRACT_BENCHMARK_PROMOTED)
+  合同处置: mem_cdc3ddb99d06450fb468 → promoted (CONTRACT_BENCHMARK_PROMOTED)
+  合同处置: mem_fda847c4b4044f5ab7ed → promoted (CONTRACT_BENCHMARK_PROMOTED)
+  合同处置: mem_fe431fd99f7b4372a09b → promoted (CONTRACT_BENCHMARK_PROMOTED)
+  明细: ~/workspace/projects/lh-m1/run/home3/data/bench/20261218-054218/results/experiment-20261218-062342-memory.json

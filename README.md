@@ -253,7 +253,7 @@ Each task runs twice in separate workspaces — without memory (baseline) and wi
 | No-memory group already passes ≥ 95 % | `天花板` (ceiling) — the tasks are too easy for this model; nothing can be concluded in either direction |
 | Within noise | `效果不确定` (inconclusive) |
 
-**Status of this project: the mechanism is built and tested; a measured learning effect is not yet demonstrated.** The bundled easy task set hit the ceiling, so a harder seeded task set (`benchmarks/benchmark_tasks_hard.json`) now ships with the repo; it has not yet been run against a real model, so no effect is claimed from it either. The first published experiment (2026-12-12, 30 pairs, free tier) passed 30/30 without memory and 30/30 with memory. That is a ceiling result: the bundled tasks are too easy for that model, so it shows no effect in either direction. It does show a cost — about 24 % more prompt tokens per run. Raw counts, what the result does and does not say, and what a better experiment needs are in [`docs/benchmark-results.md`](docs/benchmark-results.md).
+**Status of this project: the mechanism is built and tested; a learning effect is now measured for convention transfer on one model, and not yet reproduced on a second.** Experiments 1–3 hit the ceiling (the no-memory group already passed ≥ 95 %, so nothing could be concluded). Experiment 4 (2026-12-18, AMD `Hy4-flash`, preregistered convention-transfer protocol: 12 arbitrary project conventions taught in seed tasks, then applied to new values) passed 0/60 without memory and 24/60 with memory — verdict `初步有效(通过率 +40%)`, preliminarily effective for convention transfer on a single model. That is not a general "learning makes the model smarter" claim, and a public effectiveness claim still needs a second model. Raw counts, failure attribution (retrieval miss is now the bottleneck), and what the result does not say are in [`docs/benchmark-results.md`](docs/benchmark-results.md).
 
 ## Command reference
 
@@ -336,7 +336,7 @@ Full list with per-module detail: [`docs/implementation-status.md`](docs/impleme
 
 **In the repository but not wired into the CLI or UI (experimental)** — neural vector-retrieval interface (a local hash-embedding signal is bundled and wired in; no neural embedding provider), shadow strategy, workspace snapshots, regression detector, streaming (SSE) client, batch induction of failure patterns.
 
-**Not implemented yet** — storing keys in the OS keychain; a full multi-page workbench UI; a graphical desktop app (the Windows build is a console executable and the UI is the local web page); full English localisation of long-form docs/tutorials (core CLI/UI text is bilingual via `--lang zh|en`); a *measured* learning effect (the first experiment hit the ceiling; the harder seeded task set still needs a real-model run).
+**Not implemented yet** — storing keys in the OS keychain; a full multi-page workbench UI; a graphical desktop app (the Windows build is a console executable and the UI is the local web page); full English localisation of long-form docs/tutorials (core CLI/UI text is bilingual via `--lang zh|en`); a *reproduced* learning effect (convention transfer measured preliminarily effective on one model, 2026-12-18; a second model has not yet reproduced it).
 
 ## FAQ
 

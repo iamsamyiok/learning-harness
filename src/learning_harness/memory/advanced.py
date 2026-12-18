@@ -108,9 +108,14 @@ def detect_relation(candidate: dict, existing: dict) -> dict:
     polarity_clash = (cand_neg and exist_aff and not exist_neg) or \
         (exist_neg and cand_aff and not cand_neg)
     type_clash = {candidate.get("type"), existing.get("item_type")} == {"rule", "constraint"}
-    if topic_overlap >= 3 and (polarity_clash or type_clash) and sim >= 0.25:
+    # 标题是主题的最强信号。反思器措辞模板化时, 不同主题的记忆正文相似度
+    # 可达 0.58(2026-12-18 惯例迁移种子实测: 优先级惯例被时长惯例取代、
+    # 日期惯例被通用 JSON 规则取代), 只看正文相似度会误杀无关记忆;
+    # 同主题的标题相似度实测 ≥0.63, 不同主题 ≤0.33, 故冲突/取代须过标题门槛。
+    same_subject = title_sim >= 0.4
+    if same_subject and topic_overlap >= 3 and (polarity_clash or type_clash) and sim >= 0.25:
         return {"relation": "conflicts", "similarity": sim, "target_id": existing.get("id")}
-    if topic_overlap >= 4 and sim >= 0.45:
+    if same_subject and topic_overlap >= 4 and sim >= 0.45:
         return {"relation": "supersedes", "similarity": sim, "target_id": existing.get("id")}
     return {"relation": "unrelated", "similarity": sim, "target_id": existing.get("id")}
 

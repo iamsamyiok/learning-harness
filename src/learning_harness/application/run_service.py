@@ -232,7 +232,13 @@ class Harness:
     async def execute(self, goal: str, acceptance: dict | None = None, task_type: str | None = None,
                       use_memory: bool = True, learn: bool | None = None,
                       workspace: str | None = None, confirm_fn=None,
-                      extra_messages: list[dict] | None = None) -> dict:
+                      extra_messages: list[dict] | None = None,
+                      freeze_memory: bool = False) -> dict:
+        # freeze_memory: 配对 benchmark 专用。预注册协议要求配对阶段记忆
+        # 不中途变化; learn=False 只关反思, 合同生命周期(晋级/回滚/退役)
+        # 与 usage/outcome 计数仍会改状态与排序分, 使重复运行不可比。
+        # 冻结时注入照常, 但不 sweep、不计数、不处置; 实验结束后的
+        # benchmark disposition 仍由 benchmark_runner 统一执行一次。
         self.require_provider()
         learn = self.cfg.reflection_enabled if learn is None else learn
         workspace = str(Path(workspace or self.cfg.resolved_workspace()).resolve())
@@ -247,9 +253,10 @@ class Harness:
 
         retrieval = {"injected": [], "skipped": []}
         if use_memory:
-            self.governance.sweep_trial()  # 过期/耗尽的试用记忆先自动退役
+            if not freeze_memory:
+                self.governance.sweep_trial()  # 过期/耗尽的试用记忆先自动退役
             retrieval = self.retriever.retrieve(goal, task_type, self.cfg.memory_budget_chars,
-                                                run_id=rid)
+                                                run_id=rid, record_usage=not freeze_memory)
             recorder("memory.retrieved", {
                 "injected": [i["id"] for i in retrieval["injected"]],
                 "skipped": (retrieval.get("skipped") or [])[:30],
@@ -310,7 +317,8 @@ class Harness:
                 recorder("run.zero_tool_guard", {"action": "still_zero"})
                 result = {**result, "zero_tool_flag": "NO_TOOL_CALLS"}
         return await self._finish(rid, goal, result, acceptance, workspace, retrieval, learn,
-                                  recorder, started, path, task_type=task_type or "")
+                                  recorder, started, path, task_type=task_type or "",
+                                  freeze_memory=freeze_memory)
 
     async def resume(self, run_id: str, answer: str, confirm_fn=None) -> dict:
         """RUN-007: 回答挂起的问题, 从保存的消息快照继续。"""
@@ -354,7 +362,8 @@ class Harness:
                                   started, snap_path, task_type=snap.get("task_type", ""))
 
     async def _finish(self, rid, goal, result, acceptance, workspace, retrieval, learn,
-                      recorder, started, snapshot_path, task_type: str = "") -> dict:
+                      recorder, started, snapshot_path, task_type: str = "",
+                      freeze_memory: bool = False) -> dict:
         latency = int((time.monotonic() - started) * 1000)
         evaluation = AcceptanceCriteria(acceptance).evaluate(result, workspace)
         evaluation["latency_ms"] = latency
@@ -363,11 +372,13 @@ class Harness:
         self.runs.set_status(rid, run_status.value, f"{reason}; acceptance={evaluation['outcome']}")
         passed = evaluation["passed"]
         injected_ids = [i["id"] for i in retrieval.get("injected", [])]
-        if passed is not None:
-            for item_id in injected_ids:  # 只记录"注入后任务是否通过", 不等于"该记忆有效"
-                self.memory.record_outcome(item_id, passed is True)
-        contract_actions = self.governance.lifecycle_after_outcome(
-            injected_ids, passed, run_id=rid)
+        contract_actions = []
+        if not freeze_memory:  # benchmark 冻结: 不计数、不处置, 记忆状态保持实验开始时原样
+            if passed is not None:
+                for item_id in injected_ids:  # 只记录"注入后任务是否通过", 不等于"该记忆有效"
+                    self.memory.record_outcome(item_id, passed is True)
+            contract_actions = self.governance.lifecycle_after_outcome(
+                injected_ids, passed, run_id=rid)
         if contract_actions:
             recorder("contract.lifecycle", {"actions": contract_actions})
         self.db.execute(
