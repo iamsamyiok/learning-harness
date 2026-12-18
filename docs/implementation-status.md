@@ -78,7 +78,7 @@ remains unsigned.
 
 | Module | What it is | Status |
 |---|---|---|
-| `memory/vector.py` | `VectorRetriever` interface with full-text fallback | ○ neural provider not bundled; local hash embedding (`memory/embedding.py`) is wired into retrieval |
+| `memory/vector.py` | `VectorRetriever` interface with full-text fallback | ◐ optional local semantic embedding (`memory_embedding: semantic`, fastembed extra, hash fallback); hash signal wired into retrieval by default |
 | `l5_strategy/shadow.py` | `ShadowStrategy`: logs what a candidate strategy would decide, never acts | ○ library only |
 | `l7_env/snapshot.py` | `WorkspaceSnapshot` | ○ library only |
 | `evaluation/regression.py` | `RegressionDetector` | ○ library only; contract lifecycle handles regression disposition in the main path |
@@ -94,6 +94,6 @@ remains unsigned.
 | Full English localisation | core CLI/UI bilingual (`--lang zh|en`); long-form docs/tutorials not fully localised |
 | Graphical desktop application | the CLI ships as a Windows standalone executable; the UI is the local web page |
 | MCP server | HTTP API + `llms.txt` are the agent-facing surfaces; MCP *client* is implemented |
-| Neural semantic retrieval | local hash-embedding signal bundled; no neural provider, synonym generalisation limited |
+| Neural semantic retrieval | hash signal by default; optional local semantic model via `learning-harness[semantic]` |
 | A measured learning effect | two published experiments hit the ceiling (30/30 vs 30/30 on the easy set; 58/60 vs 60/60 on the hard seeded set with AMD Hy4-flash, 2026-12-17); a convention-transfer task set designed for exactly that now ships with a preregistered protocol but has not been run yet — see [`convention-transfer-benchmark.md`](convention-transfer-benchmark.md) and [`benchmark-results.md`](benchmark-results.md) |
 | Signed Windows executable | unsigned; SmartScreen warning expected |

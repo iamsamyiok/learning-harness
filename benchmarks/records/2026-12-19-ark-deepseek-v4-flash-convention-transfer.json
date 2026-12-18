@@ -1,0 +1,176 @@
+{
+ "experiment": "convention-transfer second-model reproduction",
+ "date": "2026-12-19",
+ "provider": "Volcengine Ark",
+ "model": "deepseek-v4-flash",
+ "model_echo": "deepseek-v4-flash-ga-260731",
+ "protocol": "preregistered convention transfer: fresh empty memory, 12 seed tasks once, then 12 transfer tasks x5 x2 conditions=120 paired runs, memory frozen during paired phase",
+ "seed": {
+  "passed": 11,
+  "total": 12,
+  "per_task": [
+   {
+    "task_id": "seed_date_format",
+    "passed": true,
+    "outcome": "verified_success"
+   },
+   {
+    "task_id": "seed_money_negative",
+    "passed": true,
+    "outcome": "verified_success"
+   },
+   {
+    "task_id": "seed_truncate_decimal",
+    "passed": true,
+    "outcome": "verified_success"
+   },
+   {
+    "task_id": "seed_csv_semicolon",
+    "passed": true,
+    "outcome": "verified_success"
+   },
+   {
+    "task_id": "seed_boolean_yn",
+    "passed": false,
+    "outcome": "unverified"
+   },
+   {
+    "task_id": "seed_name_format",
+    "passed": true,
+    "outcome": "verified_success"
+   },
+   {
+    "task_id": "seed_status_code",
+    "passed": true,
+    "outcome": "verified_success"
+   },
+   {
+    "task_id": "seed_priority_code",
+    "passed": true,
+    "outcome": "verified_success"
+   },
+   {
+    "task_id": "seed_file_size_kb",
+    "passed": true,
+    "outcome": "verified_success"
+   },
+   {
+    "task_id": "seed_duration_format",
+    "passed": true,
+    "outcome": "verified_success"
+   },
+   {
+    "task_id": "seed_per_mille",
+    "passed": true,
+    "outcome": "verified_success"
+   },
+   {
+    "task_id": "seed_release_tag",
+    "passed": true,
+    "outcome": "verified_success"
+   }
+  ]
+ },
+ "memories_before_paired": {
+  "total": 15,
+  "active": 7,
+  "monitored": 8
+ },
+ "paired": {
+  "baseline": {
+   "total": 60,
+   "evaluated": 60,
+   "unverified": 60,
+   "verified": 0,
+   "verified_rate": 0.0,
+   "repeat_errors": {},
+   "avg_latency_ms": 14822.4,
+   "avg_prompt_tokens": 6120.9,
+   "total_prompt_tokens": 367256,
+   "avg_completion_tokens": 635.7,
+   "memory_injected_runs": 0,
+   "cached_tokens": "unknown",
+   "cost_usd": "unknown"
+  },
+  "candidate": {
+   "total": 60,
+   "evaluated": 60,
+   "unverified": 7,
+   "verified": 53,
+   "verified_rate": 0.883,
+   "repeat_errors": {},
+   "avg_latency_ms": 11432.4,
+   "avg_prompt_tokens": 6251.7,
+   "total_prompt_tokens": 375100,
+   "avg_completion_tokens": 512.2,
+   "memory_injected_runs": 60,
+   "cached_tokens": "unknown",
+   "cost_usd": "unknown"
+  },
+  "sample_size": 60,
+  "verdict": "初步有效(通过率 +88%)",
+  "delta": 0.883,
+  "valid": true,
+  "provider_errors": {
+   "retried_then_ok": 0,
+   "unresolved": 0
+  },
+  "per_task": {
+   "transfer_boolean_yn": {
+    "baseline_pass": 0,
+    "candidate_pass": 3
+   },
+   "transfer_release_tag": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_name_format": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_status_code": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_duration_format": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_truncate_decimal": {
+    "baseline_pass": 0,
+    "candidate_pass": 0
+   },
+   "transfer_money_negative": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_date_format": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_priority_code": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_per_mille": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_csv_semicolon": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_file_size_kb": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   }
+  }
+ },
+ "comparison_hy4_flash": {
+  "baseline": "0/60",
+  "candidate": "24/60",
+  "verdict": "初步有效(通过率 +40%)"
+ },
+ "failure_attribution": "candidate failures concentrated in transfer_truncate_decimal 0/5 and transfer_boolean_yn 3/5; all candidate runs injected >=1 memory; no provider errors",
+ "conclusion_boundary": "Second model reproduces convention-transfer effect (0/60 -> 53/60, +88%). Licenses claim of preliminarily effective convention-transfer learning across two models; does not show general reasoning improvement."
+}

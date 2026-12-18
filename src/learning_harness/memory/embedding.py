@@ -64,3 +64,58 @@ class HashEmbeddingProvider:
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         return [hash_embed(t) for t in texts]
+
+
+# --- 真语义嵌入(可选依赖 fastembed, 本地 ONNX 推理) ---
+# memory_embedding="semantic" 时启用: 模型首次使用下载并缓存到本地,
+# 之后纯本地运行、无网络无密钥。依赖缺失或模型不可用时 fail-closed
+# 回退哈希信号, 绝不让检索因嵌入失败而崩溃或误注入。
+_SEMANTIC_MODEL = "BAAI/bge-small-zh-v1.5"
+_semantic_model = None
+_semantic_failed = False
+
+
+def _load_semantic_model():
+    global _semantic_model, _semantic_failed
+    if _semantic_model is not None or _semantic_failed:
+        return _semantic_model
+    try:
+        from fastembed import TextEmbedding
+        _semantic_model = TextEmbedding(model_name=_SEMANTIC_MODEL)
+    except Exception:
+        _semantic_failed = True
+        _semantic_model = None
+    return _semantic_model
+
+
+def semantic_scores(query: str, documents: list[str],
+                    model=None) -> list[float]:
+    """真语义余弦相似度(0~1); 模型不可用时回退哈希信号。"""
+    model = model if model is not None else _load_semantic_model()
+    if model is None:
+        return embedding_scores(query, documents)
+    try:
+        vecs = [list(map(float, v)) for v in model.embed([query, *documents])]
+    except Exception:
+        return embedding_scores(query, documents)
+    q = vecs[0]
+    qn = math.sqrt(sum(x * x for x in q)) or 1.0
+    out = []
+    for v in vecs[1:]:
+        vn = math.sqrt(sum(x * x for x in v)) or 1.0
+        cos = sum(a * b for a, b in zip(q, v)) / (qn * vn)
+        out.append(round(max(0.0, min(1.0, cos)), 3))
+    return out
+
+
+class SemanticEmbeddingProvider:
+    """本地语义 provider; 依赖缺失时回退哈希向量。"""
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        model = _load_semantic_model()
+        if model is None:
+            return [hash_embed(t) for t in texts]
+        try:
+            return [list(map(float, v)) for v in model.embed(texts)]
+        except Exception:
+            return [hash_embed(t) for t in texts]

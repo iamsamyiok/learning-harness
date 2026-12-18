@@ -7,9 +7,10 @@ overhead, the verdict **verbatim**, and the limitations. If a result is a
 ceiling or inconclusive, it says so — a report card that only lists wins is
 marketing, not evidence.
 
-**Headline status (2026-12-18): preliminarily effective for convention
-transfer on one model; second-model reproduction still pending.** No public
-claim that "learning works" in general is licensed yet. Full records:
+**Headline status (2026-12-19): preliminarily effective for convention
+transfer, reproduced on two models** (Hy4-flash 0/60 → 24/60, +40 %;
+deepseek-v4-flash 0/60 → 53/60, +88 %). No claim of general reasoning
+improvement is licensed. Full records:
 [`benchmark-results.md`](benchmark-results.md) and
 `benchmarks/records/`.
 
@@ -22,6 +23,7 @@ claim that "learning works" in general is licensed yet. Full records:
 | 3 | 2026-12-17 | hard set rerun after retrieval fix, 12 × 5 | AMD `Hy4-flash` | 58/60 | 59/60 | `天花板: 无记忆组通过率已达 97%, …` | Still ceiling; token overhead cut +38 % → +5 %; every candidate run injected ≥ 1 memory |
 | 4 | 2026-12-18 | convention transfer (preregistered), 12 × 5 | AMD `Hy4-flash` | 0/60 | 24/60 | `初步有效(通过率 +40%)` | First measurable effect: arbitrary project conventions learned in seed tasks transfer to new values. Failure attribution: retrieval miss 20, injected-not-followed 10, partially followed 6 |
 | 5 | 2026-12-18 | convention-transfer retest after M2 retrieval fix, subset 6 tasks × 3 | AMD `Hy4-flash` | partial | partial | **not completed — no verdict** | Interrupted during the name task under severe provider throttling (37–172 s/call, 429s, timeouts). Partial candidate: date 3/3, money 3/3 (M1 retrieval-miss, now passed with 2 memories injected/run), truncate 0/3 (memory rolled back during seeding), name 0/2 (seed reflection timed out, memory never formed); baseline 0 in all completed runs; kb/per-mille not reached. Not a completed retest; licenses no claim. |
+| 6 | 2026-12-19 | convention transfer, second model, 12 × 5 | Volcengine Ark `deepseek-v4-flash` | 0/60 | 53/60 | `初步有效(通过率 +88%)` | **Second-model reproduction**: effect holds and is stronger; failures only truncate 0/5 and boolean 3/5; token overhead +2 % |
 | L1 | — | longitudinal curve | AMD `Hy4-flash` | — | — | n/a | **Not yet run.** Tool implemented and unit-tested; first real curve data still pending. |
 
 ## Experiment notes

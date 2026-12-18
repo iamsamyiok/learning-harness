@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **Second-model convention-transfer reproduction** (2026-12-19, Volcengine Ark `deepseek-v4-flash`): seed 11/12, paired baseline 0/60 vs candidate 53/60, verdict `初步有效(通过率 +88%)`, token overhead +2 %. Together with Hy4-flash (+40 %) the convention-transfer effect is now reproduced on two models. Sanitized record in `benchmarks/records/2026-12-19-ark-deepseek-v4-flash-convention-transfer.json`; analysis in `docs/benchmark-results.md` Experiment 6.
+- **Optional local semantic embedding** (`memory_embedding: "semantic"`, extra `learning-harness[semantic]`): fastembed ONNX model (`BAAI/bge-small-zh-v1.5`) runs locally after first download; dependency/model failure falls back to the hash signal (fail-closed, retrieval never crashes). Default remains `hash`.
+
+
 ## [0.7.0] - 2026-12-18
 
 ### Added
