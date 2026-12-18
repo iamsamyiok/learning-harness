@@ -362,13 +362,17 @@ class Retriever:
                 scope_tools = set((it.get('scope') or {}).get('tools') or [])
                 if scope_tools and (scope_tools & tool_names):
                     tool_bonus = 0.10
-            from .advanced import recency_score, utility_score
+            from .advanced import utility_score
+            from .typing import decay_factor, is_weak, policy_for
             parts = {
                 "relevance": it["relevance"] if "relevance" in it else relevance(it, goal_text, task_type),
                 "topical": it.get("topical", 0.0),
                 "bm25": it.get("bm25", 0.0),
                 "embedding": emb.get(it.get("id"), it.get("embedding", 0.0)),
-                "recency": recency_score(it.get("created_at")),
+                # M3: 衰减按类型半衰期(事实/偏好慢, 错误教训快)
+                "recency": decay_factor(it),
+                "type_priority": policy_for(item=it)["injection_priority"],
+                "weak_injection": is_weak(it),
                 "evidence": EVIDENCE_SCORE.get(it.get("content", {}).get("evidence_level", "E1"), 0.4),
                 "utility": utility_score(it.get("verified_outcomes", 0) or 0,
                                          it.get("regression_count", 0) or 0,
@@ -384,7 +388,7 @@ class Retriever:
             score = (0.55 * parts["relevance"] + 0.10 * parts["bm25"]
                      + 0.05 * parts["embedding"] + 0.03 * parts["recency"]
                      + 0.08 * parts["evidence"]
-                     + tool_bonus
+                     + tool_bonus + parts["type_priority"]
                      + 0.06 * parts["utility"] + 0.05 * parts["support"]
                      - parts["risk_penalty"])
             ranked.append({**it, "score": round(score, 3), "score_parts": parts})
@@ -555,8 +559,12 @@ class Retriever:
         content = it.get("content", {}) or {}
         verified = it.get("verified_outcomes", 0) or 0
         regressions = it.get("regression_count", 0) or 0
+        from .typing import canonical_type, is_weak, policy_for
+        weak = is_weak(it)
         meta = ", ".join(x for x in [
-            it.get("item_type"),
+            policy_for(item=it)["label_zh"] if canonical_type(item=it)
+            else it.get("item_type"),
+            "避坑·未验证" if weak else "",
             "试用" if it.get("status") == "monitored" else "",
             content.get("evidence_level", ""),
             f"验证通过 {verified} 次" if verified else "",
@@ -570,6 +578,23 @@ class Retriever:
             if seq:
                 body = f"{body} [技能步骤: {seq}]"
         block = f"- [{meta}] {it.get('title', '')}: {body}"
+        if weak:
+            # 弱注入只给摘要要点, 不占满预算(成功验证转正后恢复全文)
+            from .typing import WEAK_INJECTION_MAX_CHARS
+            cap = WEAK_INJECTION_MAX_CHARS
+            if max_chars is not None:
+                cap = min(cap, max_chars)
+            if len(block) > cap:
+                from .advanced import compress_text
+                prefix = f"- [{meta}] {it.get('title', '')}: "
+                compressed, _ = compress_text(body, max(40, cap - len(prefix)))
+                block = prefix + compressed
+                if max_chars is not None:
+                    return block, "weak_summary"
+            if max_chars is None:
+                return block
+            return block, "weak_summary" if len(block) < len(
+                f"- [{meta}] {it.get('title', '')}: {body}") else "full"
         if max_chars is None:
             return block
         if len(block) <= max_chars:

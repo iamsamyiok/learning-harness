@@ -73,8 +73,12 @@ class Outcome(str, Enum):
 
 
 class MemoryItemType(str, Enum):
+    # M3 五类规范类型; 旧值保留兼容已存数据(映射见 memory/typing.py)
     FACT = "fact"
+    CONVENTION = "convention"
+    PROCEDURE = "procedure"
+    ERROR_LESSON = "error_lesson"
+    PREFERENCE = "preference"
     CONSTRAINT = "constraint"
     HEURISTIC = "heuristic"
     FAILURE_PATTERN = "failure_pattern"
-    PREFERENCE = "preference"

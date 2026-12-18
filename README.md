@@ -208,6 +208,8 @@ A longer walk-through of every step: [`docs/tutorial.md`](docs/tutorial.md) · [
 | Measure | `benchmark` runs paired with/without-memory experiments | Report refuses weak claims |
 | Promote / undo | Verified success promotes; regression or benchmark regression rolls back/retires; manual `rollback` · `revoke` · `retire` remain as overrides | Automatic contract (manual override optional) |
 
+Memory is typed (M3): **fact / convention / procedure / error lesson / preference**, each with its own contract admission, decay half-life, trial parameters and injection priority. Error lessons are learned from failed runs and injected weakly (low priority, summary-capped, labelled unverified) until verified success promotes them; legacy types (`rule`, `failure_pattern`, `skill`, …) map onto the five types without migration.
+
 ## Safety model
 
 - **Sandboxed by path.** Tools resolve every path inside the authorized workspace; `..`, sibling folders with the same prefix and symlink escapes are rejected.

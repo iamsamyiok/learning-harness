@@ -40,6 +40,7 @@ PII_IN_CANDIDATE = "CONTRACT_PII_IN_CANDIDATE"
 LOW_UTILITY = "CONTRACT_LOW_UTILITY"
 HIGH_UTILITY = "CONTRACT_HIGH_UTILITY"
 CONSOLIDATED_SUPPORT = "CONTRACT_CONSOLIDATED_SUPPORT"
+ERROR_LESSON_PROMOTED = "CONTRACT_ERROR_LESSON_PROMOTED"
 
 HIGH_RISK_TOOLS = {"shell.run", "shell.run_bg", "shell.poll", "freehand.delegate_task"}
 _BROAD_VALUES = {"*", "all", "any", "general", "everything", "全部", "所有", "通用", "任意"}
@@ -92,15 +93,22 @@ def evaluate_candidate(raw: dict, *, context: dict | None = None,
     ptype = str(raw.get("type", "rule"))
     text = f"{raw.get('title', '')}\n{raw.get('content', '')}"
 
-    # 条款 1: 确定性验收
+    # 条款 1: 确定性验收(M3 分型准入): 错误教训可来自失败运行(错误学习);
+    # 偏好可由用户确认; 其余类型必须验收通过。unverified 一律拒绝。
+    from ..memory.typing import canonical_type, policy_for
+    memory_type = canonical_type(ptype)
+    type_policy = policy_for(ptype)
     passed = context.get("passed")
     if passed is None:
-        return _reject([UNVERIFIED_RUN], scope,
-                       "来源运行没有确定性验收结论(unverified), 合同不自动发布")
-    if passed is False and ptype not in ("failure_pattern", "constraint"):
+        if not (type_policy["allow_user_confirmed"]
+                and context.get("outcome") == "user_confirmed"):
+            return _reject([UNVERIFIED_RUN], scope,
+                           "来源运行没有确定性验收结论(unverified), 合同不自动发布")
+    if passed is False and not type_policy["allow_failed_run"] \
+            and ptype != "constraint":
         return _reject([ACCEPTANCE_FAILED], scope,
-                       f"来源运行验收未通过, {ptype} 类候选不自动发布"
-                       "(failure_pattern/constraint 可以)")
+                       f"来源运行验收未通过, {memory_type} 类候选不自动发布"
+                       "(error_lesson/constraint 可以)")
 
     # 条款 4a: 记忆投毒/隐私防护(对标 MINJA 等投毒研究)——密钥/PII/注入指令
     # 一律拒绝且不回显原文; 记忆是长期注入面, 写入侧必须比普通输入更严。
@@ -179,8 +187,16 @@ def evaluate_candidate(raw: dict, *, context: dict | None = None,
                            "单次运行证据不足以覆盖")
         supersede.append(item["id"])
 
+    if type_policy["weak_injection"]:
+        detail.append("错误教训弱注入: 低优先级摘要, 成功验证后转正")
     return {"action": "publish_trial", "reason_codes": reasons or [OK],
             "risk": "low", "scope": scope, "supersede": supersede,
+            "memory_type": memory_type,
+            "weak_injection": bool(type_policy["weak_injection"]),
+            "type_policy": {k: type_policy[k] for k in
+                            ("trial_max_injections", "trial_ttl_days",
+                             "promote_verified", "decay_half_life_days",
+                             "injection_priority")},
             "detail": "; ".join(detail) or "满足自动学习合同, 进入试用期"}
 
 

@@ -48,7 +48,8 @@ class GovernanceService:
         scope = {"note": note}
         if decision:
             scope["contract"] = {k: decision.get(k) for k in
-                                 ("action", "reason_codes", "risk", "detail")}
+                                 ("action", "reason_codes", "risk", "detail",
+                                  "memory_type", "weak_injection")}
         aid = self.approvals.create("proposal", pid, "approved", actor, scope=scope)
         item_id = self._activate(prop, aid, actor, decision=decision, trial=trial)
         self.proposals.set_status(pid, ProposalStatus.APPROVED.value,
@@ -139,9 +140,11 @@ class GovernanceService:
         if not item or item["status"] not in INJECTABLE:
             raise errors.PROPOSAL_EVIDENCE_INVALID(f"记忆不存在或非 active/monitored: {item_id}")
         support = max(len(item.get("support_runs", [])), item.get("verified_outcomes", 0) or 0)
-        if level == "E2" and support < self.promote_verified:
+        threshold = int((item.get("content") or {}).get("promote_verified")
+                        or self.promote_verified)
+        if level == "E2" and support < threshold:
             raise errors.PROPOSAL_EVIDENCE_INVALID(
-                f"升到 E2 需要至少 {self.promote_verified} 个独立运行的支持")
+                f"升到 E2 需要至少 {threshold} 个独立运行的支持")
         if level in ("E3", "E4") and not evidence.get("experiment_id"):
             raise errors.PROPOSAL_EVIDENCE_INVALID("升到 E3/E4 需要提供对照实验编号 experiment_id")
         content = dict(item["content"])
@@ -196,25 +199,37 @@ class GovernanceService:
                                 "reason_code": contract_mod.REGRESSION_ROLLBACK,
                                 "run_id": run_id})
                 continue
+            threshold = int((item.get("content") or {}).get(
+                "promote_verified") or self.promote_verified)
             accelerated = credit["action"] == "accelerate_promotion" \
-                and support >= self.promote_verified
-            if item["status"] == "monitored" and support >= self.promote_verified \
+                and support >= threshold
+            if item["status"] == "monitored" and support >= threshold \
                     and regressions < verified:
+                from ..memory.typing import canonical_type
+                is_lesson = canonical_type(item=item) == "error_lesson"
+                code = (contract_mod.ERROR_LESSON_PROMOTED if is_lesson
+                        else contract_mod.TRIAL_PROMOTED)
                 self.promote_evidence(
                     item_id, "E2",
-                    {"contract": contract_mod.TRIAL_PROMOTED, "run_id": run_id,
+                    {"contract": code, "run_id": run_id,
                      "verified_outcomes": verified,
                      "support_runs": len(item.get("support_runs", []))},
                     actor="contract")
+                if is_lesson:
+                    # 转正: 清除弱注入, 避坑规则成为普通记忆
+                    self._new_version(item_id, {"weak_injection": False,
+                                                "lesson_promoted": True})
                 actions.append({"memory_item_id": item_id, "action": "promoted",
-                                "reason_code": contract_mod.TRIAL_PROMOTED,
+                                "reason_code": code,
                                 "run_id": run_id})
                 continue
+            item_cap = int((item.get("content") or {}).get(
+                "trial_max_injections") or self.trial_max_injections)
             if item["status"] == "monitored" \
-                    and (item.get("usage_count", 0) or 0) >= self.trial_max_injections:
+                    and (item.get("usage_count", 0) or 0) >= item_cap:
                 self.retire_memory(
                     item_id,
-                    f"试用注入已达上限 {self.trial_max_injections} 次仍未达到晋级门槛, 自动退役",
+                    f"试用注入已达上限 {item_cap} 次仍未达到晋级门槛, 自动退役",
                     actor="contract", reason_code=contract_mod.TRIAL_EXHAUSTED)
                 actions.append({"memory_item_id": item_id, "action": "deprecated",
                                 "reason_code": contract_mod.TRIAL_EXHAUSTED,
@@ -236,7 +251,9 @@ class GovernanceService:
                     expired = exp < now
                 except ValueError:
                     expired = True
-            exhausted = (item.get("usage_count", 0) or 0) >= self.trial_max_injections
+            cap = int((item.get("content") or {}).get("trial_max_injections")
+                      or self.trial_max_injections)
+            exhausted = (item.get("usage_count", 0) or 0) >= cap
             if expired or exhausted:
                 code = contract_mod.TRIAL_EXPIRED if expired else contract_mod.TRIAL_EXHAUSTED
                 self.retire_memory(item["id"],
@@ -298,19 +315,34 @@ class GovernanceService:
         version = self.memory.current_version(item_id) + 1
         scope = (decision or {}).get("scope") or payload.get("scope") or {}
         expires_at = payload.get("expires_at")
+        from ..memory.typing import canonical_type, policy_for
+        memory_type = (decision or {}).get("memory_type") \
+            or payload.get("memory_type") or canonical_type(prop["proposal_type"])
         content = {"content": payload.get("content", ""),
                    "evidence_level": payload.get("evidence_level", "E1"),
                    "approved_by_approval_id": approval_id,
+                   "memory_type": memory_type,
                    "skill": payload.get("skill")}
         if actor != "user":
             content["source"] = actor
         if trial:
+            # M3: 试用参数按类型覆盖(错误教训更长观察期/更多注入机会)
+            tpol = (decision or {}).get("type_policy") or {}
+            pol = policy_for(memory_type)
+            cap = tpol.get("trial_max_injections") or pol["trial_max_injections"] \
+                or self.trial_max_injections
+            ttl = tpol.get("trial_ttl_days") or pol["trial_ttl_days"] \
+                or self.trial_ttl_days
             expires_at = (datetime.datetime.now(datetime.timezone.utc)
-                          + datetime.timedelta(days=self.trial_ttl_days)).isoformat()
+                          + datetime.timedelta(days=int(ttl))).isoformat()
             content.update({
                 "contract_state": "trial",
-                "trial_max_injections": self.trial_max_injections,
-                "trial_ttl_days": self.trial_ttl_days,
+                "trial_max_injections": int(cap),
+                "trial_ttl_days": int(ttl),
+                "promote_verified": tpol.get("promote_verified")
+                or pol["promote_verified"] or self.promote_verified,
+                "weak_injection": bool((decision or {}).get(
+                    "weak_injection", pol["weak_injection"])),
                 "contract_reason_codes": (decision or {}).get("reason_codes", []),
             })
         self.memory.upsert_item(
