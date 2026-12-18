@@ -15,6 +15,7 @@ with LearningHarness(data_dir="./data", namespace="my-project") as lh:
     lh.decisions()
     lh.health()
     lh.longitudinal(runs)
+    lh.longitudinal_curve(rounds)   # M2: sample efficiency / forgetting / negative transfer
     lh.skills()
     lh.curriculum()
 ```

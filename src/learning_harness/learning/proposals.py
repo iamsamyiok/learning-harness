@@ -120,9 +120,9 @@ class ProposalService:
     def submit(self, reflection: dict, run_id: str, context: dict | None = None) -> list[dict]:
         """登记反思产出的每一条候选。返回每条的处置摘要(含合同决定与原因码)。
 
-        context: {passed, outcome, task_type} —— 来源运行的确定性验收结论,
-        是合同准入的必要条件; 缺省视为 unverified(fail-closed)。
-        """
+        context: {passed, outcome, task_type, goal} —— 来源运行的确定性
+        验收结论是合同准入的必要条件; 缺省视为 unverified(fail-closed)。
+        goal(可选)用于把来源任务的主题词补进 scope.keywords(M2)。"""
         from ..governance import contract as contract_mod
         out = []
         evidence_check = check_evidence(reflection, self.valid_refs)
@@ -156,6 +156,21 @@ class ProposalService:
             raw.setdefault("scope", {})
             if isinstance(raw["scope"], dict):
                 raw["scope"].setdefault("namespace", namespace)
+                # M2 来源主题词: 反思器写的标题/内容多为英文, 用户后续目标
+                # 多为中文, 主题词跨语言零重叠曾让相关记忆检索不到
+                # (2026-12-18 惯例迁移 20/36 失败为检索挤出)。把来源目标
+                # 的主题词(去模板词)补进 scope.keywords, 记忆自带来源
+                # 任务的主题词汇, 检索时可与同主题目标直接匹配。
+                goal_text = str((context or {}).get("goal") or "")
+                if goal_text:
+                    from ..memory.retriever import ordered_subject_terms
+                    subjects = ordered_subject_terms(goal_text, limit=10)
+                    existing_kw = [str(k) for k in
+                                   (raw["scope"].get("keywords") or [])]
+                    merged = existing_kw + [t for t in subjects
+                                            if t not in existing_kw]
+                    if merged:
+                        raw["scope"]["keywords"] = merged[:16]
             consolidation = consolidate(raw, [m for m in existing
                                               if m.get("status") in ("active", "monitored")])
             novelty = check_novelty(raw, existing)

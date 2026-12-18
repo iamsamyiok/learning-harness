@@ -446,7 +446,7 @@ class Harness:
             reflection, rid,
             context={"passed": evaluation.get("passed"),
                      "outcome": evaluation.get("outcome"),
-                     "task_type": task_type or "",
+                     "task_type": task_type or "", "goal": goal,
                      "namespace": getattr(self.cfg, "memory_namespace", "default")})
         for o in outcomes:
             recorder("proposal.created",

@@ -85,7 +85,7 @@ class LearningHarness:
 
     def learn_candidate(self, candidate: dict, *, passed: bool | None,
                         valid_refs: set[str], run_id: str = "sdk-run",
-                        task_type: str = "") -> list[dict]:
+                        task_type: str = "", goal: str = "") -> list[dict]:
         """提交一条学习候选, 返回合同处置(自动发布试用/合并支持/自动拒绝)。"""
         if not isinstance(candidate, dict) or not candidate.get("title"):
             raise LearningHarnessError("candidate 必须是含 title 的 dict")
@@ -98,7 +98,8 @@ class LearningHarness:
         return service.submit(
             {"observations": [], "proposals": [candidate]}, run_id,
             context={"passed": passed, "outcome": "verified_success" if passed else "",
-                     "task_type": task_type, "namespace": self.namespace})
+                     "task_type": task_type, "namespace": self.namespace,
+                     "goal": goal})
 
     def learn_skill_from_trajectory(self, *, title: str, goal: str,
                                     tool_calls: list[dict], passed: bool | None,
@@ -149,6 +150,12 @@ class LearningHarness:
 
     def longitudinal(self, runs: list[dict], bucket_size: int = 5) -> dict:
         return longitudinal_report(runs, bucket_size=bucket_size)
+
+    def longitudinal_curve(self, rounds, **kwargs) -> dict:
+        """纵向学习曲线指标(M2): sample efficiency / 遗忘率 / 负迁移率。
+        rounds 形状见 evaluation.longitudinal.compute_longitudinal。"""
+        from .evaluation.longitudinal import compute_longitudinal
+        return compute_longitudinal(rounds, **kwargs)
 
     def skills(self) -> list[dict]:
         return skill_stats(self.memory.list_items())
