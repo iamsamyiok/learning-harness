@@ -198,6 +198,8 @@ learning-harness serve              # http://127.0.0.1:8765  (只监听本机)
 
 相关记忆可合并抽象为通用规则（M4）：`learning-harness abstract` 确定性聚类后把归纳规则送入同一合同准入，记录 supports/conflicts/supersedes 关系（`--supersede` 取代成员）。遗忘是显式且可恢复的：`learning-harness forget MEMORY_ID --reason "…"` 使记忆失效（停止注入、留审计），`learning-harness restore-memory MEMORY_ID` 恢复，`learning-harness forget --stale` 清扫衰减且从未验证成功的记忆。内容永不删除。
 
+练习课程按真实失败分布加权（M5：按原因码与记忆类型）；合同可在硬边界内自调试用参数：`learning-harness tune` 查看建议，`learning-harness tune --apply` 应用并留审计，`learning-harness tune --rollback` 恢复原参数。准入安全条款永不参与调参。
+
 ## 安全模型
 
 - **路径沙箱。** 所有路径都会被解析到授权工作区之内；`..`、同前缀的兄弟目录、符号链接逃逸都会被拒绝。

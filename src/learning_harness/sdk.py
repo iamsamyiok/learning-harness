@@ -192,6 +192,31 @@ class LearningHarness:
             results.append(entry)
         return results
 
+    def tune(self, current: dict | None = None) -> dict:
+        """合同自调参建议(受限小步, 样本不足不调); 应用走 CLI tune --apply。"""
+        from .governance.tuning import BOUNDS, propose_tuning
+        cur = current or {k: getattr(self.governance, attr) for k, attr in [
+            ("contract_trial_max_injections", "trial_max_injections"),
+            ("contract_trial_ttl_days", "trial_ttl_days"),
+            ("contract_promote_verified", "promote_verified"),
+            ("contract_rollback_regressions", "rollback_regressions")]}
+        return propose_tuning(self.health(), {k: cur[k] for k in BOUNDS})
+
+    def distill(self, **kwargs) -> dict:
+        """技能蒸馏: 成功轨迹 → procedure 候选 + 工具信用(仍走合同)。"""
+        from .learning.distill import distill_skill
+        result = distill_skill(namespace=self.namespace, **kwargs)
+        if result["candidate"] is not None:
+            result["disposition"] = self.learn_candidate(
+                result["candidate"], passed=True,
+                valid_refs=kwargs["valid_refs"],
+                task_type=kwargs.get("task_type", ""))
+        return result
+
+    def credit_report(self) -> dict:
+        from .learning.distill import credit_report
+        return credit_report(self.memory.list_items())
+
     def skills(self) -> list[dict]:
         return skill_stats(self.memory.list_items())
 

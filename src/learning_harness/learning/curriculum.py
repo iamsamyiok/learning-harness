@@ -69,6 +69,34 @@ def _signals_from(proposals: list[dict], memories: list[dict],
     return signals
 
 
+def failure_distribution(proposals: list[dict] | None = None,
+                         memories: list[dict] | None = None,
+                         runs: list[dict] | None = None) -> dict:
+    """失败分布(M5): 按合同原因码/记忆类型/运行状态统计, 课程据此加权。"""
+    from ..memory.typing import canonical_type
+    by_reason: Counter = Counter()
+    by_type: Counter = Counter()
+    for p in proposals or []:
+        if p.get("status") in ("rejected", "validation_failed"):
+            contract = ((p.get("validation") or {}).get("contract") or {})
+            for code in contract.get("reason_codes") or []:
+                by_reason[str(code)] += 1
+            by_type[canonical_type((p.get("payload") or {}).get("type"))] += 1
+    regressed = 0
+    for m in memories or []:
+        if (m.get("regression_count") or 0) > 0:
+            regressed += 1
+            by_type[canonical_type(item=m)] += int(m["regression_count"])
+    failed_runs = sum(1 for r in runs or []
+                      if r.get("passed") is False
+                      or r.get("status") in ("failed", "error"))
+    total = sum(by_reason.values()) + regressed + failed_runs
+    return {"by_reason_code": dict(by_reason.most_common()),
+            "by_memory_type": dict(by_type.most_common()),
+            "regressed_memories": regressed, "failed_runs": failed_runs,
+            "total_failure_signals": total}
+
+
 def generate_curriculum(proposals: list[dict] | None = None,
                         memories: list[dict] | None = None,
                         runs: list[dict] | None = None,
@@ -78,6 +106,7 @@ def generate_curriculum(proposals: list[dict] | None = None,
     返回 {tasks, signals, note}; 无失败信号时给默认入门课程(仍带验收)。
     """
     signals = _signals_from(proposals or [], memories or [], runs or [])
+    distribution = failure_distribution(proposals, memories, runs)
     scored = []
     for idx, (keywords, goal, acceptance, seed) in enumerate(_TEMPLATES):
         score = sum(signals.get(k.lower(), 0) for k in keywords)
@@ -85,18 +114,24 @@ def generate_curriculum(proposals: list[dict] | None = None,
     scored.sort(key=lambda x: (-x[0], x[1]))
     chosen = [s for s in scored if s[0] > 0] or [scored[0]]
     tasks = []
+    total_score = sum(s[0] for s in chosen) or 1
     for score, idx, goal, acceptance, seed, keywords in chosen[:max(1, max_tasks)]:
         digest = hashlib.sha256(goal.encode()).hexdigest()[:8]
         task = {"id": f"curriculum-{idx}-{digest}", "goal": goal,
                 "task_type": "curriculum_practice",
                 "acceptance": acceptance,
                 "curriculum": {"signal_score": score,
+                               # M5: 按失败分布加权——占比越高练习重复越多/难度越高
+                               "weight": round(score / total_score, 3),
+                               "repeats": 1 + int(3 * score / total_score),
+                               "difficulty": 1 + int(2 * score / total_score),
                                "matched_keywords": [k for k in keywords
                                                     if signals.get(k.lower())]}}
         if seed:
             task["seed_files"] = seed
         tasks.append(task)
     return {"tasks": tasks,
+            "failure_distribution": distribution,
             "signals": dict(signals.most_common(20)),
             "note": "自动课程由失败模式确定性生成; 练习任务带确定性验收, "
                     "是否带来学习收益仍需配对 benchmark 判定"}
