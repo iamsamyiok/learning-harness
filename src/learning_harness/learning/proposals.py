@@ -66,13 +66,15 @@ def check_novelty(prop: dict, existing: list[dict]) -> dict:
 
 
 def check_conflict(prop: dict, existing_active: list[dict]) -> list[str]:
-    """LRN-007: 同 scope 且主题词重叠但类型相反(如 rule 与 constraint) → 标记冲突, 交合同判定。"""
+    """LRN-007: 标题同主题(相似度 ≥0.4)且类型相反(如 rule 与 constraint)
+    → 标记冲突, 交合同判定。只数重叠词会误判: 不同惯例的标题普遍共享
+    write/file 等模板词, 曾导致无关记忆被当冲突取代(2026-12-18 实测)。"""
+    from ..memory.advanced import text_similarity
     conflicts = []
-    mine = _words(prop.get("title", ""))
     for item in existing_active:
         if item.get("item_type") == prop.get("type"):
             continue
-        if len(mine & _words(item.get("title", ""))) >= 2:
+        if text_similarity(str(prop.get("title", "")), str(item.get("title", ""))) >= 0.4:
             conflicts.append(item["id"])
     return conflicts
 
@@ -177,10 +179,12 @@ class ProposalService:
                 continue
             injectable = [m for m in existing if m.get("status") in ("active", "monitored")]
             conflict_ids = check_conflict(raw, injectable)
-            for rel in consolidation["relations"]:
-                if rel["relation"] in ("conflicts", "supersedes") \
-                        and rel["target_id"] not in conflict_ids:
-                    conflict_ids.append(rel["target_id"])
+            # 巩固关系只取最强一条进合同处置: 一条新记忆至多取代它真正
+            # 更新的那条旧记忆, 不因模板化措辞相似而批量 supersede 无关项。
+            best = consolidation["best"]
+            if best["relation"] in ("conflicts", "supersedes") \
+                    and best["target_id"] not in conflict_ids:
+                conflict_ids.append(best["target_id"])
             conflicts = [m for m in injectable if m["id"] in conflict_ids]
             if self.learning_mode == "review":
                 pid = self._store(raw, run_id, "pending_review",

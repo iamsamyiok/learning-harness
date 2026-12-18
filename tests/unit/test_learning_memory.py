@@ -39,6 +39,12 @@ def test_trajectory_header_carries_task_type_and_step_numbers():
 def test_should_reflect_value_gate():
     ok = {"status": "done", "tool_calls": 1, "model_calls": 2}
     assert should_reflect(ok, {"passed": True}, True, 3) == (False, "low_value_single_step")
+    # 单步但 file_contains 确定性核实了产物内容/格式 → 值得反思(惯例沉淀在此)
+    artifact = {"passed": True, "checks": [{"name": "file_contains", "passed": True}]}
+    assert should_reflect(ok, artifact, True, 3) == (True, "verified_artifact_content")
+    assert should_reflect({**ok, "tool_calls": 0}, artifact, True, 3)[0] is False   # 无工具不反思
+    exists_only = {"passed": True, "checks": [{"name": "file_exists", "passed": True}]}
+    assert should_reflect(ok, exists_only, True, 3) == (False, "low_value_single_step")
     assert should_reflect({**ok, "tool_calls": 4}, {"passed": True}, True, 3)[0] is True      # 多步任务
     assert should_reflect(ok, {"passed": False}, True, 3) == (True, "acceptance_not_passed")
     assert should_reflect(ok, {"passed": None, "outcome": "unverified"}, True, 3) \

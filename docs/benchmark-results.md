@@ -1,6 +1,6 @@
 # Benchmark results
 
-**Published results (2026-12-12 and 2026-12-17): no detectable effect — both task sets are too easy for the models tested.** The agent passed 30 of 30 runs *without* memory and 30 of 30 runs *with* memory. This is not evidence that memory helps. It is also not evidence that memory is useless: the no-memory group was already at 100 %, so there was nothing left to improve.
+**Published results: Experiments 1–3 hit the ceiling (no detectable effect — task sets too easy for the models tested). Experiment 4 (2026-12-18, convention transfer) is the first with a measurable effect: baseline 0/60, candidate 24/60, verdict `初步有效(通过率 +40%)` — preliminarily effective for convention transfer on one model; a public effectiveness claim still needs a second model.**
 
 ## Experiment 1 — 2026-12-12
 
@@ -154,14 +154,108 @@ tasks that injected none in round 1. The verdict is unchanged: ceiling.
 errors, not provider or harness errors. Full sanitized record:
 [`benchmarks/records/2026-12-17-amd-hy4-flash-round2.json`](../benchmarks/records/2026-12-17-amd-hy4-flash-round2.json).
 
+
+## Experiment 4 — 2026-12-18 (AMD Token Factory, Hy4-flash, convention transfer)
+
+The preregistered protocol in
+[`docs/convention-transfer-benchmark.md`](convention-transfer-benchmark.md) was
+executed as written: fresh empty memory, 12 seed tasks once each with learning
+on, then 12 transfer tasks × 5 repeats × 2 conditions = 120 paired runs,
+learning off and memory frozen during the paired phase, verdict thresholds
+unchanged. Three harness bugs were found by the seed phase and fixed before
+the final run (below); two earlier seed attempts and one interrupted paired
+attempt (runtime restart at 30/120) were discarded and are disclosed in the
+record, not mixed into the result.
+
+```text
+无记忆(baseline): 通过 0/60 · 平均 27744.6 ms · 平均 prompt tokens 6918.6
+有记忆(candidate): 通过 24/60 · 平均 9624.2 ms · 平均 prompt tokens 3513.5
+样本量: 60
+结论: 初步有效(通过率 +40%)
+```
+
+| Item | Value |
+|---|---|
+| Date | 2026-12-18 (UTC+8), seed + paired phase |
+| Provider · model | AMD Token Factory · `Hy4-flash` (echo `self-dploy/Hy4-flash`), thinking disabled via the local proxy (disclosed), temperature 0.2, `max_tokens` 4096 |
+| Tasks | seed `benchmarks/benchmark_tasks_convention_seed.json`, transfer `benchmarks/benchmark_tasks_convention_transfer.json` |
+| Command | `learning-harness benchmark --tasks benchmarks/benchmark_tasks_convention_transfer.json --runs 5 --gap 2` |
+| Seed (final attempt) | 11/12 verified success (`seed_boolean_yn` wrote `Y` instead of `active=Y`, annotated separately per protocol); proposals approved 16, rejected 1 (`CONTRACT_ACCEPTANCE_FAILED`), merged as support 1; memories before paired phase: active 2 / monitored 13 / superseded 1 |
+| Paired samples | 60 (12 tasks × 5 repeats) |
+| Candidate runs injecting ≥1 memory | 60 / 60 (3–5 memories each); the task's own convention memory was injected in 40/60 candidate runs (8 of 12 tasks, 5/5 each) |
+| Provider errors retried / unresolved | 0 / 0 — `valid: true` |
+| Prompt tokens per run | baseline 6,919 · candidate 3,514 (−49 %; baseline runs flail for more turns — 4.2 model calls/run vs 1.7 — so this is not a like-for-like memory-cost comparison) |
+| Latency | mean baseline 27.7 s · candidate 9.6 s; median 21.6 s → 9.0 s |
+| Contract disposition | verdict preliminarily effective → 7 participating trial memories auto-promoted to E3 |
+
+Per task (baseline → candidate, own convention memory injected):
+
+| Task | Baseline | Candidate | Own memory injected |
+|---|---|---|---|
+| date format | 0/5 | 5/5 | 5/5 |
+| status code | 0/5 | 5/5 | 5/5 |
+| duration format | 0/5 | 5/5 | 5/5 |
+| release tag | 0/5 | 5/5 | 5/5 |
+| CSV semicolon | 0/5 | 2/5 | 5/5 |
+| priority code | 0/5 | 2/5 | 5/5 |
+| boolean Y/N | 0/5 | 0/5 | 5/5 (seed failed; failure-pattern memory) |
+| per-mille | 0/5 | 0/5 | 5/5 |
+| money negative | 0/5 | 0/5 | 0/5 |
+| truncate decimal | 0/5 | 0/5 | 0/5 |
+| name format | 0/5 | 0/5 | 0/5 |
+| file size KB | 0/5 | 0/5 | 0/5 |
+
+Excluding the seed-failed boolean convention (per protocol): baseline 0/55,
+candidate 24/55. On the 8 tasks whose convention memory was actually
+injected: 0/40 → 24/40. On the 4 retrieval-miss tasks: 0/20 → 0/20.
+
+Full sanitized execution record:
+[`benchmarks/records/2026-12-18-amd-hy4-flash-convention-transfer.json`](../benchmarks/records/2026-12-18-amd-hy4-flash-convention-transfer.json)
+and the paired log beside it.
+
+### What this result says
+
+- **Preliminarily effective — for convention transfer, on one model.** The
+  no-memory group cannot guess arbitrary conventions (0/60, as the offline
+  naive-default check predicted); with memory, 24/60. Per the preregistered
+  protocol this licenses only the claim "初步有效（惯例迁移，单模型）". It does
+  not show general reasoning improvement, and a public effectiveness claim
+  still needs a second model to reproduce it.
+- **Failure attribution (candidate 36 failures):** retrieval miss 20
+  (money/truncate/name/KB convention memories were formed and admitted but
+  never injected — four always-injected high-utility memories plus the
+  3,000-char budget crowded them out of top-k); injected but not followed 10
+  (boolean/per-mille: model asked the user instead of writing, 0 tool calls —
+  the injected boolean failure-pattern memory teaches disambiguation);
+  injected and partially followed 6 (CSV/priority applied the convention
+  inconsistently, e.g. `P5` without the `priority=` prefix). Memory not
+  formed: 0 in the final seed (boolean convention itself was never verified
+  in seed and is annotated separately).
+- **Retrieval is now the bottleneck, not admission.** Relevance saturates
+  (task type + implied tool + ≥3 shared tokens = 1.0) for most same-type
+  memories, so ranking falls back to evidence/utility and the same four
+  memories inject into every task. Fixing selective retrieval is the next
+  experiment's prerequisite; it was deliberately not tuned after seeing
+  these results.
+- **Harness bugs found by this run and fixed** (see CHANGELOG): paired
+  benchmark runs mutated memory state mid-experiment (trial sweep, usage/
+  outcome counting, lifecycle promotion/rollback) despite the protocol's
+  "memory does not change mid-experiment" — now frozen, disposition once at
+  the end; the reflection value gate skipped single-step verified successes
+  by step count, so 11/12 convention seeds never formed memory — now
+  `file_contains`-verified single steps reflect; consolidation superseded
+  distinct conventions whose templated reflector wording was textually
+  similar — conflicts/supersedes now require same-subject titles and only
+  the strongest relation is disposed.
+
 ## What would make the next experiment informative
 
-Not done yet — listed so that the next person does not rediscover it.
+Updated after Experiment 4 — listed so that the next person does not rediscover it.
 
-1. **A harder task set**, where the no-memory group fails part of the time: multi-step tasks with a non-obvious tool order, or a weaker model.
-2. **Stricter acceptance**: check the content of a file, not only that it exists.
-3. **Selective retrieval**, so that a memory is injected only when the task touches the tools it talks about.
-4. **More repeats and a second model**, to see whether a gain, if one appears, transfers.
+1. **A second model** reproducing the convention-transfer gain (required before any public effectiveness claim).
+2. **Selective retrieval**: relevance saturates for same-task-type memories, so high-utility memories crowd out the relevant one (20/36 candidate failures in Experiment 4). Inject only when the task touches what the memory talks about.
+3. **Harder transfer variants**: conventions that must compose, or transfer under distractor conventions, to test whether the gain survives interference.
+4. **More repeats** for tighter intervals on per-task rates (n=5 per task is coarse).
 
 ## How to run the experiment
 

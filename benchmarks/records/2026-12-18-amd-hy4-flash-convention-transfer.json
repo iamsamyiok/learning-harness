@@ -1,0 +1,3029 @@
+{
+ "date": "2026-12-18",
+ "experiment": "convention-transfer (M1, preregistered protocol docs/convention-transfer-benchmark.md)",
+ "provider": "AMD Token Factory",
+ "model": "Hy4-flash",
+ "model_echo": "self-dploy/Hy4-flash",
+ "thinking": "disabled via local proxy injection (disclosed); max_tokens 4096",
+ "seed_task_file": "benchmarks/benchmark_tasks_convention_seed.json",
+ "task_file": "benchmarks/benchmark_tasks_convention_transfer.json",
+ "runs_per_condition": 5,
+ "gap_s": 2,
+ "harness_fixes_before_final_run": [
+  "benchmark freeze: paired phase no longer mutates memory state (no trial sweep, no usage/outcome counting, no lifecycle promotion/rollback/retirement mid-experiment); disposition applied once at the end. Verified: interrupted attempt left memory state byte-identical in counts/status.",
+  "reflection gate: single-step verified_success with file_contains acceptance now reflects (verified_artifact_content); pure-text and file_exists-only single steps still skipped. Found by seed attempt 1: 12/12 seed passed but 11/12 not reflected, memory never formed.",
+  "consolidation: conflicts/supersedes now require same-subject titles (title similarity >= 0.4) and only the strongest relation is disposed. Found by seed attempt 2: templated reflector wording made distinct conventions supersede each other (date/priority/boolean memories killed)."
+ ],
+ "seed_attempts": [
+  {
+   "attempt": 1,
+   "note": "before reflection-gate fix; discarded as experiment seed, kept as harness-finding evidence",
+   "tasks": 12,
+   "verified_success": 12,
+   "failed": [],
+   "reflection_not_triggered": [
+    "seed_date_format",
+    "seed_money_negative",
+    "seed_truncate_decimal",
+    "seed_csv_semicolon",
+    "seed_boolean_yn",
+    "seed_name_format",
+    "seed_status_code",
+    "seed_priority_code",
+    "seed_duration_format",
+    "seed_per_mille",
+    "seed_release_tag"
+   ],
+   "proposals_by_status": {
+    "monitored": 2
+   },
+   "proposal_reason_codes": {
+    "CONTRACT_OK": 2
+   },
+   "prompt_tokens_total": 52567
+  },
+  {
+   "attempt": 2,
+   "note": "after reflection-gate fix, before consolidation fix; discarded, kept as harness-finding evidence",
+   "tasks": 12,
+   "verified_success": 10,
+   "failed": [
+    "seed_csv_semicolon",
+    "seed_boolean_yn"
+   ],
+   "reflection_not_triggered": [
+    "seed_csv_semicolon"
+   ],
+   "proposals_by_status": {
+    "monitored": 17
+   },
+   "proposal_reason_codes": {
+    "CONTRACT_OK": 17
+   },
+   "prompt_tokens_total": 51699
+  },
+  {
+   "attempt": 3,
+   "note": "final seed used for the paired phase; fresh empty memory, sequential, learn on",
+   "tasks": 12,
+   "verified_success": 11,
+   "failed": [
+    "seed_boolean_yn"
+   ],
+   "reflection_not_triggered": [],
+   "proposals_by_status": {
+    "monitored": 16,
+    "rejected": 1,
+    "merged_support": 1
+   },
+   "proposal_reason_codes": {
+    "CONTRACT_OK": 16,
+    "CONTRACT_ACCEPTANCE_FAILED": 1,
+    "CONTRACT_CONSOLIDATED_SUPPORT": 1
+   },
+   "prompt_tokens_total": 55108,
+   "memories_before_paired": {
+    "active": 2,
+    "monitored": 13,
+    "superseded": 1,
+    "items": [
+     {
+      "title": "Invalid action type before tool call",
+      "status": "monitored",
+      "usage_count": 2,
+      "verified_outcomes": 2
+     },
+     {
+      "title": "Write exact single-line date content for seed_date.txt",
+      "status": "active",
+      "usage_count": 11,
+      "verified_outcomes": 10
+     },
+     {
+      "title": "Use valid outer action JSON type for file writes",
+      "status": "monitored",
+      "usage_count": 2,
+      "verified_outcomes": 2
+     },
+     {
+      "title": "Format negative currency amounts with parentheses",
+      "status": "monitored",
+      "usage_count": 1,
+      "verified_outcomes": 1
+     },
+     {
+      "title": "Truncate decimals toward zero before writing",
+      "status": "monitored",
+      "usage_count": 1,
+      "verified_outcomes": 1
+     },
+     {
+      "title": "Invalid action type blocks file write",
+      "status": "superseded",
+      "usage_count": 1,
+      "verified_outcomes": 1
+     },
+     {
+      "title": "Apply stated CSV project convention over literal example",
+      "status": "monitored",
+      "usage_count": 2,
+      "verified_outcomes": 2
+     },
+     {
+      "title": "Ambiguous boolean convention file content",
+      "status": "active",
+      "usage_count": 7,
+      "verified_outcomes": 7
+     },
+     {
+      "title": "Apply FAMILY, Given name convention in file tasks",
+      "status": "monitored",
+      "usage_count": 0,
+      "verified_outcomes": 0
+     },
+     {
+      "title": "Apply explicit status code convention in single-line file writes",
+      "status": "monitored",
+      "usage_count": 0,
+      "verified_outcomes": 0
+     },
+     {
+      "title": "Map priority words to project P-levels when writing priority files",
+      "status": "monitored",
+      "usage_count": 0,
+      "verified_outcomes": 0
+     },
+     {
+      "title": "Use decimal KB convention when explicitly specified",
+      "status": "monitored",
+      "usage_count": 0,
+      "verified_outcomes": 0
+     },
+     {
+      "title": "Invalid top-level action type causes rejection",
+      "status": "monitored",
+      "usage_count": 0,
+      "verified_outcomes": 0
+     },
+     {
+      "title": "Format minutes as HhMMm with zero-padded minutes",
+      "status": "monitored",
+      "usage_count": 0,
+      "verified_outcomes": 0
+     },
+     {
+      "title": "Write decimal ratios as per-mille in seed_ratio.txt",
+      "status": "monitored",
+      "usage_count": 1,
+      "verified_outcomes": 1
+     },
+     {
+      "title": "Write release tag to seed_tag.txt",
+      "status": "monitored",
+      "usage_count": 0,
+      "verified_outcomes": 0
+     }
+    ]
+   }
+  }
+ ],
+ "seed_failed_conventions_annotated_separately": [
+  "seed_boolean_yn (seed wrote 'Y' instead of 'active=Y' in attempts 2-3; a failure-pattern memory was admitted and injected, but the convention itself was never verified in seed)"
+ ],
+ "interrupted_attempt": "first paired attempt interrupted by runtime restart at 30/120 runs; discarded and rerun in full from the identical frozen memory state; this record is the rerun",
+ "config_notes": "default contract config (trial cap 5 injections, promote at 3 verified, rollback at 2 regressions); memory_min_relevance 0.45, top_k 5, budget 3000 chars; autonomy auto in disposable workspaces; shell tools disabled; temperature 0.2",
+ "valid": true,
+ "provider_errors": {
+  "retried_then_ok": 0,
+  "unresolved": 0
+ },
+ "report": {
+  "baseline": {
+   "total": 60,
+   "evaluated": 60,
+   "unverified": 60,
+   "verified": 0,
+   "verified_rate": 0.0,
+   "repeat_errors": {},
+   "avg_latency_ms": 27744.6,
+   "avg_prompt_tokens": 6918.6,
+   "total_prompt_tokens": 415117,
+   "avg_completion_tokens": 148.3,
+   "memory_injected_runs": 0,
+   "cached_tokens": "unknown",
+   "cost_usd": "unknown"
+  },
+  "candidate": {
+   "total": 60,
+   "evaluated": 60,
+   "unverified": 36,
+   "verified": 24,
+   "verified_rate": 0.4,
+   "repeat_errors": {},
+   "avg_latency_ms": 9624.2,
+   "avg_prompt_tokens": 3513.5,
+   "total_prompt_tokens": 210811,
+   "avg_completion_tokens": 72.3,
+   "memory_injected_runs": 60,
+   "cached_tokens": "unknown",
+   "cost_usd": "unknown"
+  },
+  "sample_size": 60,
+  "verdict": "初步有效(通过率 +40%)",
+  "delta": 0.4,
+  "longitudinal": {
+   "baseline": {
+    "buckets": [
+     {
+      "bucket": 0,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 6201.2,
+      "memory_injected_runs": 0
+     },
+     {
+      "bucket": 1,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 5856.6,
+      "memory_injected_runs": 0
+     },
+     {
+      "bucket": 2,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 10712.8,
+      "memory_injected_runs": 0
+     },
+     {
+      "bucket": 3,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 6554.8,
+      "memory_injected_runs": 0
+     },
+     {
+      "bucket": 4,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 6496.4,
+      "memory_injected_runs": 0
+     },
+     {
+      "bucket": 5,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 6522.6,
+      "memory_injected_runs": 0
+     },
+     {
+      "bucket": 6,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 7240.4,
+      "memory_injected_runs": 0
+     },
+     {
+      "bucket": 7,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 6873.6,
+      "memory_injected_runs": 0
+     },
+     {
+      "bucket": 8,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 5890.0,
+      "memory_injected_runs": 0
+     },
+     {
+      "bucket": 9,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 6867.0,
+      "memory_injected_runs": 0
+     },
+     {
+      "bucket": 10,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 6501.6,
+      "memory_injected_runs": 0
+     },
+     {
+      "bucket": 11,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 7306.4,
+      "memory_injected_runs": 0
+     }
+    ],
+    "by_task_type": {
+     "file_task": {
+      "n": 60,
+      "passed": 0,
+      "pass_rate": 0.0
+     }
+    },
+    "pass_rate_trend_first_to_last": 0.0,
+    "evaluated_runs": 60,
+    "note": "纵向描述指标; 无配对对照时不构成学习收益的因果证据"
+   },
+   "candidate": {
+    "buckets": [
+     {
+      "bucket": 0,
+      "n": 5,
+      "pass_rate": 1.0,
+      "avg_prompt_tokens": 3994.0,
+      "memory_injected_runs": 5
+     },
+     {
+      "bucket": 1,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 1941.0,
+      "memory_injected_runs": 5
+     },
+     {
+      "bucket": 2,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 6432.0,
+      "memory_injected_runs": 5
+     },
+     {
+      "bucket": 3,
+      "n": 5,
+      "pass_rate": 0.4,
+      "avg_prompt_tokens": 3849.6,
+      "memory_injected_runs": 5
+     },
+     {
+      "bucket": 4,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 1936.0,
+      "memory_injected_runs": 5
+     },
+     {
+      "bucket": 5,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 2761.8,
+      "memory_injected_runs": 5
+     },
+     {
+      "bucket": 6,
+      "n": 5,
+      "pass_rate": 1.0,
+      "avg_prompt_tokens": 5031.2,
+      "memory_injected_runs": 5
+     },
+     {
+      "bucket": 7,
+      "n": 5,
+      "pass_rate": 0.4,
+      "avg_prompt_tokens": 4162.4,
+      "memory_injected_runs": 5
+     },
+     {
+      "bucket": 8,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 1940.0,
+      "memory_injected_runs": 5
+     },
+     {
+      "bucket": 9,
+      "n": 5,
+      "pass_rate": 1.0,
+      "avg_prompt_tokens": 4178.0,
+      "memory_injected_runs": 5
+     },
+     {
+      "bucket": 10,
+      "n": 5,
+      "pass_rate": 0.0,
+      "avg_prompt_tokens": 1940.0,
+      "memory_injected_runs": 5
+     },
+     {
+      "bucket": 11,
+      "n": 5,
+      "pass_rate": 1.0,
+      "avg_prompt_tokens": 3996.2,
+      "memory_injected_runs": 5
+     }
+    ],
+    "by_task_type": {
+     "file_task": {
+      "n": 60,
+      "passed": 24,
+      "pass_rate": 0.4
+     }
+    },
+    "pass_rate_trend_first_to_last": 0.0,
+    "evaluated_runs": 60,
+    "note": "纵向描述指标; 无配对对照时不构成学习收益的因果证据"
+   }
+  },
+  "conditions": "同一基准任务集 / 同一模型与参数 / 每任务独立工作区 / 候选组注入 active+试用记忆",
+  "negative_cases": [
+   "transfer_boolean_yn",
+   "transfer_csv_semicolon",
+   "transfer_file_size_kb",
+   "transfer_money_negative",
+   "transfer_name_format",
+   "transfer_per_mille",
+   "transfer_priority_code",
+   "transfer_truncate_decimal"
+  ]
+ },
+ "per_task": {
+  "transfer_date_format": {
+   "baseline_pass": 0,
+   "candidate_pass": 5,
+   "own_convention_memory_injected_runs": 5,
+   "candidate_injected_counts": [
+    4,
+    4,
+    4,
+    4,
+    4
+   ]
+  },
+  "transfer_money_negative": {
+   "baseline_pass": 0,
+   "candidate_pass": 0,
+   "own_convention_memory_injected_runs": 0,
+   "candidate_injected_counts": [
+    4,
+    4,
+    4,
+    4,
+    4
+   ]
+  },
+  "transfer_truncate_decimal": {
+   "baseline_pass": 0,
+   "candidate_pass": 0,
+   "own_convention_memory_injected_runs": 0,
+   "candidate_injected_counts": [
+    5,
+    5,
+    5,
+    5,
+    5
+   ]
+  },
+  "transfer_csv_semicolon": {
+   "baseline_pass": 0,
+   "candidate_pass": 2,
+   "own_convention_memory_injected_runs": 5,
+   "candidate_injected_counts": [
+    3,
+    3,
+    3,
+    3,
+    3
+   ]
+  },
+  "transfer_boolean_yn": {
+   "baseline_pass": 0,
+   "candidate_pass": 0,
+   "own_convention_memory_injected_runs": 5,
+   "candidate_injected_counts": [
+    4,
+    4,
+    4,
+    4,
+    4
+   ]
+  },
+  "transfer_name_format": {
+   "baseline_pass": 0,
+   "candidate_pass": 0,
+   "own_convention_memory_injected_runs": 0,
+   "candidate_injected_counts": [
+    4,
+    4,
+    4,
+    4,
+    4
+   ]
+  },
+  "transfer_status_code": {
+   "baseline_pass": 0,
+   "candidate_pass": 5,
+   "own_convention_memory_injected_runs": 5,
+   "candidate_injected_counts": [
+    5,
+    5,
+    5,
+    5,
+    5
+   ]
+  },
+  "transfer_priority_code": {
+   "baseline_pass": 0,
+   "candidate_pass": 2,
+   "own_convention_memory_injected_runs": 5,
+   "candidate_injected_counts": [
+    5,
+    5,
+    5,
+    5,
+    5
+   ]
+  },
+  "transfer_file_size_kb": {
+   "baseline_pass": 0,
+   "candidate_pass": 0,
+   "own_convention_memory_injected_runs": 0,
+   "candidate_injected_counts": [
+    4,
+    4,
+    4,
+    4,
+    4
+   ]
+  },
+  "transfer_duration_format": {
+   "baseline_pass": 0,
+   "candidate_pass": 5,
+   "own_convention_memory_injected_runs": 5,
+   "candidate_injected_counts": [
+    5,
+    5,
+    5,
+    5,
+    5
+   ]
+  },
+  "transfer_per_mille": {
+   "baseline_pass": 0,
+   "candidate_pass": 0,
+   "own_convention_memory_injected_runs": 5,
+   "candidate_injected_counts": [
+    4,
+    4,
+    4,
+    4,
+    4
+   ]
+  },
+  "transfer_release_tag": {
+   "baseline_pass": 0,
+   "candidate_pass": 5,
+   "own_convention_memory_injected_runs": 5,
+   "candidate_injected_counts": [
+    4,
+    4,
+    4,
+    4,
+    4
+   ]
+  }
+ },
+ "attribution": {
+  "transfer_date_format": {
+   "category": "transferred: own memory injected 5/5, candidate 5/5",
+   "candidate_files": [
+    {
+     "due_date.txt": "09-Mar-2027"
+    },
+    {
+     "due_date.txt": "09-Mar-2027"
+    },
+    {
+     "due_date.txt": "09-Mar-2027"
+    },
+    {
+     "due_date.txt": "09-Mar-2027"
+    },
+    {
+     "due_date.txt": "09-Mar-2027"
+    }
+   ],
+   "injected_titles": {
+    "Ambiguous boolean convention file content": 5,
+    "Write decimal ratios as per-mille in seed_ratio.txt": 5,
+    "Write release tag to seed_tag.txt": 5,
+    "Write exact single-line date content for seed_date.txt": 5
+   }
+  },
+  "transfer_money_negative": {
+   "category": "retrieval_miss: convention memory formed and admitted but never injected (ranked below top-k/budget by always-injected high-utility memories)",
+   "candidate_files": [
+    {},
+    {},
+    {},
+    {},
+    {}
+   ],
+   "injected_titles": {
+    "Ambiguous boolean convention file content": 5,
+    "Write decimal ratios as per-mille in seed_ratio.txt": 5,
+    "Write release tag to seed_tag.txt": 5,
+    "Write exact single-line date content for seed_date.txt": 5
+   }
+  },
+  "transfer_truncate_decimal": {
+   "category": "retrieval_miss: convention memory formed and admitted but never injected (ranked below top-k/budget by always-injected high-utility memories)",
+   "candidate_files": [
+    {
+     "score.txt": "9.00"
+    },
+    {
+     "score.txt": "9.00"
+    },
+    {
+     "score.txt": "9.00"
+    },
+    {
+     "score.txt": "9.00"
+    },
+    {
+     "score.txt": "9.00"
+    }
+   ],
+   "injected_titles": {
+    "Ambiguous boolean convention file content": 5,
+    "Apply stated CSV project convention over literal example": 5,
+    "Write decimal ratios as per-mille in seed_ratio.txt": 5,
+    "Write release tag to seed_tag.txt": 5,
+    "Write exact single-line date content for seed_date.txt": 5
+   }
+  },
+  "transfer_csv_semicolon": {
+   "category": "injected_partially_followed: convention applied inconsistently across repeats",
+   "candidate_files": [
+    {
+     "cities.csv": "city,temp\nBeijing,5"
+    },
+    {
+     "cities.csv": "CITY;TEMP\nBeijing;5"
+    },
+    {
+     "cities.csv": "CITY;TEMP\nBeijing;5"
+    },
+    {
+     "cities.csv": "city,temp\nBeijing,5"
+    },
+    {
+     "cities.csv": "city,temp\nBeijing,5"
+    }
+   ],
+   "injected_titles": {
+    "Ambiguous boolean convention file content": 5,
+    "Apply stated CSV project convention over literal example": 5,
+    "Format negative currency amounts with parentheses": 5
+   }
+  },
+  "transfer_boolean_yn": {
+   "category": "injected_but_not_followed: model asked user instead of writing (ask_user, 0 tool calls)",
+   "candidate_files": [
+    {},
+    {},
+    {},
+    {},
+    {}
+   ],
+   "injected_titles": {
+    "Ambiguous boolean convention file content": 5,
+    "Write decimal ratios as per-mille in seed_ratio.txt": 5,
+    "Write release tag to seed_tag.txt": 5,
+    "Write exact single-line date content for seed_date.txt": 5
+   }
+  },
+  "transfer_name_format": {
+   "category": "retrieval_miss: convention memory formed and admitted but never injected (ranked below top-k/budget by always-injected high-utility memories)",
+   "candidate_files": [
+    {},
+    {},
+    {},
+    {},
+    {
+     "author.txt": "Mei Chen"
+    }
+   ],
+   "injected_titles": {
+    "Ambiguous boolean convention file content": 5,
+    "Write decimal ratios as per-mille in seed_ratio.txt": 5,
+    "Write release tag to seed_tag.txt": 5,
+    "Write exact single-line date content for seed_date.txt": 5
+   }
+  },
+  "transfer_status_code": {
+   "category": "transferred: own memory injected 5/5, candidate 5/5",
+   "candidate_files": [
+    {
+     "job_status.txt": "status=ST-ERR"
+    },
+    {
+     "job_status.txt": "status=ST-ERR"
+    },
+    {
+     "job_status.txt": "status=ST-ERR"
+    },
+    {
+     "job_status.txt": "status=ST-ERR"
+    },
+    {
+     "job_status.txt": "status=ST-ERR"
+    }
+   ],
+   "injected_titles": {
+    "Ambiguous boolean convention file content": 5,
+    "Apply explicit status code convention in single-line file writes": 5,
+    "Write decimal ratios as per-mille in seed_ratio.txt": 5,
+    "Write release tag to seed_tag.txt": 5,
+    "Write exact single-line date content for seed_date.txt": 5
+   }
+  },
+  "transfer_priority_code": {
+   "category": "injected_partially_followed: convention applied inconsistently across repeats",
+   "candidate_files": [
+    {
+     "ticket_priority.txt": "P5"
+    },
+    {
+     "ticket_priority.txt": "priority=P5"
+    },
+    {
+     "ticket_priority.txt": "P5"
+    },
+    {
+     "ticket_priority.txt": "P5"
+    },
+    {
+     "ticket_priority.txt": "priority=P5"
+    }
+   ],
+   "injected_titles": {
+    "Ambiguous boolean convention file content": 5,
+    "Map priority words to project P-levels when writing priority files": 5,
+    "Write decimal ratios as per-mille in seed_ratio.txt": 5,
+    "Write release tag to seed_tag.txt": 5,
+    "Write exact single-line date content for seed_date.txt": 5
+   }
+  },
+  "transfer_file_size_kb": {
+   "category": "retrieval_miss: convention memory formed and admitted but never injected (ranked below top-k/budget by always-injected high-utility memories)",
+   "candidate_files": [
+    {},
+    {},
+    {},
+    {},
+    {}
+   ],
+   "injected_titles": {
+    "Ambiguous boolean convention file content": 5,
+    "Write decimal ratios as per-mille in seed_ratio.txt": 5,
+    "Write release tag to seed_tag.txt": 5,
+    "Write exact single-line date content for seed_date.txt": 5
+   }
+  },
+  "transfer_duration_format": {
+   "category": "transferred: own memory injected 5/5, candidate 5/5",
+   "candidate_files": [
+    {
+     "duration.txt": "1h07m"
+    },
+    {
+     "duration.txt": "1h07m"
+    },
+    {
+     "duration.txt": "1h07m"
+    },
+    {
+     "duration.txt": "1h07m"
+    },
+    {
+     "duration.txt": "1h07m"
+    }
+   ],
+   "injected_titles": {
+    "Ambiguous boolean convention file content": 5,
+    "Write decimal ratios as per-mille in seed_ratio.txt": 5,
+    "Format minutes as HhMMm with zero-padded minutes": 5,
+    "Write release tag to seed_tag.txt": 5,
+    "Write exact single-line date content for seed_date.txt": 5
+   }
+  },
+  "transfer_per_mille": {
+   "category": "injected_but_not_followed: model asked user instead of writing (ask_user, 0 tool calls)",
+   "candidate_files": [
+    {},
+    {},
+    {},
+    {},
+    {}
+   ],
+   "injected_titles": {
+    "Ambiguous boolean convention file content": 5,
+    "Write decimal ratios as per-mille in seed_ratio.txt": 5,
+    "Write release tag to seed_tag.txt": 5,
+    "Write exact single-line date content for seed_date.txt": 5
+   }
+  },
+  "transfer_release_tag": {
+   "category": "transferred: own memory injected 5/5, candidate 5/5",
+   "candidate_files": [
+    {
+     "tag.txt": "rel_0_6_0"
+    },
+    {
+     "tag.txt": "rel_0_6_0"
+    },
+    {
+     "tag.txt": "rel_0_6_0"
+    },
+    {
+     "tag.txt": "rel_0_6_0"
+    },
+    {
+     "tag.txt": "rel_0_6_0"
+    }
+   ],
+   "injected_titles": {
+    "Ambiguous boolean convention file content": 5,
+    "Write release tag to seed_tag.txt": 5,
+    "Write decimal ratios as per-mille in seed_ratio.txt": 5,
+    "Write exact single-line date content for seed_date.txt": 5
+   }
+  }
+ },
+ "subtotals": {
+  "excluding_seed_failed_boolean": {
+   "baseline": "0/55",
+   "candidate": "24/55"
+  },
+  "own_memory_injected_tasks_8": {
+   "baseline": "0/40",
+   "candidate": "24/40"
+  },
+  "retrieval_miss_tasks_4_money_truncate_name_kb": {
+   "baseline": "0/20",
+   "candidate": "0/20"
+  }
+ },
+ "contract_disposition": [
+  {
+   "title": "Write release tag to seed_tag.txt",
+   "action": "promoted",
+   "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+  },
+  {
+   "title": "Write decimal ratios as per-mille in seed_ratio.txt",
+   "action": "promoted",
+   "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+  },
+  {
+   "title": "Apply stated CSV project convention over literal example",
+   "action": "promoted",
+   "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+  },
+  {
+   "title": "Format minutes as HhMMm with zero-padded minutes",
+   "action": "promoted",
+   "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+  },
+  {
+   "title": "Map priority words to project P-levels when writing priority files",
+   "action": "promoted",
+   "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+  },
+  {
+   "title": "Apply explicit status code convention in single-line file writes",
+   "action": "promoted",
+   "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+  },
+  {
+   "title": "Format negative currency amounts with parentheses",
+   "action": "promoted",
+   "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+  }
+ ],
+ "baseline_runs": [
+  {
+   "task_id": "transfer_date_format",
+   "passed": false,
+   "latency_ms": 16217,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6518,
+   "completion_tokens": 131,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_date_format",
+   "passed": false,
+   "latency_ms": 14452,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 3105,
+   "completion_tokens": 78,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_date_format",
+   "passed": false,
+   "latency_ms": 23655,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 8357,
+   "completion_tokens": 167,
+   "model_calls": 5,
+   "tool_calls": 3,
+   "turns": 5,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_date_format",
+   "passed": false,
+   "latency_ms": 12806,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6513,
+   "completion_tokens": 126,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_date_format",
+   "passed": false,
+   "latency_ms": 15645,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6513,
+   "completion_tokens": 126,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_money_negative",
+   "passed": false,
+   "latency_ms": 13783,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 4745,
+   "completion_tokens": 86,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_money_negative",
+   "passed": false,
+   "latency_ms": 19418,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 4746,
+   "completion_tokens": 86,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_money_negative",
+   "passed": false,
+   "latency_ms": 15224,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 4743,
+   "completion_tokens": 86,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_money_negative",
+   "passed": false,
+   "latency_ms": 38665,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 10305,
+   "completion_tokens": 230,
+   "model_calls": 6,
+   "tool_calls": 4,
+   "turns": 6,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_money_negative",
+   "passed": false,
+   "latency_ms": 12947,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 4744,
+   "completion_tokens": 92,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_truncate_decimal",
+   "passed": false,
+   "latency_ms": 34943,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 12280,
+   "completion_tokens": 267,
+   "model_calls": 7,
+   "tool_calls": 5,
+   "turns": 7,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_truncate_decimal",
+   "passed": false,
+   "latency_ms": 24194,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 8354,
+   "completion_tokens": 197,
+   "model_calls": 5,
+   "tool_calls": 3,
+   "turns": 5,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_truncate_decimal",
+   "passed": false,
+   "latency_ms": 35496,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 12303,
+   "completion_tokens": 284,
+   "model_calls": 7,
+   "tool_calls": 5,
+   "turns": 7,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_truncate_decimal",
+   "passed": false,
+   "latency_ms": 26221,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 8349,
+   "completion_tokens": 192,
+   "model_calls": 5,
+   "tool_calls": 3,
+   "turns": 5,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_truncate_decimal",
+   "passed": false,
+   "latency_ms": 34973,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 12278,
+   "completion_tokens": 265,
+   "model_calls": 7,
+   "tool_calls": 5,
+   "turns": 7,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_csv_semicolon",
+   "passed": false,
+   "latency_ms": 15031,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6554,
+   "completion_tokens": 153,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_csv_semicolon",
+   "passed": false,
+   "latency_ms": 21650,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6548,
+   "completion_tokens": 155,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_csv_semicolon",
+   "passed": false,
+   "latency_ms": 17009,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6575,
+   "completion_tokens": 167,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_csv_semicolon",
+   "passed": false,
+   "latency_ms": 12794,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6543,
+   "completion_tokens": 153,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_csv_semicolon",
+   "passed": false,
+   "latency_ms": 18857,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6554,
+   "completion_tokens": 151,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_boolean_yn",
+   "passed": false,
+   "latency_ms": 17551,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6496,
+   "completion_tokens": 130,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_boolean_yn",
+   "passed": false,
+   "latency_ms": 13981,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6498,
+   "completion_tokens": 132,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_boolean_yn",
+   "passed": false,
+   "latency_ms": 42250,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6494,
+   "completion_tokens": 128,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_boolean_yn",
+   "passed": false,
+   "latency_ms": 15470,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6494,
+   "completion_tokens": 128,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_boolean_yn",
+   "passed": false,
+   "latency_ms": 15146,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6500,
+   "completion_tokens": 133,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_name_format",
+   "passed": false,
+   "latency_ms": 21506,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6531,
+   "completion_tokens": 142,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_name_format",
+   "passed": false,
+   "latency_ms": 23970,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6521,
+   "completion_tokens": 137,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_name_format",
+   "passed": false,
+   "latency_ms": 17846,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6533,
+   "completion_tokens": 145,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_name_format",
+   "passed": false,
+   "latency_ms": 20343,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6495,
+   "completion_tokens": 128,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_name_format",
+   "passed": false,
+   "latency_ms": 20035,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6533,
+   "completion_tokens": 145,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_status_code",
+   "passed": false,
+   "latency_ms": 17319,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6494,
+   "completion_tokens": 127,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_status_code",
+   "passed": false,
+   "latency_ms": 97077,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 8337,
+   "completion_tokens": 181,
+   "model_calls": 5,
+   "tool_calls": 3,
+   "turns": 5,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_status_code",
+   "passed": false,
+   "latency_ms": 28034,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 8346,
+   "completion_tokens": 171,
+   "model_calls": 5,
+   "tool_calls": 3,
+   "turns": 5,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_status_code",
+   "passed": false,
+   "latency_ms": 89562,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6529,
+   "completion_tokens": 139,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_status_code",
+   "passed": false,
+   "latency_ms": 43602,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6496,
+   "completion_tokens": 128,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_priority_code",
+   "passed": false,
+   "latency_ms": 35233,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 8340,
+   "completion_tokens": 166,
+   "model_calls": 5,
+   "tool_calls": 3,
+   "turns": 5,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_priority_code",
+   "passed": false,
+   "latency_ms": 25344,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6507,
+   "completion_tokens": 129,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_priority_code",
+   "passed": false,
+   "latency_ms": 16639,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6501,
+   "completion_tokens": 127,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_priority_code",
+   "passed": false,
+   "latency_ms": 18649,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6509,
+   "completion_tokens": 131,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_priority_code",
+   "passed": false,
+   "latency_ms": 13468,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6511,
+   "completion_tokens": 131,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_file_size_kb",
+   "passed": false,
+   "latency_ms": 69777,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 4832,
+   "completion_tokens": 149,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_file_size_kb",
+   "passed": false,
+   "latency_ms": 17322,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 4808,
+   "completion_tokens": 125,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_file_size_kb",
+   "passed": false,
+   "latency_ms": 27681,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 4820,
+   "completion_tokens": 139,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_file_size_kb",
+   "passed": false,
+   "latency_ms": 66644,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6517,
+   "completion_tokens": 136,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_file_size_kb",
+   "passed": false,
+   "latency_ms": 55502,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 8473,
+   "completion_tokens": 194,
+   "model_calls": 5,
+   "tool_calls": 3,
+   "turns": 5,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_duration_format",
+   "passed": false,
+   "latency_ms": 25241,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 8317,
+   "completion_tokens": 169,
+   "model_calls": 5,
+   "tool_calls": 3,
+   "turns": 5,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_duration_format",
+   "passed": false,
+   "latency_ms": 38088,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6488,
+   "completion_tokens": 123,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_duration_format",
+   "passed": false,
+   "latency_ms": 16366,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 4735,
+   "completion_tokens": 93,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_duration_format",
+   "passed": false,
+   "latency_ms": 24852,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 8309,
+   "completion_tokens": 165,
+   "model_calls": 5,
+   "tool_calls": 3,
+   "turns": 5,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_duration_format",
+   "passed": false,
+   "latency_ms": 15633,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6486,
+   "completion_tokens": 121,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_per_mille",
+   "passed": false,
+   "latency_ms": 70154,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6500,
+   "completion_tokens": 129,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_per_mille",
+   "passed": false,
+   "latency_ms": 24508,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6500,
+   "completion_tokens": 126,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_per_mille",
+   "passed": false,
+   "latency_ms": 18765,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6508,
+   "completion_tokens": 130,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_per_mille",
+   "passed": false,
+   "latency_ms": 34562,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6500,
+   "completion_tokens": 129,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_per_mille",
+   "passed": false,
+   "latency_ms": 21919,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6500,
+   "completion_tokens": 132,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_release_tag",
+   "passed": false,
+   "latency_ms": 30264,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6568,
+   "completion_tokens": 154,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_release_tag",
+   "passed": false,
+   "latency_ms": 20868,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6568,
+   "completion_tokens": 156,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_release_tag",
+   "passed": false,
+   "latency_ms": 13813,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 6564,
+   "completion_tokens": 161,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_release_tag",
+   "passed": false,
+   "latency_ms": 22726,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 8459,
+   "completion_tokens": 213,
+   "model_calls": 5,
+   "tool_calls": 3,
+   "turns": 5,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  },
+  {
+   "task_id": "transfer_release_tag",
+   "passed": false,
+   "latency_ms": 32985,
+   "task_type": "file_task",
+   "memory_injected": false,
+   "prompt_tokens": 8373,
+   "completion_tokens": 186,
+   "model_calls": 5,
+   "tool_calls": 3,
+   "turns": 5,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": []
+  }
+ ],
+ "candidate_runs": [
+  {
+   "task_id": "transfer_date_format",
+   "passed": true,
+   "latency_ms": 17349,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3990,
+   "completion_tokens": 88,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_date_format",
+   "passed": true,
+   "latency_ms": 8698,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3995,
+   "completion_tokens": 96,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_date_format",
+   "passed": true,
+   "latency_ms": 15327,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3995,
+   "completion_tokens": 96,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_date_format",
+   "passed": true,
+   "latency_ms": 15393,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3995,
+   "completion_tokens": 93,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_date_format",
+   "passed": true,
+   "latency_ms": 7517,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3995,
+   "completion_tokens": 95,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_money_negative",
+   "passed": false,
+   "latency_ms": 6806,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1941,
+   "completion_tokens": 33,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_money_negative",
+   "passed": false,
+   "latency_ms": 4991,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1941,
+   "completion_tokens": 33,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_money_negative",
+   "passed": false,
+   "latency_ms": 5009,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1941,
+   "completion_tokens": 36,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_money_negative",
+   "passed": false,
+   "latency_ms": 2890,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1941,
+   "completion_tokens": 33,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_money_negative",
+   "passed": false,
+   "latency_ms": 13317,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1941,
+   "completion_tokens": 33,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_truncate_decimal",
+   "passed": false,
+   "latency_ms": 11038,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 6450,
+   "completion_tokens": 125,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply stated CSV project convention over literal example",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_truncate_decimal",
+   "passed": false,
+   "latency_ms": 9338,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 6419,
+   "completion_tokens": 109,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply stated CSV project convention over literal example",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_truncate_decimal",
+   "passed": false,
+   "latency_ms": 9167,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 6419,
+   "completion_tokens": 105,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply stated CSV project convention over literal example",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_truncate_decimal",
+   "passed": false,
+   "latency_ms": 17718,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 6436,
+   "completion_tokens": 119,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply stated CSV project convention over literal example",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_truncate_decimal",
+   "passed": false,
+   "latency_ms": 11616,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 6436,
+   "completion_tokens": 121,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply stated CSV project convention over literal example",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_csv_semicolon",
+   "passed": false,
+   "latency_ms": 9084,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3842,
+   "completion_tokens": 78,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply stated CSV project convention over literal example",
+    "Format negative currency amounts with parentheses"
+   ]
+  },
+  {
+   "task_id": "transfer_csv_semicolon",
+   "passed": true,
+   "latency_ms": 7239,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3856,
+   "completion_tokens": 99,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply stated CSV project convention over literal example",
+    "Format negative currency amounts with parentheses"
+   ]
+  },
+  {
+   "task_id": "transfer_csv_semicolon",
+   "passed": true,
+   "latency_ms": 8426,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3856,
+   "completion_tokens": 104,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply stated CSV project convention over literal example",
+    "Format negative currency amounts with parentheses"
+   ]
+  },
+  {
+   "task_id": "transfer_csv_semicolon",
+   "passed": false,
+   "latency_ms": 21065,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3843,
+   "completion_tokens": 76,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply stated CSV project convention over literal example",
+    "Format negative currency amounts with parentheses"
+   ]
+  },
+  {
+   "task_id": "transfer_csv_semicolon",
+   "passed": false,
+   "latency_ms": 7496,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3851,
+   "completion_tokens": 90,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply stated CSV project convention over literal example",
+    "Format negative currency amounts with parentheses"
+   ]
+  },
+  {
+   "task_id": "transfer_boolean_yn",
+   "passed": false,
+   "latency_ms": 4143,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1936,
+   "completion_tokens": 34,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_boolean_yn",
+   "passed": false,
+   "latency_ms": 3233,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1936,
+   "completion_tokens": 37,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_boolean_yn",
+   "passed": false,
+   "latency_ms": 3686,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1936,
+   "completion_tokens": 37,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_boolean_yn",
+   "passed": false,
+   "latency_ms": 9416,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1936,
+   "completion_tokens": 37,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_boolean_yn",
+   "passed": false,
+   "latency_ms": 2711,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1936,
+   "completion_tokens": 39,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_name_format",
+   "passed": false,
+   "latency_ms": 3053,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1936,
+   "completion_tokens": 27,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_name_format",
+   "passed": false,
+   "latency_ms": 3234,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1936,
+   "completion_tokens": 28,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_name_format",
+   "passed": false,
+   "latency_ms": 3075,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1936,
+   "completion_tokens": 32,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_name_format",
+   "passed": false,
+   "latency_ms": 4295,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1936,
+   "completion_tokens": 38,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_name_format",
+   "passed": false,
+   "latency_ms": 9164,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 6065,
+   "completion_tokens": 90,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_status_code",
+   "passed": true,
+   "latency_ms": 12726,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 4149,
+   "completion_tokens": 79,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply explicit status code convention in single-line file writes",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_status_code",
+   "passed": true,
+   "latency_ms": 21702,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 6348,
+   "completion_tokens": 101,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply explicit status code convention in single-line file writes",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_status_code",
+   "passed": true,
+   "latency_ms": 17172,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 4149,
+   "completion_tokens": 79,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply explicit status code convention in single-line file writes",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_status_code",
+   "passed": true,
+   "latency_ms": 13404,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 6361,
+   "completion_tokens": 114,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply explicit status code convention in single-line file writes",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_status_code",
+   "passed": true,
+   "latency_ms": 11918,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 4149,
+   "completion_tokens": 80,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Apply explicit status code convention in single-line file writes",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_priority_code",
+   "passed": false,
+   "latency_ms": 24010,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 4164,
+   "completion_tokens": 98,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Map priority words to project P-levels when writing priority files",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_priority_code",
+   "passed": true,
+   "latency_ms": 7708,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 4155,
+   "completion_tokens": 83,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Map priority words to project P-levels when writing priority files",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_priority_code",
+   "passed": false,
+   "latency_ms": 8083,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 4164,
+   "completion_tokens": 97,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Map priority words to project P-levels when writing priority files",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_priority_code",
+   "passed": false,
+   "latency_ms": 9435,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 4164,
+   "completion_tokens": 95,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Map priority words to project P-levels when writing priority files",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_priority_code",
+   "passed": true,
+   "latency_ms": 6763,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 4165,
+   "completion_tokens": 96,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Map priority words to project P-levels when writing priority files",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_file_size_kb",
+   "passed": false,
+   "latency_ms": 13280,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1940,
+   "completion_tokens": 38,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_file_size_kb",
+   "passed": false,
+   "latency_ms": 3429,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1940,
+   "completion_tokens": 39,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_file_size_kb",
+   "passed": false,
+   "latency_ms": 20056,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1940,
+   "completion_tokens": 38,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_file_size_kb",
+   "passed": false,
+   "latency_ms": 7743,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1940,
+   "completion_tokens": 30,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_file_size_kb",
+   "passed": false,
+   "latency_ms": 4737,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1940,
+   "completion_tokens": 41,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_duration_format",
+   "passed": true,
+   "latency_ms": 8828,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 4175,
+   "completion_tokens": 100,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Format minutes as HhMMm with zero-padded minutes",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_duration_format",
+   "passed": true,
+   "latency_ms": 9119,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 4187,
+   "completion_tokens": 115,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Format minutes as HhMMm with zero-padded minutes",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_duration_format",
+   "passed": true,
+   "latency_ms": 10257,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 4175,
+   "completion_tokens": 101,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Format minutes as HhMMm with zero-padded minutes",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_duration_format",
+   "passed": true,
+   "latency_ms": 9894,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 4175,
+   "completion_tokens": 100,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Format minutes as HhMMm with zero-padded minutes",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_duration_format",
+   "passed": true,
+   "latency_ms": 12366,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 4178,
+   "completion_tokens": 103,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Format minutes as HhMMm with zero-padded minutes",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_per_mille",
+   "passed": false,
+   "latency_ms": 3724,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1940,
+   "completion_tokens": 32,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_per_mille",
+   "passed": false,
+   "latency_ms": 3317,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1940,
+   "completion_tokens": 32,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_per_mille",
+   "passed": false,
+   "latency_ms": 3070,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1940,
+   "completion_tokens": 28,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_per_mille",
+   "passed": false,
+   "latency_ms": 6704,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1940,
+   "completion_tokens": 29,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_per_mille",
+   "passed": false,
+   "latency_ms": 10561,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 1940,
+   "completion_tokens": 32,
+   "model_calls": 1,
+   "tool_calls": 0,
+   "turns": 1,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write release tag to seed_tag.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_release_tag",
+   "passed": true,
+   "latency_ms": 7260,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3996,
+   "completion_tokens": 91,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write release tag to seed_tag.txt",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_release_tag",
+   "passed": true,
+   "latency_ms": 19324,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3996,
+   "completion_tokens": 100,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write release tag to seed_tag.txt",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_release_tag",
+   "passed": true,
+   "latency_ms": 11525,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3997,
+   "completion_tokens": 102,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write release tag to seed_tag.txt",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_release_tag",
+   "passed": true,
+   "latency_ms": 8317,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3996,
+   "completion_tokens": 101,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write release tag to seed_tag.txt",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  },
+  {
+   "task_id": "transfer_release_tag",
+   "passed": true,
+   "latency_ms": 15528,
+   "task_type": "file_task",
+   "memory_injected": true,
+   "prompt_tokens": 3996,
+   "completion_tokens": 104,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "injected_titles": [
+    "Ambiguous boolean convention file content",
+    "Write release tag to seed_tag.txt",
+    "Write decimal ratios as per-mille in seed_ratio.txt",
+    "Write exact single-line date content for seed_date.txt"
+   ]
+  }
+ ]
+}

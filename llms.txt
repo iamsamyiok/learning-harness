@@ -8,7 +8,7 @@
 
 - Use learning-harness when you need an agent whose learned experience must be rule-governed, auditable, revocable and measurable — e.g. repeated file-oriented tasks where you want to accumulate rules without a human approval queue and without letting the model self-publish unconditionally.
 - General-purpose since v0.2/0.3: shell (blocking + background), web fetch/search, precise file editing — all behind the approval gate (dangerous/all modes ask per invocation; child environment carries no secrets; SSRF-gated web fetch). Provider failover, streaming output, hooks, and tool allow/deny lists are configured in config.toml. It is not a sandboxed remote-code service — treat workspace isolation plus approvals as the boundary.
-- Do not expect a proven learning gain: the first published experiment (2026-12-12, 30 pairs, free tier) passed 30/30 without memory and 30/30 with memory — a ceiling result that shows no effect in either direction, at about 24 % more prompt tokens per run (see docs/benchmark-results.md).
+- Learning gain is preliminarily measured, not proven: Experiments 1–3 hit the ceiling (no-memory group ≥ 95 %). Experiment 4 (2026-12-18, AMD Hy4-flash, preregistered convention-transfer protocol) passed 0/60 without memory and 24/60 with memory — verdict preliminarily effective for convention transfer on one model; a second model must reproduce it before any public effectiveness claim (see docs/benchmark-results.md).
 
 ## Core concepts
 
@@ -127,7 +127,7 @@ Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/ope
 - Core CLI/UI text is bilingual (`--lang zh|en`, config `language`); long-form tutorials are zh/en but not every string is localised.
 - Memory retrieval is hybrid keyword/BM25 plus a local deterministic hash-embedding signal (`memory_embedding: hash|off`); no neural embedding provider is bundled, so synonym generalisation is limited.
 - Retrieval is selective (relevance threshold + top-k + character budget, skip reasons logged); active memories with `scope.core` form a resident core block under `core_memory_budget_chars`.
-- The original bundled benchmark tasks are too easy for capable models (ceiling result above); a harder seeded task set ships in `benchmarks/benchmark_tasks_hard.json` but has not yet been run against a real model, so no learning effect is claimed.
+- The original bundled benchmark tasks are too easy for capable models (ceiling); the harder seeded set and the convention-transfer set have been run on AMD Hy4-flash (ceiling, then preliminarily effective for convention transfer on one model). Selective retrieval is the current bottleneck: relevance saturates for same-task-type memories.
 - Vector retrieval, shadow strategy, workspace snapshots, regression detector, SSE streaming and batch induction exist as library modules but are not wired into the CLI or UI.
 - No OS-keychain key storage, no graphical desktop app (the Windows build is a console executable), no MCP server.
 - The Windows executable is unsigned (SmartScreen warning) and may trigger antivirus false positives; build it yourself with `python packaging/build_exe.py`.

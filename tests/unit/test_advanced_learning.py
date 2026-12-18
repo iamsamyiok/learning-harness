@@ -57,6 +57,25 @@ def test_consolidation_relations():
     assert rel in ("conflicts", "supersedes", "supports")
 
 
+def test_distinct_conventions_do_not_supersede_each_other():
+    """回归(2026-12-18 惯例种子实测): 反思器模板化措辞使不同惯例正文
+    相似度达 0.58, 旧逻辑互相 supersede, 日期/优先级等记忆被误杀。"""
+    priority = {"id": "m_pri", "item_type": "skill", "status": "monitored",
+                "title": "Write one-line priority convention value",
+                "content": {"content": "For a file_task that asks to write a converted "
+                            "priority value to a workspace file, apply the stated mapping, "
+                            "write exactly one line with a trailing newline"}}
+    duration = {"type": "skill", "title": "Write a single formatted duration line to a workspace file",
+                "content": "For a file_task that asks to write a converted duration to a "
+                           "workspace file, compute the HhMMm string, then write exactly "
+                           "one line including a trailing newline using workspace.write_file"}
+    assert consolidate(duration, [priority])["best"]["relation"] == "unrelated"
+    # 同主题更新仍可取代
+    newer = {"type": "skill", "title": "Write one-line priority convention value v2",
+             "content": priority["content"]["content"] + " and overwrite the target file"}
+    assert consolidate(newer, [priority])["best"]["relation"] in ("supersedes", "supports")
+
+
 def test_credit_assignment():
     assert utility_score(0, 0) == 0.5
     assert utility_score(9, 0) > 0.85

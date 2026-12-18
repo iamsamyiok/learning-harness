@@ -58,7 +58,8 @@ async def run_experiment(harness, dataset, runs_per_task: int, base_dir: str, ga
             _seed_workspace(ws_dir, task.get("seed_files") or {})
             try:
                 out = await harness.execute(goal, acceptance, task_type, use_memory=use_memory, learn=False,
-                                             workspace=ws_dir, confirm_fn=_benchmark_confirm)
+                                             workspace=ws_dir, confirm_fn=_benchmark_confirm,
+                                             freeze_memory=True)  # 配对阶段记忆不中途变化(预注册协议)
             except errors.HarnessError as e:                          # 运行还没开始就失败(如缺密钥)
                 if e.code in PROVIDER_FATAL:
                     raise BenchmarkAborted(f"模型服务错误, 实验中止: {e.code}: {e.message_safe}") from e

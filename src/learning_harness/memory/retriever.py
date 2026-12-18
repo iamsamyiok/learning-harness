@@ -202,7 +202,11 @@ class Retriever:
                  budget_chars: int = 3000, run_id: str = "",
                  tool_names: set | None = None,
                  query: str | None = None,
-                 namespace: str | None = None) -> dict:
+                 namespace: str | None = None,
+                 record_usage: bool = True) -> dict:
+        # record_usage=False: 配对 benchmark 冻结记忆状态时用 —— 注入照常,
+        # 但不累加 usage_count, 否则试用上限会在实验中途把记忆耗尽退役,
+        # 后面的重复运行注入 0 条, 测到的就不是记忆效果而是实验自身污染。
         injected, skipped = [], []
         used = 0
         try:
@@ -313,8 +317,9 @@ class Retriever:
                     used += len(block)
                 else:
                     skipped.append({"id": it["id"], "reason": "budget"})
-            for it in injected:  # EVA-004: 记录"被注入"(≠被使用 ≠有效)
-                self.repo.bump_usage(it["id"])
+            if record_usage:
+                for it in injected:  # EVA-004: 记录"被注入"(≠被使用 ≠有效)
+                    self.repo.bump_usage(it["id"])
             if self.log_repo:
                 self.log_repo.log(run_id, query or goal_text[:200],
                                   [{"id": i["id"], "score": i["score"], "parts": i["score_parts"]}
