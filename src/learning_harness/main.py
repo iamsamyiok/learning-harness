@@ -469,6 +469,75 @@ def cmd_retire(args) -> None:
     print(f"{OK} 已退役 {args.id} (停止注入, 内容保留)")
 
 
+def cmd_forget(args) -> None:
+    """主动遗忘: 显式失效一条记忆(可审计, restore 可恢复); --stale 清扫衰减记忆。"""
+    h = _harness(args)
+    try:
+        if getattr(args, "stale", False):
+            actions = h.governance.sweep_stale()
+            print(json.dumps(actions, ensure_ascii=False, indent=2))
+            return
+        if not args.id:
+            _fail("需要记忆 id, 或用 --stale 清扫")
+        out = h.governance.forget_memory(args.id, args.reason or "")
+        print(f"{OK} 已失效 {args.id} (原状态 {out['previous_status']}, "
+              f"停止注入, 可用 restore 恢复)")
+    except errors.HarnessError as e:
+        _fail(e.message_safe)
+    finally:
+        h.close()
+
+
+def cmd_restore_memory(args) -> None:
+    try:
+        out = _gov(args, "restore_memory", args.id)
+    except errors.HarnessError as e:
+        _fail(e.message_safe)
+    print(f"{OK} 已恢复 {args.id} -> {out['status']}")
+
+
+def cmd_abstract(args) -> None:
+    """合并抽象: 聚类具体记忆归纳通用规则候选, 经合同准入; --supersede 取代成员。"""
+    from .learning.abstraction import abstract_candidates
+    from .learning.proposals import ProposalService
+    h = _harness(args)
+    try:
+        groups = abstract_candidates(h.memory.list_items(),
+                                     supersede=args.supersede)
+        results = []
+        for group in groups:
+            cand = group["candidate"]
+            svc = ProposalService(
+                h.proposals, h.memory,
+                valid_refs=set(cand["evidence_refs"]),
+                registered_tools=[], governance=h.governance)
+            out, = svc.submit(
+                {"observations": [], "proposals": [cand]}, "abstraction",
+                context={"passed": True, "outcome": "verified_success",
+                         "task_type": (cand["scope"].get("task_types")
+                                       or [""])[0],
+                         "namespace": cand["scope"].get("namespace",
+                                                       "default")})
+            entry = {"title": cand["title"], "status": out["status"],
+                     "member_ids": group["member_ids"],
+                     "relations": group["relations"]}
+            if args.supersede and out["status"] == "monitored":
+                for rel in group["relations"]:
+                    if rel["relation"] == "supersedes":
+                        h.memory.set_status(rel["target_id"], "superseded")
+                        h.approvals.create(
+                            "memory", rel["target_id"], "superseded",
+                            "contract",
+                            scope={"reason": "被归纳通用规则取代",
+                                   "reason_code":
+                                       "CONTRACT_ABSTRACTION_SUPERSEDES",
+                                   "by_proposal": out["id"]})
+            results.append(entry)
+        print(json.dumps(results, ensure_ascii=False, indent=2))
+    finally:
+        h.close()
+
+
 def cmd_promote(args) -> None:
     if getattr(args, "suggest", False):
         h = _harness(args)
@@ -853,6 +922,16 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp.add_argument("--to", choices=["E2", "E3", "E4"],
                     help="目标等级(用 --suggest 时可省)")
     sp.add_argument("--experiment", help="对照实验编号(E3/E4 必填)")
+
+    sp = add("forget", "主动遗忘: 显式失效一条记忆(可审计/可恢复); --stale 清扫衰减记忆", cmd_forget)
+    sp.add_argument("id", nargs="?")
+    sp.add_argument("--reason", default="")
+    sp.add_argument("--stale", action="store_true", help="清扫衰减到地板且无验证成功的记忆")
+    sp = add("restore-memory", "恢复被 forget 失效的记忆", cmd_restore_memory)
+    sp.add_argument("id")
+    sp = add("abstract", "合并抽象: 聚类记忆归纳通用规则(经合同准入)", cmd_abstract)
+    sp.add_argument("--supersede", action="store_true",
+                    help="通用规则准入后取代成员记忆(可审计)")
 
     add("health", "学习健康指标 JSON(准入率/拒绝原因/晋级回滚/效用分布)", cmd_health)
     sp = add("curriculum", "从失败模式自动生成带验收的练习课程 JSON", cmd_curriculum)

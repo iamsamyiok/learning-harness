@@ -196,6 +196,8 @@ learning-harness serve              # http://127.0.0.1:8765  (只监听本机)
 
 记忆分五型（M3）：**事实 / 惯例 / 流程 / 错误教训 / 偏好**，各自有独立的合同准入、衰减半衰期、试用参数与注入优先级。错误教训从失败运行中学习，以弱注入方式出现（低优先级、摘要截断、标注未验证），经已验证成功后转正；旧类型（`rule`、`failure_pattern`、`skill` 等）自动映射，无需迁移。
 
+相关记忆可合并抽象为通用规则（M4）：`learning-harness abstract` 确定性聚类后把归纳规则送入同一合同准入，记录 supports/conflicts/supersedes 关系（`--supersede` 取代成员）。遗忘是显式且可恢复的：`learning-harness forget MEMORY_ID --reason "…"` 使记忆失效（停止注入、留审计），`learning-harness restore-memory MEMORY_ID` 恢复，`learning-harness forget --stale` 清扫衰减且从未验证成功的记忆。内容永不删除。
+
 ## 安全模型
 
 - **路径沙箱。** 所有路径都会被解析到授权工作区之内；`..`、同前缀的兄弟目录、符号链接逃逸都会被拒绝。

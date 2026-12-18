@@ -157,6 +157,41 @@ class LearningHarness:
         from .evaluation.longitudinal import compute_longitudinal
         return compute_longitudinal(rounds, **kwargs)
 
+    def forget(self, item_id: str, reason: str = "") -> dict:
+        """主动遗忘: 显式失效(停止注入, 可审计, restore 可恢复)。"""
+        return self.governance.forget_memory(item_id, reason, actor="sdk")
+
+    def restore(self, item_id: str) -> dict:
+        return self.governance.restore_memory(item_id, actor="sdk")
+
+    def abstract(self, supersede: bool = False) -> list[dict]:
+        """合并抽象: 聚类归纳通用规则候选并经合同准入, 返回处置与关系。"""
+        from .learning.abstraction import abstract_candidates
+        results = []
+        for group in abstract_candidates(self.memory.list_items(),
+                                         supersede=supersede):
+            cand = group["candidate"]
+            out = self.learn_candidate(
+                cand, passed=True, valid_refs=set(cand["evidence_refs"]),
+                run_id="abstraction",
+                task_type=(cand["scope"].get("task_types") or [""])[0])
+            entry = {"title": cand["title"],
+                     "status": out[0]["status"] if out else "rejected",
+                     "member_ids": group["member_ids"],
+                     "relations": group["relations"]}
+            if supersede and entry["status"] == "monitored":
+                for rel in group["relations"]:
+                    if rel["relation"] == "supersedes":
+                        self.memory.set_status(rel["target_id"], "superseded")
+                        self.approvals.create(
+                            "memory", rel["target_id"], "superseded",
+                            "contract",
+                            scope={"reason": "被归纳通用规则取代",
+                                   "reason_code":
+                                       "CONTRACT_ABSTRACTION_SUPERSEDES"})
+            results.append(entry)
+        return results
+
     def skills(self) -> list[dict]:
         return skill_stats(self.memory.list_items())
 
