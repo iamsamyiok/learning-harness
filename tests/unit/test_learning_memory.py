@@ -209,7 +209,7 @@ def test_expiry_and_ranking_dimensions():
               "verified_outcomes": 9, "support_runs": [1, 2, 3]}
     ranked = {x["id"]: x for x in r.rank([weak, strong], "x")}
     assert ranked["b"]["score"] > ranked["a"]["score"]
-    assert set(ranked["a"]["score_parts"]) == {"relevance", "bm25", "embedding", "recency", "evidence", "utility", "support", "risk_penalty"}  # v4 混合检索多信号
+    assert set(ranked["a"]["score_parts"]) == {"relevance", "topical", "bm25", "embedding", "recency", "evidence", "utility", "support", "risk_penalty"}  # M2: +topical 主题特异性
     assert ranked["a"]["score_parts"]["utility"] == 0.5                # 没有记录时是 0.5, 不是 0% 或 100%
     risky = {**strong, "id": "c", "regression_count": 2}
     assert r.rank([strong, risky], "x")[0]["id"] == "b"                # 出过回归的记忆被压低

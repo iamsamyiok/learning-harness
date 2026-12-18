@@ -1,15 +1,26 @@
 # -*- coding: utf-8 -*-
-"""retriever — 选择性记忆检索(§8.1 / §25, v0.6): 召回 → scope 适用性 →
-相关性打分(任务类型/隐含工具/关键词/文本重叠) → 阈值过滤 → 分维度排序 →
-top-k 与字符预算裁剪 → 写检索日志。无关记忆不再因为 task_type 相同就被注入,
+"""retriever — 选择性记忆检索(§8.1 / §25, v0.6; M2 主题特异性修复):
+召回 → scope 适用性 → 相关性打分(任务类型/隐含工具/关键词/文本重叠/
+双语概念) → IDF 主题特异性融合 → 阈值过滤 → 分维度排序 → top-k 与
+字符预算裁剪 → 写检索日志。无关记忆不再因为 task_type 相同就被注入,
 每条未注入都记录原因(low_relevance / scope_mismatch / budget / top_k /
 trial_expired / trial_exhausted)。
-排序把 相关性/证据等级/样本支持/观察到的效用/风险惩罚 分开记录,
-不压成一个无法解释的"可信度"。
+排序把 相关性/主题特异性/证据等级/样本支持/观察到的效用/风险惩罚
+分开记录,不压成一个无法解释的"可信度"。
+
+M2 背景(2026-12-18 惯例迁移实测): 相关分饱和(任务类型+隐含工具+
+≥3 个共享词即 1.0),排序再按证据/效用/支持分胜负,于是 4 条高频记忆
+注入了几乎每个任务,真正相关的惯例记忆被挤出 top-k(候选组 36 次失败
+中 20 次)。且反思器写英文、用户目标是中文,主题词跨语言零重叠。
+修复: ①双语领域概念匹配(金额↔money、日期↔date……); ②IDF 主题
+特异性——在多数记忆里都出现的模板词几乎不计分,稀有主题词主导;
+③排序以相关性为主导,证据/效用/支持只作小权重决胜; ④准入时把
+来源目标的主题词写入 scope.keywords(见 learning/proposals)。
 """
 from __future__ import annotations
 
 import datetime
+import math
 import re
 from functools import lru_cache
 
@@ -46,6 +57,174 @@ def keyword_tokens(values) -> set[str]:
             if len(part) >= 2:
                 out.add(part)
     return out
+
+
+# ── 双语领域概念(M2): 反思器多写英文、用户目标多为中文, 主题词跨语言
+# 零重叠是系统性问题, 不是单个任务的问题。概念表只收通用领域词
+# (日期/金额/状态……), 不收 write/file 等模板词; 命中同一概念即视为
+# 主题相关, 与语言无关。新增概念时保持"领域主题"而非"动作"粒度。
+CONCEPTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    # concept_id: (英文词, 中文词)
+    "date": (("date", "calendar", "deadline"), ("日期", "日历", "截止日")),
+    "time": (("time", "clock", "timestamp"), ("时间", "时刻", "时间戳")),
+    "duration": (("duration", "minutes", "minute", "hours", "elapsed"),
+                 ("时长", "分钟", "小时", "耗时")),
+    "money": (("money", "currency", "amount", "price", "cost", "balance",
+               "payment", "invoice"),
+              ("金额", "货币", "价格", "余额", "付款", "发票", "费用")),
+    "name": (("name", "author", "surname", "family", "given"),
+             ("人名", "姓名", "作者", "名字")),
+    "email": (("email", "mail", "inbox"), ("邮箱", "邮件")),
+    "url": (("url", "link", "website", "webpage"), ("链接", "网址", "网页", "网站")),
+    "path": (("path", "directory", "folder"), ("路径", "目录", "文件夹")),
+    "file_size": (("size", "bytes", "byte", "kb", "mb", "gb"),
+                  ("文件大小", "字节", "大小")),
+    "decimal": (("decimal", "truncate", "truncation", "rounding", "round"),
+                ("小数", "截断", "四舍五入", "保留两位")),
+    "ratio": (("ratio", "percent", "percentage", "per-mille", "permille",
+               "proportion"),
+              ("比例", "千分比", "百分", "占比")),
+    "boolean": (("boolean", "true", "false", "flag"), ("布尔", "真假")),
+    "status": (("status", "state", "completed", "failed", "pending"),
+               ("状态", "完成", "失败")),
+    "priority": (("priority", "urgent", "severity"), ("优先级", "紧急", "严重程度")),
+    "version": (("version", "release", "tag", "changelog"),
+                ("版本", "发布标签", "标签", "更新日志")),
+    "csv_table": (("csv", "delimiter", "semicolon", "header", "column",
+                   "table", "spreadsheet"),
+                  ("分隔符", "分号", "表头", "表格", "列名")),
+    "json_data": (("json", "yaml", "toml", "xml"), ("结构化数据",)),
+    "config": (("config", "configuration", "settings", "ini", "env"),
+               ("配置", "设置")),
+    "error_log": (("error", "log", "exception", "traceback", "warning"),
+                  ("错误", "日志", "异常", "警告")),
+    "database": (("database", "sql", "query", "schema"), ("数据库", "查询", "表结构")),
+    "account": (("account", "user", "login", "username"), ("账号", "账户", "用户", "登录")),
+    "auth": (("password", "token", "credential", "auth", "permission"),
+             ("密码", "凭据", "权限", "密钥")),
+    "language": (("language", "locale", "translation", "english", "chinese"),
+                 ("语言", "翻译", "英文", "中文")),
+    "color": (("color", "colour", "theme"), ("颜色", "主题色")),
+    "image": (("image", "photo", "picture", "screenshot"), ("图片", "照片", "截图")),
+    "media": (("audio", "video", "voice"), ("音频", "视频", "语音")),
+    "network": (("network", "proxy", "port", "server", "host"),
+                ("网络", "代理", "端口", "服务器")),
+    "api": (("api", "endpoint", "request", "response"), ("接口", "请求", "响应")),
+    "test": (("test", "testing", "coverage", "assert"), ("测试", "覆盖率", "断言")),
+    "deploy": (("deploy", "build", "publish", "package", "install"),
+               ("部署", "构建", "发布", "打包", "安装")),
+    "git": (("git", "commit", "branch", "merge", "repository"),
+            ("提交", "分支", "合并", "仓库")),
+    "schedule": (("schedule", "cron", "reminder", "calendar"),
+                 ("定时", "提醒", "日程", "计划任务")),
+    "location": (("location", "address", "city", "map"), ("地址", "城市", "位置", "地图")),
+    "phone": (("phone", "mobile", "telephone"), ("电话", "手机", "手机号")),
+    "unit": (("temperature", "weight", "length", "unit", "celsius"),
+             ("温度", "重量", "长度", "单位")),
+    "order": (("sort", "sorting", "order", "ranking"), ("排序", "顺序", "排名")),
+    "encoding": (("encoding", "unicode", "utf", "charset"), ("编码", "字符集")),
+    "format": (("format", "formatting", "style", "layout"), ("格式", "样式", "排版")),
+}
+
+
+@lru_cache(maxsize=8192)
+def _concepts_cached(text: str) -> frozenset:
+    low = (text or "").lower()
+    words = tokens(low)
+    out = set()
+    for cid, (en_words, zh_words) in CONCEPTS.items():
+        if words & set(en_words) or any(w in low for w in zh_words):
+            out.add(cid)
+    return frozenset(out)
+
+
+def concept_tokens(text: str) -> set[str]:
+    """文本命中的双语领域概念 id 集合(跨语言主题信号)。"""
+    return set(_concepts_cached(text or ""))
+
+
+# 主题特异性计算中不计分的模板词: 几乎每条 file_task 记忆与目标都含,
+# 共享它们不说明主题相关(IDF 本会压低, 小语料时再加一层显式过滤)。
+_GENERIC_TERMS = {
+    "write", "writing", "written", "file", "files", "single", "line",
+    "lines", "exact", "exactly", "project", "convention", "conventions",
+    "content", "text", "txt", "md", "create", "creating", "use", "using",
+    "when", "with", "into", "from", "that", "this", "only", "always",
+    "the", "and", "for", "are", "was", "were", "has", "have", "not",
+    "but", "all", "any", "per", "via", "its", "it", "is", "in", "on",
+    "to", "of", "a", "an", "as", "at", "by", "or", "be", "do",
+    "写入", "文件", "一行", "只写", "项目", "惯例", "创建", "内容",
+    "文本", "使用", "按照", "进行", "一个", "这个", "需要", "应该",
+}
+
+
+def subject_terms(text: str) -> set[str]:
+    """主题词集合: 分词 + 概念, 去模板词与纯数字。概念以 concept: 前缀标记。"""
+    terms = {t for t in tokens(text)
+             if t not in _GENERIC_TERMS and not t.isdigit() and len(t) >= 2}
+    terms |= {f"concept:{c}" for c in concept_tokens(text)}
+    return terms
+
+
+def ordered_subject_terms(text: str, limit: int = 10) -> list[str]:
+    """按出现顺序的主题词(去模板词/纯数字/重复), 供准入时写入
+    scope.keywords: 来源目标前部通常就是主题(金额/日期/…), 排序截断
+    会把真正的主题词挤掉, 故按顺序保留。"""
+    low = (text or "").lower()
+    found: list[tuple[int, str]] = []
+    for m in _WORD.finditer(low):
+        found.append((m.start(), m.group(0)))
+    for m in re.finditer(r"[\u4e00-\u9fff]+", low):
+        chunk = m.group(0)
+        if len(chunk) == 1:
+            found.append((m.start(), chunk))
+        else:
+            for i in range(len(chunk) - 1):
+                found.append((m.start() + i, chunk[i:i + 2]))
+    out: list[str] = []
+    for _, term in sorted(found):
+        if term in _GENERIC_TERMS or term.isdigit() or len(term) < 2:
+            continue
+        if term not in out:
+            out.append(term)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def topical_scores(goal_text: str, doc_texts: list[str]) -> list[float]:
+    """IDF 主题特异性(0~1): 目标主题词在各记忆中的稀有度加权覆盖。
+
+    在多数记忆里都出现的词 idf≈0(模板词不区分主题); 只出现在一条
+    记忆里的主题词 idf 最高。分母只算"至少出现在一条记忆里"的目标
+    主题词——哪条记忆都不含的词无法区分任何记忆,不应稀释分数。
+    概念词权重 ×2: 跨语言主题命中是最强信号。
+    """
+    if not doc_texts:
+        return []
+    goal_terms = subject_terms(goal_text)
+    doc_terms = [subject_terms(d) for d in doc_texts]
+    n = len(doc_texts)
+    df: dict[str, int] = {}
+    for terms in doc_terms:
+        for t in terms:
+            df[t] = df.get(t, 0) + 1
+
+    def idf(term: str) -> float:
+        d = df.get(term, 0)
+        return math.log(1 + (n - d + 0.5) / (d + 0.5))
+
+    def weight(term: str) -> float:
+        return idf(term) * (2.0 if term.startswith("concept:") else 1.0)
+
+    denom = sum(weight(t) for t in goal_terms if df.get(t, 0) > 0)
+    if denom <= 0:
+        # 目标没有可区分的主题词(纯通用任务)或主题词不在任何记忆里:
+        # 主题特异性无从判断, 返回 None 表示不参与融合, 而不是把所有
+        # 记忆都打 0 分误杀通用流程记忆。
+        return [None] * n
+    return [round(min(1.0, sum(weight(t) for t in goal_terms & terms) / denom), 3)
+            for terms in doc_terms]
 
 
 def scope_applies(scope: dict, goal_text: str, task_type: str | None) -> bool:
@@ -101,13 +280,21 @@ def _implied_impl(goal_text: str) -> set[str]:
 
 
 def relevance(item: dict, goal_text: str, task_type: str | None = None) -> float:
-    """选择性相关分(0~1): 文本重叠 + 任务类型 + 工具(显式提及或隐含) + 关键词。"""
+    """选择性相关分(0~1): 文本重叠 + 双语概念 + 任务类型 + 工具 + 关键词。
+
+    这是"单条"分数(无语料上下文); retrieve() 还会与 IDF 主题特异性
+    融合, 模板词共享造成的饱和分在那里被压下去(M2)。
+    """
     goal_tokens = tokens(goal_text)
     content = item.get("content", {}) or {}
-    text = f"{item.get('title', '')} {content.get('content', '')}"
-    overlap = len(goal_tokens & tokens(text))
-    score = min(0.45, overlap * 0.15)
     scope = item.get("scope") or {}
+    scope_text = " ".join(str(v) for key in ("keywords", "preconditions")
+                          for v in (scope.get(key) or []))
+    text = f"{item.get('title', '')} {content.get('content', '')} {scope_text}"
+    overlap = len((goal_tokens & tokens(text)) - _GENERIC_TERMS)
+    score = min(0.30, overlap * 0.10)
+    shared_concepts = concept_tokens(goal_text) & concept_tokens(text)
+    score += min(0.30, len(shared_concepts) * 0.15)
     if task_type and task_type in (scope.get("task_types") or []):
         score += 0.20
     scope_tools = set(scope.get("tools") or [])
@@ -142,7 +329,7 @@ def is_expired(item: dict, now: datetime.datetime | None = None) -> bool:
 
 
 class Retriever:
-    RANKING_VERSION = "v5-2026-12-hybrid-core"
+    RANKING_VERSION = "v6-2026-12-topical-idf"
 
     def __init__(self, repo, log_repo=None, min_relevance: float = 0.45,
                  top_k: int = 5, namespace: str = "default",
@@ -174,10 +361,11 @@ class Retriever:
             if tool_names:
                 scope_tools = set((it.get('scope') or {}).get('tools') or [])
                 if scope_tools and (scope_tools & tool_names):
-                    tool_bonus = 0.3
+                    tool_bonus = 0.10
             from .advanced import recency_score, utility_score
             parts = {
                 "relevance": it["relevance"] if "relevance" in it else relevance(it, goal_text, task_type),
+                "topical": it.get("topical", 0.0),
                 "bm25": it.get("bm25", 0.0),
                 "embedding": emb.get(it.get("id"), it.get("embedding", 0.0)),
                 "recency": recency_score(it.get("created_at")),
@@ -187,13 +375,18 @@ class Retriever:
                                          it.get("usage_count", 0) or 0,
                                          len(it.get("support_runs", []) or [])),
                 "support": 1.0 if len(it.get("support_runs", [])) >= 3 else 0.3,
-                "risk_penalty": 0.5 if (it.get("regression_count", 0) or 0) > 0 else 0.0,
+                "risk_penalty": 0.25 if (it.get("regression_count", 0) or 0) > 0 else 0.0,
             }
-            score = (0.32 * parts["relevance"] + 0.18 * parts["bm25"]
-                     + 0.10 * parts["embedding"] + 0.05 * parts["recency"]
-                     + 0.18 * parts["evidence"]
+            # M2: 相关性主导排序。旧权重下证据(0.18)+效用(0.12)+支持(0.15)
+            # 合计压过相关性差异, 高频记忆靠"资历"挤出真正相关的记忆
+            # (2026-12-18 实测 20/36 候选失败为检索挤出)。现在资历类
+            # 信号只作小权重决胜, 主题不相关的记忆再资深也排不上去。
+            score = (0.55 * parts["relevance"] + 0.10 * parts["bm25"]
+                     + 0.05 * parts["embedding"] + 0.03 * parts["recency"]
+                     + 0.08 * parts["evidence"]
                      + tool_bonus
-                     + 0.12 * parts["utility"] + 0.15 * parts["support"] - parts["risk_penalty"])
+                     + 0.06 * parts["utility"] + 0.05 * parts["support"]
+                     - parts["risk_penalty"])
             ranked.append({**it, "score": round(score, 3), "score_parts": parts})
         ranked.sort(key=lambda x: (-x["score"], x.get("created_at", "")))
         return ranked
@@ -253,24 +446,42 @@ class Retriever:
                                         "relevance": rel})
                     else:
                         candidates.append({**it, "relevance": rel})
-            # 混合检索: BM25 词项信号与选择性相关分融合(对标 Mem0/Zep 多信号)
+            # 混合检索: BM25 词项信号 + IDF 主题特异性(M2)。
+            # 旧融合 relevance=0.75*base+0.25*bm25 仍饱和: base 里任务类型
+            # +隐含工具+模板词重叠让几乎每条同类型记忆都接近 1.0, bm25
+            # 也被模板词主导, 排序只能靠资历分, 相关记忆被挤出 top-k。
+            # 新融合以主题特异性为主(0.60): 只共享模板词的记忆 topical≈0,
+            # 融合后低于阈值被过滤; 共享稀有主题词/双语概念的记忆胜出。
             from .advanced import bm25_scores
-            docs = [f"{c.get('title','')} {(c.get('content') or {}).get('content','')}"
-                    for c in candidates]
-            for cand, bm in zip(candidates, bm25_scores(goal_text, docs)):
+            docs = []
+            for c in candidates:
+                scope = c.get("scope") or {}
+                scope_text = " ".join(
+                    str(v) for key in ("keywords", "preconditions")
+                    for v in (scope.get(key) or []))
+                docs.append(f"{c.get('title', '')} "
+                            f"{(c.get('content') or {}).get('content', '')} "
+                            f"{scope_text}")
+            topical = topical_scores(goal_text, docs)
+            for cand, bm, top in zip(candidates, bm25_scores(goal_text, docs),
+                                     topical):
                 cand["bm25"] = bm
-                cand["relevance"] = round(min(1.0, 0.75 * cand["relevance"] + 0.25 * bm), 3)
-            # 阈值必须对融合后的相关分再判一次: 通用 file_task 记忆融合前 0.55
-            # (任务类型+隐含工具) 过阈值, 融合后地板约 0.413, 此前不再过滤,
-            # 于是 top_k 总被无关记忆填满(2026-12-17 实测候选组 +38% prompt tokens)。
+                cand["topical"] = top
+                cand["base_relevance"] = cand["relevance"]
+                if top is not None:
+                    cand["relevance"] = round(
+                        min(1.0, 0.40 * cand["relevance"] + 0.60 * top), 3)
+            # 阈值对融合后的相关分再判一次(2026-12-17 起的纪律, M2 保留):
+            # 通用记忆融合后低于阈值, 不得填满 top_k。
             # 例外: 相关性最高的一条即使略低于阈值也保留 —— 它是当前最相关的
-            # 试用记忆, 学习闭环靠它完成首次注入验证; 被砍的是填满 top_k 的其余地板记忆。
+            # 试用记忆, 学习闭环靠它完成首次注入验证; 被砍的是其余地板记忆。
             best_id = max(candidates, key=lambda c: c["relevance"])["id"] if candidates else None
             kept = []
             for cand in candidates:
                 if cand["relevance"] < self.min_relevance and cand["id"] != best_id:
                     skipped.append({"id": cand["id"], "reason": "low_relevance",
-                                    "relevance": cand["relevance"]})
+                                    "relevance": cand["relevance"],
+                                    "topical": cand.get("topical", 0.0)})
                 else:
                     kept.append(cand)
             candidates = kept

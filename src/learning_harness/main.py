@@ -641,6 +641,61 @@ def cmd_benchmark(args) -> None:
     _print_experiment(result)
 
 
+def cmd_longitudinal(args) -> None:
+    """纵向学习曲线: baseline 轮 → candidate 多轮(学习开启) → retention 轮,
+    输出 sample efficiency / 遗忘率 / 负迁移率(M2)。--input 只分析已有记录。"""
+    from .evaluation.longitudinal import (LongitudinalAborted,
+                                          compute_longitudinal,
+                                          run_longitudinal)
+    if args.input:
+        record = json.load(open(args.input, encoding="utf-8"))
+        print(json.dumps(compute_longitudinal(record), ensure_ascii=False, indent=2))
+        return
+    if not args.tasks:
+        _fail("longitudinal 需要 --tasks 基准任务文件(或 --input 分析已有记录)")
+    cfg = _cfg(args)
+    dataset = BenchmarkDataset(json.load(open(args.tasks, encoding="utf-8")))
+    seed_dataset = (BenchmarkDataset(json.load(open(args.seed_tasks, encoding="utf-8")))
+                    if args.seed_tasks else None)
+    distractor_dataset = (BenchmarkDataset(
+        json.load(open(args.distractor_tasks, encoding="utf-8")))
+        if args.distractor_tasks else None)
+    base_dir = os.path.join(cfg.resolved_data_dir(), "bench",
+                            time.strftime("%Y%m%d-%H%M%S") + "-longitudinal")
+    h = Harness(cfg)
+    try:
+        active = len(h.memory.list_items(status="active")) \
+            + len(h.memory.list_items(status="monitored"))
+        print(f"纵向学习曲线: {len(dataset)} 任务 × candidate {args.rounds} 轮"
+              f" + baseline/retention 各 1 轮 · 记忆库可注入 {active} 条", flush=True)
+        result = asyncio.run(run_longitudinal(
+            h, dataset, rounds=args.rounds, base_dir=base_dir, gap_s=args.gap,
+            max_retries=args.max_retries,
+            log=lambda line: print(line, flush=True),
+            seed_dataset=seed_dataset, distractor_dataset=distractor_dataset,
+            retention=not args.no_retention))
+    except LongitudinalAborted as e:
+        _fail(e.message_safe)
+    finally:
+        h.close()
+    metrics = result["metrics"]
+    print("\n═══ 纵向学习曲线 ═══")
+    for c in metrics["curve"]:
+        print(f"  [{c['phase']} r{c['round']}] 通过 {c['passed']}/{c['n']}"
+              f" ({(c['pass_rate'] or 0):.0%}) · 平均注入 {c['avg_injected']} 条"
+              f" · 平均 prompt tokens {c['avg_prompt_tokens']}")
+    se = metrics["sample_efficiency"]
+    print(f"  sample efficiency: rounds_to_stable={se['rounds_to_stable']}"
+          f" rounds_to_half={se['rounds_to_half']} peak={se['peak_pass_rate']}")
+    print(f"  遗忘率: {metrics['forgetting']}")
+    print(f"  负迁移(末轮): {metrics['negative_transfer_last_round']}")
+    for note in metrics["notes"]:
+        print(f"  注: {note}")
+    if not result.get("valid", True):
+        print(f"  {BAD} 实验无效: 有未恢复的模型服务错误, 结论不可用。")
+    print(f"  明细: {result['path']}")
+
+
 # ── 数据管理 / 服务 ──
 def cmd_export(args) -> None:
     h = _harness(args)
@@ -821,6 +876,17 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp.add_argument("--gap", type=float, default=0.0, help="每次运行之间等待的秒数(给免费档限速留余量)")
     sp.add_argument("--max-retries", type=int, default=3,
                     help="模型服务瞬时错误(限速/网络/空响应)时最多重跑几次; 额度或鉴权错误会直接中止")
+
+    sp = add("longitudinal", "纵向学习曲线: 多轮重复同一任务族, 量化 sample efficiency/遗忘率/负迁移率", cmd_longitudinal)
+    sp.add_argument("--tasks", help="基准任务 JSON 文件(candidate/baseline/retention 同一任务集)")
+    sp.add_argument("--seed-tasks", help="种子任务 JSON 文件(先跑一遍建立记忆, 学习开启)")
+    sp.add_argument("--distractor-tasks", help="干扰任务 JSON 文件(retention 轮前跑一遍, 学习关闭)")
+    sp.add_argument("--rounds", type=int, default=4, help="candidate 轮数(学习开启, 记忆随轮次演化)")
+    sp.add_argument("--gap", type=float, default=0.0, help="每次运行之间等待的秒数")
+    sp.add_argument("--max-retries", type=int, default=3,
+                    help="模型服务瞬时错误时最多重跑几次; 额度或鉴权错误会直接中止")
+    sp.add_argument("--no-retention", action="store_true", help="不跑 retention 复测轮(遗忘率不可测)")
+    sp.add_argument("--input", help="只分析已有纵向记录 JSON, 输出指标, 不跑模型")
 
     sp = add("export", "脱敏导出数据", cmd_export)
     sp.add_argument("--run", help="只导出某次运行")

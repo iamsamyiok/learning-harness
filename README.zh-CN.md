@@ -239,7 +239,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | 无记忆组的通过率已经在 95% 以上 | `天花板`——任务对这个模型太简单，两个方向都下不了结论 |
 | 变化在噪声范围内 | `效果不确定` |
 
-**本项目现状：机制已建成并通过测试；学习效果已在单模型惯例迁移上测得初步有效，尚未有第二个模型复现。** 前三轮实验撞天花板（无记忆组已通过 ≥95%，下不了结论）。第四轮（2026-12-18，AMD `Hy4-flash`，预注册惯例迁移协议：种子任务教 12 条任意项目惯例，迁移任务换新值应用）无记忆 0/60、有记忆 24/60，判定 `初步有效(通过率 +40%)`。这不等于「学习让模型更聪明」，公开宣称学习有效仍需第二个模型复现。原始数字、失败归因（检索未命中已是主要瓶颈）与结论边界见 [`docs/benchmark-results.md`](docs/benchmark-results.md)（英文）。
+**本项目现状：机制已建成并通过测试；学习效果已在单模型惯例迁移上测得初步有效，尚未有第二个模型复现。** 前三轮实验撞天花板（无记忆组已通过 ≥95%，下不了结论）。第四轮（2026-12-18，AMD `Hy4-flash`，预注册惯例迁移协议：种子任务教 12 条任意项目惯例，迁移任务换新值应用）无记忆 0/60、有记忆 24/60，判定 `初步有效(通过率 +40%)`。这不等于「学习让模型更聪明」，公开宣称学习有效仍需第二个模型复现。原始数字、失败归因（检索未命中已是主要瓶颈）与结论边界见 [`docs/benchmark-results.md`](docs/benchmark-results.md)（英文）；一页纸证据汇总见[学习报告卡](docs/learning-report-card.md)。
 
 ## 命令速查
 
@@ -261,6 +261,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `runs` · `show 运行ID` | 运行记录 · 完整事件时间线 |
 | `feedback 运行ID ok\|bad` | 记录你对一次结果的评价 |
 | `benchmark --tasks 文件 --runs N` | 有 / 无记忆配对实验 |
+| `longitudinal --tasks 文件 --rounds N` | 纵向学习曲线：baseline 轮 → candidate 多轮（学习开启）→ retention 复测轮；sample efficiency / 遗忘率 / 负迁移率（`--seed-tasks`、`--distractor-tasks`、`--input` 分析已有记录） |
 | `export` · `backup` · `restore 文件` | 脱敏导出 · 校验过的备份与恢复 |
 | `serve --port 8765` | 本地网页界面与 HTTP 接口 |
 
@@ -315,7 +316,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 
 逐模块明细见 [`docs/implementation-status.md`](docs/implementation-status.md)。概要：
 
-**已实现且被测试覆盖**——受控执行循环；权限引擎与工具审批门；确定性验收；轨迹与反思；证据校验；自动学习合同（试用准入、带原因码拒绝、自动晋级、回归/benchmark 自动回滚、审计日志；手动批准/拒绝/撤销/回滚/退役/晋级作为干预保留）；混合选择性检索（相关性+BM25+时近+信用效用，阈值/条数/预算与未注入原因）；配对基准实验、保守结论与种子难任务；不重放的崩溃恢复；脱敏导出；校验过的备份 / 恢复；命令行；本地网页界面与 HTTP 接口；密钥卫生；巩固关系（supports/conflicts/supersedes）；信用分配；成功轨迹技能库；记忆投毒/隐私拒绝；命名空间隔离；Python SDK（`learning_harness.sdk.LearningHarness`）；学习健康指标（`health` 命令）；benchmark 纵向指标。
+**已实现且被测试覆盖**——受控执行循环；权限引擎与工具审批门；确定性验收；轨迹与反思；证据校验；自动学习合同（试用准入、带原因码拒绝、自动晋级、回归/benchmark 自动回滚、审计日志；手动批准/拒绝/撤销/回滚/退役/晋级作为干预保留）；混合选择性检索（相关性+IDF 主题特异性+双语概念匹配+BM25+时近+信用效用，阈值/条数/预算与未注入原因；排序以相关性为主导，高资历记忆不能挤出真正相关的记忆）；配对基准实验、保守结论与种子难任务；不重放的崩溃恢复；脱敏导出；校验过的备份 / 恢复；命令行；本地网页界面与 HTTP 接口；密钥卫生；巩固关系（supports/conflicts/supersedes）；信用分配；成功轨迹技能库；记忆投毒/隐私拒绝；命名空间隔离；Python SDK（`learning_harness.sdk.LearningHarness`）；学习健康指标（`health` 命令）；纵向学习曲线工具（`longitudinal` 命令 + SDK `longitudinal_curve`：sample efficiency、遗忘率、负迁移率）与 benchmark 纵向指标；学习报告卡见 `docs/learning-report-card.md`。
 
 **仓库里有、但尚未接入命令行或界面（实验性）**——向量检索接口（未捆绑嵌入模型）、影子策略、工作区快照、回归检测、流式（SSE）客户端、失败模式的批量归纳。
 

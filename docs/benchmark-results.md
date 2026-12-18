@@ -1,6 +1,6 @@
 # Benchmark results
 
-**Published results: Experiments 1–3 hit the ceiling (no detectable effect — task sets too easy for the models tested). Experiment 4 (2026-12-18, convention transfer) is the first with a measurable effect: baseline 0/60, candidate 24/60, verdict `初步有效(通过率 +40%)` — preliminarily effective for convention transfer on one model; a public effectiveness claim still needs a second model.**
+**Published results: Experiments 1–3 hit the ceiling (no detectable effect — task sets too easy for the models tested). Experiment 4 (2026-12-18, convention transfer) is the first with a measurable effect: baseline 0/60, candidate 24/60, verdict `初步有效(通过率 +40%)` — preliminarily effective for convention transfer on one model; a public effectiveness claim still needs a second model.** One-page summary: [learning report card](learning-report-card.md).
 
 ## Experiment 1 — 2026-12-12
 

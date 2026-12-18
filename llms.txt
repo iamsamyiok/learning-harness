@@ -20,7 +20,7 @@
 - **Memory**: a contract-admitted candidate, published as trial (`monitored`, E1, injection cap + TTL) with a scope (`task_types` / `tools` / `keywords` / `preconditions`); repeated verified success promotes it to `active`, regressions roll it back — all automatic and audited. Statuses: `monitored | active | deprecated | rolled_back | superseded`.
 - **Evidence grades**: E0 directly observed (reserved, not auto-assigned) · E1 single-run inference (ceiling for contract admission) · E2 ≥ 3 verified successes / independent supporting runs (automatic) · E3 controlled experiment (automatic on a preliminarily-effective benchmark verdict) · E4 sustained validation. Grades never rise by model claim.
 - **Injected ≠ used ≠ effective**: usage count, verified-after-injection count and support runs are tracked separately; "effective" is only claimed by a benchmark.
-- **Advanced learning (top-tier alignment)**: hybrid retrieval (relevance + BM25 + optional embedding signal + recency + credit utility), consolidation relations (supports/conflicts/supersedes), credit assignment (low-utility auto-retire, high-utility promotion acceleration), procedural skill library from successful trajectories, memory-poisoning/privacy auto-rejection (`CONTRACT_MEMORY_POISON` / `CONTRACT_SECRET_IN_CANDIDATE` / `CONTRACT_PII_IN_CANDIDATE`), namespace isolation (`memory_namespace`), tiered context compression, longitudinal metrics, Python SDK `learning_harness.sdk.LearningHarness` (learn_candidate/search/decisions/health/skills).
+- **Advanced learning (top-tier alignment)**: hybrid retrieval (relevance + IDF topical specificity + bilingual concept matching + BM25 + optional embedding signal + recency + credit utility; relevance-dominant ranking), consolidation relations (supports/conflicts/supersedes), credit assignment (low-utility auto-retire, high-utility promotion acceleration), procedural skill library from successful trajectories, memory-poisoning/privacy auto-rejection (`CONTRACT_MEMORY_POISON` / `CONTRACT_SECRET_IN_CANDIDATE` / `CONTRACT_PII_IN_CANDIDATE`), namespace isolation (`memory_namespace`), tiered context compression, longitudinal learning-curve tool (`longitudinal` command, SDK `longitudinal_curve`: sample efficiency / forgetting rate / negative-transfer rate), Python SDK `learning_harness.sdk.LearningHarness` (learn_candidate/search/decisions/health/skills/longitudinal_curve).
 - **Paired benchmark**: every task runs without memory (baseline) and with memory (candidate) in separate workspaces. Provider-side errors are retried or abort the experiment; a report has a `valid` flag. Verdicts: `无法评估` (nothing was injected), `探索性` (fewer than 10 samples), `初步有效`, `退化`, `天花板` (the no-memory group already passes ≥ 95 %: the task set is too easy, nothing can be concluded either way), `效果不确定`.
 
 ## Install
@@ -93,6 +93,7 @@ learning-harness runs                       # run records
 learning-harness show RUN_ID                # full event timeline
 learning-harness feedback RUN_ID ok|bad
 learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5 --gap 2   # harder seeded set; benchmark_tasks.json is the easy set
+learning-harness longitudinal --tasks benchmarks/benchmark_tasks_convention_transfer.json --seed-tasks benchmarks/benchmark_tasks_convention_seed.json --rounds 4 --gap 2   # learning curve: baseline -> candidate rounds (learning on) -> retention
 learning-harness export                     # redacted JSON export
 learning-harness backup
 learning-harness restore FILE
@@ -127,7 +128,7 @@ Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/ope
 - Core CLI/UI text is bilingual (`--lang zh|en`, config `language`); long-form tutorials are zh/en but not every string is localised.
 - Memory retrieval is hybrid keyword/BM25 plus a local deterministic hash-embedding signal (`memory_embedding: hash|off`); no neural embedding provider is bundled, so synonym generalisation is limited.
 - Retrieval is selective (relevance threshold + top-k + character budget, skip reasons logged); active memories with `scope.core` form a resident core block under `core_memory_budget_chars`.
-- The original bundled benchmark tasks are too easy for capable models (ceiling); the harder seeded set and the convention-transfer set have been run on AMD Hy4-flash (ceiling, then preliminarily effective for convention transfer on one model). Selective retrieval is the current bottleneck: relevance saturates for same-task-type memories.
+- The original bundled benchmark tasks are too easy for capable models (ceiling); the harder seeded set and the convention-transfer set have been run on AMD Hy4-flash (ceiling, then preliminarily effective for convention transfer on one model). Selective retrieval was the bottleneck in Experiment 4 (relevance saturation crowded out relevant memories); M2 adds IDF topical specificity + bilingual concept matching + source-goal subject keywords and relevance-dominant ranking — see the learning report card (docs/learning-report-card.md) for the retest.
 - Vector retrieval, shadow strategy, workspace snapshots, regression detector, SSE streaming and batch induction exist as library modules but are not wired into the CLI or UI.
 - No OS-keychain key storage, no graphical desktop app (the Windows build is a console executable), no MCP server.
 - The Windows executable is unsigned (SmartScreen warning) and may trigger antivirus false positives; build it yourself with `python packaging/build_exe.py`.
@@ -140,6 +141,7 @@ Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/ope
 - [教程 (简体中文)](https://github.com/iamsamyiok/learning-harness/blob/main/docs/tutorial.zh-CN.md): 中文逐步教程
 - [Architecture](https://github.com/iamsamyiok/learning-harness/blob/main/docs/architecture.md): modules, state machines, data model, events
 - [Implementation status](https://github.com/iamsamyiok/learning-harness/blob/main/docs/implementation-status.md): what is implemented, tested, experimental or missing
+- [Learning report card](https://github.com/iamsamyiok/learning-harness/blob/main/docs/learning-report-card.md): one-page evidence summary (ceiling rounds, convention-transfer preliminarily effective on one model, second model pending)
 - [Benchmark results](https://github.com/iamsamyiok/learning-harness/blob/main/docs/benchmark-results.md): how to measure learning effect; published results
 - [Development plan (design document, Chinese)](https://github.com/iamsamyiok/learning-harness/blob/main/docs/development-plan-v2.md): the specification this project implements
 - [AGENTS.md](https://github.com/iamsamyiok/learning-harness/blob/main/AGENTS.md): guidance for coding agents
