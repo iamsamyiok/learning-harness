@@ -639,6 +639,29 @@ def cmd_tune(args) -> None:
         h.close()
 
 
+def cmd_dashboard(args) -> None:
+    """学习仪表盘(M6): 学到什么/生效记忆/避免重复失败/token 趋势。"""
+    from .evaluation.dashboard import (build_dashboard, render_html,
+                                       runs_with_tokens)
+    h = _harness(args)
+    try:
+        approvals = []
+        for p in h.proposals.list():
+            approvals.extend(h.approvals.all_for(p["id"]))
+        for m in h.memory.list_items():
+            approvals.extend(h.approvals.all_for(m["id"]))
+        dash = build_dashboard(h.proposals.list(), h.memory.list_items(),
+                               approvals, runs_with_tokens(h.db))
+    finally:
+        h.close()
+    if args.html:
+        with open(args.html, "w", encoding="utf-8", newline="\n") as f:
+            f.write(render_html(dash))
+        print(f"{OK} 仪表盘已写入 {args.html}")
+    else:
+        print(json.dumps(dash, ensure_ascii=False, indent=2, default=str))
+
+
 def cmd_health(args) -> None:
     """学习健康指标(JSON): 准入率/拒绝原因/晋级回滚/效用分布。"""
     import json as _json
@@ -985,6 +1008,9 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp = add("tune", "合同自调参: 建议/受限应用(--apply)/回滚(--rollback), 全审计", cmd_tune)
     sp.add_argument("--apply", action="store_true", help="应用调参建议(钳制在安全边界内)")
     sp.add_argument("--rollback", action="store_true", help="恢复上一次调参前的参数")
+
+    sp = add("dashboard", "学习仪表盘 JSON(学到什么/生效记忆/避免重复失败/token 趋势)", cmd_dashboard)
+    sp.add_argument("--html", help="输出独立 HTML 仪表盘文件")
 
     add("health", "学习健康指标 JSON(准入率/拒绝原因/晋级回滚/效用分布)", cmd_health)
     sp = add("curriculum", "从失败模式自动生成带验收的练习课程 JSON", cmd_curriculum)

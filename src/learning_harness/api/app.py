@@ -146,6 +146,17 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         return generate_curriculum(h.proposals.list(), h.memory.list_items(),
                                    runs, max_tasks=max(1, min(int(max_tasks), 20)))
 
+    @app.get("/api/dashboard")
+    def dashboard():
+        from ..evaluation.dashboard import build_dashboard, runs_with_tokens
+        approvals = []
+        for prop in h.proposals.list():
+            approvals.extend(h.approvals.all_for(prop["id"]))
+        for m in h.memory.list_items():
+            approvals.extend(h.approvals.all_for(m["id"]))
+        return build_dashboard(h.proposals.list(), h.memory.list_items(),
+                               approvals, runs_with_tokens(h.db))
+
     @app.get("/api/metrics")
     def metrics():
         runs = []

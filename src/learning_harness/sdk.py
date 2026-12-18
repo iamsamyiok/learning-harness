@@ -217,6 +217,18 @@ class LearningHarness:
         from .learning.distill import credit_report
         return credit_report(self.memory.list_items())
 
+    def dashboard(self) -> dict:
+        """学习仪表盘: 学到什么/生效记忆/避免重复失败/token 趋势。"""
+        from .evaluation.dashboard import build_dashboard, runs_with_tokens
+        approvals = []
+        for p in self.proposals.list():
+            approvals.extend(self.approvals.all_for(p["id"]))
+        for m in self.memory.list_items():
+            approvals.extend(self.approvals.all_for(m["id"]))
+        return build_dashboard(self.proposals.list(),
+                               self.memory.list_items(), approvals,
+                               runs_with_tokens(self.db))
+
     def skills(self) -> list[dict]:
         return skill_stats(self.memory.list_items())
 

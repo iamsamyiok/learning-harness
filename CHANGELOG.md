@@ -4,7 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-18
+
 ### Added
+
+- **Learning dashboard + SDK stabilisation** (M6): `learning-harness dashboard [--html FILE]`, `GET /api/dashboard`, web UI dashboard tab and SDK `dashboard()` — what was learned recently, effective memories (active with verified-after-injection), avoided repeat failures (error lessons promoted vs still weak), failure distribution, credit report and prompt-token trend. Process metrics only; learning effectiveness is still judged by the paired benchmark. SDK public surface documented in `docs/api.md` (additive within major version).
 
 - **Automatic curriculum by failure distribution + contract self-tuning + skill distillation/credit** (M5): `curriculum` output gains `failure_distribution` (by contract reason code, memory type, regressed memories, failed runs) and each practice task is weighted by its failure share (`weight`/`repeats`/`difficulty`). `learning-harness tune` proposes bounded, small-step contract parameter adjustments from health metrics (trial cap/TTL, promotion/rollback thresholds; hard bounds, minimum sample, admission safety clauses untouched), `--apply` writes config with an audit record and `--rollback` restores the previous parameters; SDK `tune()`. Skill distillation from verified trajectories produces a `procedure` candidate with per-tool credit annotation (SDK `distill()`), and `credit_report()` summarises per-memory/per-type utility and disposition — deterministic statistics, honestly not gradient credit assignment.
 

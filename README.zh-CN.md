@@ -200,6 +200,8 @@ learning-harness serve              # http://127.0.0.1:8765  (只监听本机)
 
 练习课程按真实失败分布加权（M5：按原因码与记忆类型）；合同可在硬边界内自调试用参数：`learning-harness tune` 查看建议，`learning-harness tune --apply` 应用并留审计，`learning-harness tune --rollback` 恢复原参数。准入安全条款永不参与调参。
 
+学习仪表盘（M6）汇总一切：`learning-harness dashboard`（JSON）或 `learning-harness dashboard --html dashboard.html`——学到了什么、哪些记忆生效、避免的重复失败与 prompt token 趋势；网页界面有同名页签。
+
 ## 安全模型
 
 - **路径沙箱。** 所有路径都会被解析到授权工作区之内；`..`、同前缀的兄弟目录、符号链接逃逸都会被拒绝。
