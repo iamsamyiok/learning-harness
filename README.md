@@ -332,7 +332,7 @@ Add a numbered suffix (`file_exists_2`) to use a kind more than once. All checks
 | `context_limit_tokens` | 32000 | Old tool results are trimmed first; system prompt and goal never are |
 | `disabled_tools` | `[]` | Remove tools from the agent entirely |
 | `language` | `zh` | Core CLI/UI language: `zh` or `en` |
-| `memory_embedding` | `hash` | Local deterministic hash-vector retrieval signal; `off` disables it |
+| `memory_embedding` | `hash` | Local deterministic hash-vector retrieval signal; `semantic` = optional local neural embedding (`pip install learning-harness[semantic]`, falls back to hash); `off` disables it |
 | `core_memory_budget_chars` | 1000 | Resident core-memory block budget (active memories with `scope.core` only) |
 
 Environment variables: `LEARNING_HARNESS_HOME` (data directory) · `LEARNING_HARNESS_KEYS` (alternative keys file) · `LEARNING_HARNESS_DEBUG=1` (full traceback on unexpected errors) · your provider key (e.g. `MODELSCOPE_API_TOKEN`) if you prefer not to use `keys.env`.

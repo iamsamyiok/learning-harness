@@ -171,7 +171,7 @@ class HarnessConfig(BaseModel):
     # 把 top_k 填满无关记忆(2026-12-17 AMD Hy4-flash 实测), 故默认 0.45。
     memory_min_relevance: float = 0.45
     language: str = "zh"                  # 界面语言 zh | en(核心文案; --lang/环境变量优先)
-    memory_embedding: str = "hash"        # hash=本地哈希向量信号 | off
+    memory_embedding: str = "hash"        # hash=本地哈希 | semantic=本地语义模型(可选依赖) | off
     core_memory_budget_chars: int = 1000  # core 常驻记忆块预算(仅 active 且 scope.core)
     reflection_enabled: bool = True
     reflection_max_calls: int = 3
@@ -233,8 +233,8 @@ class HarnessConfig(BaseModel):
     @field_validator("memory_embedding")
     @classmethod
     def validate_memory_embedding(cls, value: str) -> str:
-        if value not in ("hash", "off"):
-            raise ValueError("memory_embedding 必须是 hash | off")
+        if value not in ("hash", "semantic", "off"):
+            raise ValueError("memory_embedding 必须是 hash | semantic | off")
         return value
 
     @field_validator("approval_policy")

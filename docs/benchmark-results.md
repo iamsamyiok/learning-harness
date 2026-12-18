@@ -257,6 +257,39 @@ Updated after Experiment 4 — listed so that the next person does not rediscove
 3. **Harder transfer variants**: conventions that must compose, or transfer under distractor conventions, to test whether the gain survives interference.
 4. **More repeats** for tighter intervals on per-task rates (n=5 per task is coarse).
 
+
+## Experiment 6 — 2026-12-19 (Volcengine Ark, deepseek-v4-flash, convention transfer, second model)
+
+Same preregistered protocol as Experiment 4, second model: fresh empty
+memory, 12 seed tasks once, then 12 transfer tasks x 5 x 2 = 120 paired
+runs, memory frozen during the paired phase.
+
+```text
+无记忆(baseline): 通过 0/60 · 平均 14822.4 ms · 平均 prompt tokens 6120.9
+有记忆(candidate): 通过 53/60 · 平均 11432.4 ms · 平均 prompt tokens 6251.7
+样本量: 60
+结论: 初步有效(通过率 +88%)
+```
+
+| Item | Value |
+|---|---|
+| Date | 2026-12-19 (UTC+8) |
+| Provider · model | Volcengine Ark · `deepseek-v4-flash` (echo `deepseek-v4-flash-ga-260731`), temperature 0.2, `max_tokens` 4096 |
+| Seed | 11/12 verified (`seed_boolean_yn` failed again); 15 memories before paired phase (active 7 / monitored 8) |
+| Candidate injecting ≥1 | 60/60; provider errors 0/0, `valid: true` |
+| Prompt tokens | baseline 6,121 · candidate 6,252 (+2 %) |
+| Candidate failures | `transfer_truncate_decimal` 0/5, `transfer_boolean_yn` 3/5; all other 10 tasks 5/5 |
+| Contract disposition | 8 trial memories auto-promoted |
+
+**Second-model reproduction achieved.** Hy4-flash (Experiment 4):
+0/60 → 24/60 (+40 %). deepseek-v4-flash: 0/60 → 53/60 (+88 %). The
+convention-transfer effect reproduces across two models from different
+providers; this licenses the claim "preliminarily effective for
+convention-transfer learning, reproduced on two models". It still does
+not show general reasoning improvement. Sanitized record:
+[`benchmarks/records/2026-12-19-ark-deepseek-v4-flash-convention-transfer.json`](../benchmarks/records/2026-12-19-ark-deepseek-v4-flash-convention-transfer.json).
+
+
 ## How to run the experiment
 
 ```bash

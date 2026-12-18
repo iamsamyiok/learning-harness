@@ -343,7 +343,7 @@ class Retriever:
         self.namespace = namespace or "default"
         # 可选 embedding 信号 {item_id: 0~1}; 无显式分数时用本地哈希向量
         self.embedding_scores = embedding_scores or {}
-        self.embedding_mode = embedding_mode if embedding_mode in ("hash", "off") else "off"
+        self.embedding_mode = embedding_mode if embedding_mode in ("hash", "semantic", "off") else "off"
         self.core_budget_chars = max(0, int(core_budget_chars))
 
     @staticmethod
@@ -492,10 +492,12 @@ class Retriever:
             docs = [f"{c.get('title','')} {(c.get('content') or {}).get('content','')}"
                     for c in candidates]
             emb_scores = dict(self.embedding_scores)
-            if self.embedding_mode == "hash" and candidates:
+            if self.embedding_mode in ("hash", "semantic") and candidates:
                 # 规模保护: 只对初筛 top-50 算向量信号, 其余为 0(千级记忆时
                 # 全量哈希曾占检索耗时大头; top-k 注入不受影响)
-                from .embedding import embedding_scores as _hash_scores
+                from .embedding import semantic_scores as _hash_scores
+                if self.embedding_mode != "semantic":
+                    from .embedding import embedding_scores as _hash_scores
                 order = sorted(range(len(candidates)),
                                key=lambda i: -(candidates[i]["relevance"]
                                                + candidates[i].get("bm25", 0.0)))[:50]

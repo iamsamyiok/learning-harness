@@ -136,7 +136,7 @@ Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/ope
 ## Known limitations (v0.7.0)
 
 - Core CLI/UI text is bilingual (`--lang zh|en`, config `language`); long-form tutorials are zh/en but not every string is localised.
-- Memory retrieval is hybrid keyword/BM25 plus a local deterministic hash-embedding signal (`memory_embedding: hash|off`); no neural embedding provider is bundled, so synonym generalisation is limited.
+- Memory retrieval is hybrid keyword/BM25 plus a local hash-embedding signal (`memory_embedding: hash|semantic|off`); `semantic` uses an optional local fastembed ONNX model with hash fallback.
 - Retrieval is selective (relevance threshold + top-k + character budget, skip reasons logged); active memories with `scope.core` form a resident core block under `core_memory_budget_chars`.
 - The original bundled benchmark tasks are too easy for capable models (ceiling); the harder seeded set and the convention-transfer set have been run on AMD Hy4-flash (ceiling, then preliminarily effective for convention transfer on one model). Selective retrieval was the bottleneck in Experiment 4 (relevance saturation crowded out relevant memories); M2 adds IDF topical specificity + bilingual concept matching + source-goal subject keywords and relevance-dominant ranking — see the learning report card (docs/learning-report-card.md) for the retest.
 - Vector retrieval, shadow strategy, workspace snapshots, regression detector, SSE streaming and batch induction exist as library modules but are not wired into the CLI or UI.
