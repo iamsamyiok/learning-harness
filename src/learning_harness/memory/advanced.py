@@ -230,6 +230,10 @@ def health_metrics(proposals: list[dict], memories: list[dict],
         "total_injections": injected,
         "verified_after_injection": verified,
         "injection_verified_rate": round(verified / injected, 3) if injected else None,
+        # M3 分型统计
+        "memories_by_type": __import__(
+            "learning_harness.memory.typing", fromlist=["type_summary"]
+        ).type_summary(memories),
     }
 
 

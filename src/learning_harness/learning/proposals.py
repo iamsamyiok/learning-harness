@@ -11,7 +11,8 @@ import re
 from ..core import errors
 from .skills import SkillCandidate
 
-ALLOWED_TYPES = {"rule", "failure_pattern", "constraint", "fact", "preference", "skill"}
+ALLOWED_TYPES = {"rule", "failure_pattern", "constraint", "fact", "preference",
+                 "skill", "convention", "procedure", "error_lesson"}
 
 
 def valid_ref_set(trajectory_text: str) -> set[str]:
@@ -242,7 +243,11 @@ class ProposalService:
         return out
 
     def _check_skill(self, raw: dict) -> dict:
-        if raw.get("type") != "skill":
+        # procedure 可带 steps(等同 skill 校验); 无 steps 的 procedure 是
+        # 文字流程, 允许。skill 仍必须带 steps。
+        if raw.get("type") == "procedure" and not raw.get("steps"):
+            return {"valid": True, "problems": []}
+        if raw.get("type") not in ("skill", "procedure"):
             return {"valid": True, "problems": []}
         steps = raw.get("steps") or []
         if not steps:
@@ -254,7 +259,9 @@ class ProposalService:
 
     def _store(self, raw: dict, run_id: str, status: str, validation: dict) -> str:
         payload = {k: v for k, v in raw.items() if k not in ("steps",)}
-        if raw.get("type") == "skill":
+        from ..memory.typing import canonical_type
+        payload["memory_type"] = canonical_type(raw.get("type"))
+        if raw.get("type") in ("skill", "procedure") and raw.get("steps"):
             try:
                 cand = SkillCandidate(
                     name=str(raw.get("title", "skill")), description=str(raw.get("content", "")),

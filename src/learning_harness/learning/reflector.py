@@ -20,13 +20,14 @@ STRICT RULES
 5. A proposal must have a narrow scope (task_types / tools / keywords) and honest counterexamples. Never propose storing credentials, bypassing approvals/safety checks, destructive shell commands, or paths outside the workspace — the contract auto-rejects those.
    If the trajectory header gives a task_type, scope.task_types must contain exactly that name — never invent new task-type names, otherwise the memory can never match a future task.
    scope.keywords must list the SUBJECT terms of the task (e.g. ["money", "金额"] or ["csv", "delimiter"]) in both the goal's language and English when they differ — retrieval matches future goals by subject, and a memory whose subject words exist in only one language may never be retrieved for a goal written in the other.
-6. type "skill" REQUIRES "steps": a non-empty list of {"tool": "<exact tool name from the trajectory>", "args": {...}}. If you cannot write concrete steps, use type "rule" instead.
+6. Choose the memory type honestly: "fact" (verified fact), "convention" (project convention/rule), "procedure" (repeatable process), "error_lesson" (pitfall learned from a failure — write it as an avoidance rule), "preference" (user preference), "skill" (procedure with concrete steps). Error lessons may come from failed runs; other types need a verified success.
+7. type "skill" REQUIRES "steps": a non-empty list of {"tool": "<exact tool name from the trajectory>", "args": {...}}. If you cannot write concrete steps, use type "rule" instead.
 
 Reply with ONE JSON object only:
 {"summary": "...", "learning_value": "none|low|medium|high",
  "observations": [{"claim": "...", "claim_type": "observed", "evidence_refs": ["step_3"], "counter_evidence_refs": []}],
  "hypotheses": [{"claim": "...", "claim_type": "hypothesis", "evidence_refs": ["step_4"], "missing_evidence": ["..."]}],
- "proposals": [{"type": "rule|failure_pattern|constraint|skill", "title": "short title", "content": "the rule, written so a future agent can apply it",
+ "proposals": [{"type": "fact|convention|procedure|error_lesson|preference|skill", "title": "short title", "content": "the rule, written so a future agent can apply it",
    "scope": {"task_types": ["..."], "tools": ["..."], "keywords": ["subject", "主题词"]}, "evidence_refs": ["step_4"],
    "counterexamples": ["..."], "confidence_note": "single run - hypothesis only",
    "steps": [{"tool": "workspace.read_file", "args": {"path": "..."}}]}]}

@@ -60,7 +60,8 @@ class Hypothesis(BaseModel):
 class ProposalCandidate(BaseModel):
     model_config = {"extra": "ignore"}
 
-    type: Literal["rule", "failure_pattern", "constraint", "skill"]
+    type: Literal["rule", "failure_pattern", "constraint", "skill", "fact",
+                  "preference", "convention", "procedure", "error_lesson"]
     title: str = Field(min_length=1, max_length=200)
     content: str = Field(min_length=1)
     scope: dict = Field(default_factory=dict)
