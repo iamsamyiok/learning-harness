@@ -210,6 +210,8 @@ A longer walk-through of every step: [`docs/tutorial.md`](docs/tutorial.md) · [
 
 Memory is typed (M3): **fact / convention / procedure / error lesson / preference**, each with its own contract admission, decay half-life, trial parameters and injection priority. Error lessons are learned from failed runs and injected weakly (low priority, summary-capped, labelled unverified) until verified success promotes them; legacy types (`rule`, `failure_pattern`, `skill`, …) map onto the five types without migration.
 
+Related memories can be merged into a general rule (M4): `learning-harness abstract` clusters them deterministically and submits the synthesized rule through the same contract, recording supports/conflicts/supersedes relations (`--supersede` retires the members). Forgetting is explicit and reversible: `learning-harness forget MEMORY_ID --reason "…"` invalidates a memory (stops injection, audited), `learning-harness restore-memory MEMORY_ID` brings it back, and `learning-harness forget --stale` sweeps decayed, never-verified memories. Nothing is deleted.
+
 ## Safety model
 
 - **Sandboxed by path.** Tools resolve every path inside the authorized workspace; `..`, sibling folders with the same prefix and symlink escapes are rejected.

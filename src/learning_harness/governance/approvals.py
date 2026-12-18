@@ -130,6 +130,63 @@ class GovernanceService:
                               scope={"reason": reason, "reason_code": reason_code})
         return {"memory_item_id": item_id, "status": "deprecated"}
 
+    # ── 主动遗忘(M4): 显式失效, 可审计, 可恢复 ──
+    def forget_memory(self, item_id: str, reason: str = "",
+                      actor: str = "user") -> dict:
+        """显式失效: 状态 invalidated 立刻停止注入; 旧状态与原因写入
+        新版本与审计, restore_memory 可恢复。不是删除。"""
+        item = self.memory.get(item_id)
+        if not item or item["status"] not in INJECTABLE:
+            raise errors.PROPOSAL_EVIDENCE_INVALID(
+                f"状态不符, 无法失效: {item_id}")
+        version = self._new_version(item_id, {
+            "invalidated": True, "invalidated_reason": reason,
+            "previous_status": item["status"]})
+        self.memory.set_status(item_id, "invalidated")
+        self.approvals.create(
+            "memory", item_id, "invalidated", actor,
+            scope={"reason": reason,
+                   "reason_code": contract_mod.MEMORY_INVALIDATED,
+                   "previous_status": item["status"]})
+        return {"memory_item_id": item_id, "status": "invalidated",
+                "previous_status": item["status"], "new_version": version}
+
+    def restore_memory(self, item_id: str, actor: str = "user") -> dict:
+        """恢复被失效的记忆到失效前状态(审计保留)。"""
+        item = self.memory.get(item_id)
+        if not item or item["status"] != "invalidated":
+            raise errors.PROPOSAL_EVIDENCE_INVALID(
+                f"只有 invalidated 记忆可恢复: {item_id}")
+        prev = (item.get("content") or {}).get("previous_status") or "active"
+        if prev not in INJECTABLE:
+            prev = "active"
+        self._new_version(item_id, {"invalidated": False,
+                                    "restored_to": prev})
+        self.memory.set_status(item_id, prev)
+        self.approvals.create(
+            "memory", item_id, "restored", actor,
+            scope={"reason_code": contract_mod.MEMORY_RESTORED,
+                   "restored_to": prev})
+        return {"memory_item_id": item_id, "status": prev}
+
+    def sweep_stale(self, decay_floor: float = 0.1) -> list[dict]:
+        """主动遗忘清扫: 衰减到地板且从未验证成功的 active 记忆显式失效
+        (可恢复); 有已验证成功的强证据记忆不自动失效。"""
+        from ..memory.typing import decay_factor
+        actions = []
+        for item in self.memory.list_items(status="active"):
+            if (item.get("verified_outcomes") or 0) > 0:
+                continue
+            if decay_factor(item) < decay_floor:
+                self.forget_memory(
+                    item["id"],
+                    f"衰减因子低于 {decay_floor} 且无已验证成功, 主动遗忘",
+                    actor="contract")
+                actions.append({"memory_item_id": item["id"],
+                                "action": "invalidated",
+                                "reason_code": contract_mod.MEMORY_INVALIDATED})
+        return actions
+
     def promote_evidence(self, item_id: str, level: str, evidence: dict,
                          actor: str = "user") -> dict:
         """证据等级只能升不能凭空来: E2 需 ≥3 个独立运行支持或已验证成功;

@@ -258,6 +258,14 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     def retire(mid: str, body: ReasonIn):
         return guarded(lambda: h.governance.retire_memory(mid, body.reason))
 
+    @app.post("/api/memory/{mid}/forget")
+    def forget(mid: str, body: ReasonIn):
+        return guarded(lambda: h.governance.forget_memory(mid, body.reason))
+
+    @app.post("/api/memory/{mid}/restore")
+    def restore(mid: str):
+        return guarded(lambda: h.governance.restore_memory(mid))
+
     @app.post("/api/memory/{mid}/promote")
     def promote(mid: str, body: PromoteIn):
         return guarded(lambda: h.governance.promote_evidence(
