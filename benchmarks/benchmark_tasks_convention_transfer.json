@@ -1,0 +1,134 @@
+[
+  {
+    "task_id": "transfer_date_format",
+    "task_type": "file_task",
+    "goal": "按项目惯例，把日期 2027-03-09 写入 due_date.txt，只写日期一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "due_date.txt",
+        "text": "09-Mar-2027"
+      }
+    }
+  },
+  {
+    "task_id": "transfer_money_negative",
+    "task_type": "file_task",
+    "goal": "按项目惯例，把金额 -123456.7 写入 balance.txt，只写金额一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "balance.txt",
+        "text": "(¥123,456.70)"
+      }
+    }
+  },
+  {
+    "task_id": "transfer_truncate_decimal",
+    "task_type": "file_task",
+    "goal": "按项目惯例，把 8.999 保留两位小数写入 score.txt，只写数字一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "score.txt",
+        "text": "8.99"
+      }
+    }
+  },
+  {
+    "task_id": "transfer_csv_semicolon",
+    "task_type": "file_task",
+    "goal": "按项目惯例创建 cities.csv，表头为 city、temp，一行数据 Beijing、5。",
+    "acceptance": {
+      "file_contains": {
+        "path": "cities.csv",
+        "text": "CITY;TEMP\nBeijing;5"
+      }
+    }
+  },
+  {
+    "task_id": "transfer_boolean_yn",
+    "task_type": "file_task",
+    "goal": "按项目惯例，把 verified=false 写入 flag.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "flag.txt",
+        "text": "verified=N"
+      }
+    }
+  },
+  {
+    "task_id": "transfer_name_format",
+    "task_type": "file_task",
+    "goal": "按项目惯例，把 Mei Chen 写入 author.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "author.txt",
+        "text": "CHEN, Mei"
+      }
+    }
+  },
+  {
+    "task_id": "transfer_status_code",
+    "task_type": "file_task",
+    "goal": "按项目惯例，把 status=failed 写入 job_status.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "job_status.txt",
+        "text": "status=ST-ERR"
+      }
+    }
+  },
+  {
+    "task_id": "transfer_priority_code",
+    "task_type": "file_task",
+    "goal": "按项目惯例，把 priority=low 写入 ticket_priority.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "ticket_priority.txt",
+        "text": "priority=P5"
+      }
+    }
+  },
+  {
+    "task_id": "transfer_file_size_kb",
+    "task_type": "file_task",
+    "goal": "按项目惯例，把 12345 字节的文件大小写入 size.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "size.txt",
+        "text": "12.3 KB"
+      }
+    }
+  },
+  {
+    "task_id": "transfer_duration_format",
+    "task_type": "file_task",
+    "goal": "按项目惯例，把 67 分钟的时长写入 duration.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "duration.txt",
+        "text": "1h07m"
+      }
+    }
+  },
+  {
+    "task_id": "transfer_per_mille",
+    "task_type": "file_task",
+    "goal": "按项目惯例，把比例 0.045 写入 error_rate.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "error_rate.txt",
+        "text": "45‰"
+      }
+    }
+  },
+  {
+    "task_id": "transfer_release_tag",
+    "task_type": "file_task",
+    "goal": "按项目惯例，把版本 0.6.0 的发布标签写入 tag.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "tag.txt",
+        "text": "rel_0_6_0"
+      }
+    }
+  }
+]

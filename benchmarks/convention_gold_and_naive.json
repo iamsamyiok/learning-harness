@@ -1,0 +1,30 @@
+{
+  "gold": {
+    "due_date.txt": "09-Mar-2027\n",
+    "balance.txt": "(¥123,456.70)\n",
+    "score.txt": "8.99\n",
+    "cities.csv": "CITY;TEMP\nBeijing;5\n",
+    "flag.txt": "verified=N\n",
+    "author.txt": "CHEN, Mei\n",
+    "job_status.txt": "status=ST-ERR\n",
+    "ticket_priority.txt": "priority=P5\n",
+    "size.txt": "12.3 KB\n",
+    "duration.txt": "1h07m\n",
+    "error_rate.txt": "45‰\n",
+    "tag.txt": "rel_0_6_0\n"
+  },
+  "naive_default": {
+    "due_date.txt": "2027-03-09\n",
+    "balance.txt": "-123456.70\n",
+    "score.txt": "9.00\n",
+    "cities.csv": "city,temp\nBeijing,5\n",
+    "flag.txt": "verified=false\n",
+    "author.txt": "Mei Chen\n",
+    "job_status.txt": "status=failed\n",
+    "ticket_priority.txt": "priority=low\n",
+    "size.txt": "12.1 KiB\n",
+    "duration.txt": "1:07\n",
+    "error_rate.txt": "4.5%\n",
+    "tag.txt": "v0.6.0\n"
+  }
+}
