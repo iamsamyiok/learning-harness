@@ -161,7 +161,10 @@ def cmd_setup(args) -> None:
     cfg = HarnessConfig.load(args.config)
     cfg.workspace_root = os.path.abspath(workspace)
     provider = ProviderConfig(id=preset_id, role="executor", base_url=preset["base_url"],
-                              model_name=preset["model_name"], api_key_env=preset["key_env"])
+                              model_name=preset["model_name"], api_key_env=preset["key_env"],
+                              proxy=preset.get("proxy", "auto"),
+                              thinking=getattr(args, "thinking", None)
+                              or preset.get("thinking", "auto"))
     cfg.providers = [p for p in cfg.providers if p.id != preset_id] + [provider]
     saved = cfg.save(args.config)
     os.environ[preset["key_env"]] = key
@@ -936,6 +939,9 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp.add_argument("--base-url", help="--preset custom 时的接口地址")
     sp.add_argument("--model", help="--preset custom 时的模型名")
     sp.add_argument("--env-name", help="--preset custom 时存放密钥的变量名")
+    sp.add_argument("--thinking", choices=["auto", "disabled", "enabled"],
+                    help="思考模式: auto=渠道默认(不发送); disabled=关闭思考"
+                         "(思考型模型生成大文件超时/吃满 token 时用); enabled=显式开启")
 
     sp = add("run", "执行一个任务", cmd_run)
     sp.add_argument("goal")

@@ -131,6 +131,25 @@ class ProviderConfig(BaseModel):
     capabilities: ProviderCapabilities = Field(default_factory=ProviderCapabilities)
     proxy: str = "auto"                  # auto(遵守系统代理) | direct(不走代理) | http://…
     protocol: str = "native"             # native(原生 tool_calls, 默认) | auto | json(纯 JSON 协议)
+    # 思考模式(2026-12-19 青蛙网页实测): auto=不发送该参数(渠道默认, 兼容旧配置);
+    # disabled=发送 thinking:{type:disabled} —— 思考型模型生成大文件时思考会吃满
+    # max_tokens 甚至超时断连, 关思考后同任务 33 秒一次成功; enabled=显式开启。
+    # 只在用户显式选择时才发送, 不支持该参数的渠道保持 auto 即可。
+    thinking: str = "auto"               # auto | disabled | enabled
+
+    @field_validator("thinking")
+    @classmethod
+    def _thinking(cls, v: str) -> str:
+        v = (v or "auto").strip().lower()
+        if v not in ("auto", "disabled", "enabled"):
+            raise ValueError("thinking 必须是 auto | disabled | enabled")
+        return v
+
+    def thinking_param(self) -> dict | None:
+        """显式选择时返回请求体片段; auto 返回 None(不发送, 渠道默认)。"""
+        if self.thinking in ("disabled", "enabled"):
+            return {"type": self.thinking}
+        return None
 
     @field_validator("base_url")
     @classmethod

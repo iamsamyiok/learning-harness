@@ -87,6 +87,30 @@ async def test_param_whitelist():
     await p.chat([{"role": "user", "content": "hi"}], {"seed": 42, "unknown_param": True})
     assert captured["body"]["temperature"] == 0.7
     assert "seed" not in captured["body"]  # 白名单外参数被拒绝
+    assert "thinking" not in captured["body"]  # auto(默认)=不发送, 渠道默认
+
+
+@pytest.mark.asyncio
+async def test_thinking_disabled_is_sent_even_with_legacy_whitelist():
+    # 2026-12-19 青蛙网页实测: 思考型模型默认思考生成大文件超时断连,
+    # 关闭思考后 33 秒成功。旧 config.json 的 param_whitelist 没有 thinking,
+    # 显式配置的开关不能被旧白名单挡住。
+    captured = {}
+    def handler(request):
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+    p = make_provider(handler)
+    p.p.thinking = "disabled"
+    await p.chat([{"role": "user", "content": "hi"}])
+    assert captured["body"]["thinking"] == {"type": "disabled"}
+
+
+def test_thinking_value_is_validated():
+    with pytest.raises(Exception):
+        ProviderConfig(base_url="https://mock.test/v1", model_name="m", thinking="off")
+    assert ProviderConfig(base_url="https://mock.test/v1", model_name="m").thinking_param() is None
+    assert ProviderConfig(base_url="https://mock.test/v1", model_name="m",
+                          thinking="enabled").thinking_param() == {"type": "enabled"}
 
 
 # ── Action Parser ──
