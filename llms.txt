@@ -2,7 +2,7 @@
 
 > A local-first agent harness (Python 3.11+, SQLite, MIT) in which **learning is governed by an automatic contract, not a human approval queue**. It runs tasks through any OpenAI-compatible Chat Completions endpoint (free tiers included), verifies results with deterministic acceptance criteria instead of trusting the model, reflects on the trajectory, and admits learning candidates as capped **trial memories** only when the contract is satisfied (verified run, real evidence refs, specific scope, low risk); otherwise they are auto-rejected with reason codes. Memory is evidence-graded (E0–E4), versioned and rollback-able. Whether memory helps is measured by a paired benchmark that refuses to overstate weak evidence.
 >
-> Repository: https://github.com/iamsamyiok/learning-harness · License: MIT · Status: alpha (v0.7.0) · Author: iamsamyiok
+> Repository: https://github.com/iamsamyiok/learning-harness · License: MIT · Status: alpha (v0.8.0) · Author: iamsamyiok
 
 ## When to use it
 
@@ -138,7 +138,7 @@ learning-harness conventions import --file conventions.json  # dry-run; add --co
 
 Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/openapi.json`. Main endpoints: `GET /api/settings`, `GET /api/tools`, `GET /api/metrics`, `GET /api/health`, `GET /api/curriculum`, `GET /api/dashboard`, `GET|POST /api/runs`, `GET /api/runs/{id}` (+ `/events`, `/replay`), `POST /api/runs/{id}/cancel|resume|feedback`, `GET /api/proposals`, `POST /api/proposals/{id}/approve|reject|revoke`, `GET /api/memory`, `POST /api/memory/{id}/rollback|retire|promote`, `POST /api/export`.
 
-## Known limitations (v0.7.0)
+## Known limitations (v0.8.0)
 
 - Core CLI/UI text is bilingual (`--lang zh|en`, config `language`); long-form tutorials are zh/en but not every string is localised.
 - Memory retrieval is hybrid keyword/BM25 plus an embedding signal (`memory_embedding: hash|semantic|siliconflow|off`, default `hash` = local deterministic hash vector); `semantic` uses an optional local fastembed ONNX model, `siliconflow` uses the SiliconFlow remote embeddings API (default `POST https://api.siliconflow.cn/v1/embeddings`, model `BAAI/bge-m3`; override via `memory_embedding_model` / `memory_embedding_base_url` / `memory_embedding_timeout_s`; key read only from the `SILICONFLOW_API_KEY` environment variable, never stored in config or logs). Both `semantic` and `siliconflow` fall back to the hash signal on missing key/timeout/API error — retrieval never crashes. SDK: `LearningHarness(embedding_mode="siliconflow", embedding_model=..., embedding_base_url=..., embedding_timeout_s=...)`.
