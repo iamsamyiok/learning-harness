@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-19
+
+### Added
+
+- **Failure-to-exam mechanism**: `learning-harness exam from-run <run_id>` seals a failed run into an immutable, hash-verified Run Bundle (task/run/events/tool calls/evaluations, secret-shaped fields scrubbed) and converts it in one step into a benchmark exam task (original goal + deterministic acceptance, id derived from the bundle hash, idempotent). `exam list` shows the exam bank; `exam gate --results <json>` is the improvement gate — every exam must pass, missing or failed exams block (fail closed), so the next improvement round must pass the exams first. Bundles/exams are write-once on disk; tampered bundles are rejected on load.
+
 ## [0.8.1] - 2026-12-19
 
 ### Added

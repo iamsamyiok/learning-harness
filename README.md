@@ -62,6 +62,7 @@ Most "self-improving agent" demos save notes to a vector store and call it learn
 
  later: matching tasks retrieve the memory, wrapped as <untrusted_memory> (conventions must be applied in scope; facts/weak lessons are reference only)
  you:   learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
+learning-harness exam from-run <run_id>  # turn a failed run into an exam task; exam gate --results r.json must pass before the next improvement
         ──► paired runs, honest verdict
 ```
 

@@ -105,3 +105,5 @@ standalone build workflow is unchanged; the executable remains unsigned.
 | Neural semantic retrieval | hash signal by default; optional local semantic model via `learning-harness[semantic]`, or SiliconFlow remote embedding (`memory_embedding: siliconflow`, `BAAI/bge-m3`, env-only key, hash fallback) — no retrieval-quality gain measured yet for either |
 | A general-task learning effect | convention transfer is preliminarily effective on two models (0/60 → 24/60 Hy4-flash; 0/60 → 53/60 deepseek-v4-flash); nothing yet shows improvement on general tasks the model can already attempt unaided, and the harder 24-task variant plus the longitudinal retention curve have not been run — see [`learning-report-card.md`](learning-report-card.md) |
 | Signed Windows executable | unsigned; SmartScreen warning expected |
+
+- Failure-to-exam (`exam from-run/list/gate`): immutable Run Bundle + exam bank + improvement gate, implemented and unit-tested locally.
