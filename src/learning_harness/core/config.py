@@ -111,6 +111,27 @@ def api_key_header_safe(value: str) -> bool:
     return bool(v) and all(33 <= ord(c) <= 126 for c in v)
 
 
+def write_key_env(name: str, value: str) -> Path:
+    """把密钥写入本机 keys.env(权限 600)并装入当前进程环境。
+    网页设置与 CLI setup 共用; 密钥永不进 config.json/响应/日志。"""
+    path = keys_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file():
+        lines = [ln for ln in path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+                 if not ln.strip().startswith(f"{name}=")]
+    else:
+        lines = ["# learning-harness 密钥文件 —— 含密钥, 不要分享、不要提交到任何仓库"]
+    clean = sanitize_api_key(value)
+    lines.append(f"{name}={clean}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    os.environ[name] = clean
+    return path
+
+
 def load_keys_env() -> list[str]:
     """把 keys.env 里的 KEY=VALUE 装入环境变量(不覆盖已存在的真实环境变量)。
     返回 keys.env 提供的变量名列表——只返回名字, 永不返回值。"""

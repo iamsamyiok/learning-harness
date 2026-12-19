@@ -108,7 +108,7 @@ learning-harness longitudinal --tasks benchmarks/benchmark_tasks_convention_tran
 learning-harness export                     # redacted JSON export
 learning-harness backup
 learning-harness restore FILE
-learning-harness serve --port 8765          # web UI + HTTP API on http://127.0.0.1:8765
+learning-harness serve --port 8765 [--no-open]  # web UI (auto-opens browser) + HTTP API on http://127.0.0.1:8765; POST /api/settings configures model/key/thinking/embedding (key to keys.env only, never echoed)
 learning-harness quickstart --write ./lh-quickstart   # starter task pack for the first verified task
 learning-harness mcp-server                 # MCP stdio server: memory_search/learning_health/learning_decisions/learn_candidate
 learning-harness conventions export --out conventions.json   # team convention library (redacted)

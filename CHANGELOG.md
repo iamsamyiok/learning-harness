@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **Web UI you can actually configure in, in plain language** (2026-12-19 user feedback): `learning-harness serve` now prints the URL and auto-opens the browser (`--no-open` to skip; failure to open never crashes). New Settings tab + `POST /api/settings`: pick a provider preset or custom endpoint, model name, API key (written only to local `keys.env`, never echoed in responses/`config.json`), thinking mode, memory/embedding mode + SiliconFlow key, workspace and language — saved settings take effect in the running server immediately, no terminal config needed. UI wording rewritten in plain language (开始做事 / 它学到的东西 / 学到的本领 / 学习情况 / 设置; no `verified_success`/候选/注入 jargon), zh/en synced.
+
+
 ### Fixed
 
 - **Windows setup Authorization header crash**: pasting an API key on Windows (or piping it from PowerShell, UTF-16LE/BOM) could smuggle invisible characters (BOM decoded as `ï»¿` by cp1252/cp936 consoles, zero-width chars, quotes, `Bearer ` prefix) into the key; setup wrote it to `keys.env` and the doctor probe then crashed building the `Authorization` header (`UnicodeEncodeError`, HTTP headers are ASCII-only). Keys are now sanitized at every entry point (`setup` input incl. byte-level UTF-16/UTF-8-BOM stdin decoding, `keys.env` loading via utf-8-sig, provider/SSE/embedding headers); a key that still contains non-ASCII fails setup with a plain-language hint and doctor reports `MODEL_AUTH_ERROR` instead of a traceback.
