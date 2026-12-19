@@ -7,7 +7,7 @@ import json
 import httpx
 
 from ..core import errors
-from ..core.config import ProviderConfig
+from ..core.config import ProviderConfig, api_key_header_safe
 
 
 class SSEStream:
@@ -85,6 +85,10 @@ class SSEStream:
             body["thinking"] = thinking
         headers = {"Content-Type": "application/json", "User-Agent": "learning-harness/0.1"}
         if self.p.resolved_api_key:
+            if not api_key_header_safe(self.p.resolved_api_key):
+                raise errors.MODEL_AUTH_ERROR(
+                    "API Key 含有非 ASCII 字符, 无法放进 Authorization 头; "
+                    "请重新运行 learning-harness setup 只粘贴 Key 本体")
             headers["Authorization"] = f"Bearer {self.p.resolved_api_key}"
         client = self._client or httpx.AsyncClient(timeout=self.p.timeout_s)
         try:

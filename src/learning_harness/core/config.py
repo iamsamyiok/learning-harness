@@ -86,6 +86,31 @@ def _ensure_no_proxy():
         os.environ["no_proxy"] = _DOMESTIC_NO_PROXY
 
 
+# Windows 粘贴/管道常给密钥带上不可见字符: UTF-8 BOM 被 cp1252/cp936 控制台
+# 解码成 ï»¿、零宽字符、全角引号、Bearer 前缀、首尾引号。它们一旦进
+# Authorization 头, httpx 只允许 ASCII, 直接 UnicodeEncodeError 崩溃
+# (2026-12-19 Windows setup 实测)。清洗只去掉这些包装字符, 不改密钥本体。
+_INVISIBLE = dict.fromkeys(map(ord, "\ufeff\u200b\u200c\u200d\u2060\u00ad\x00"), None)
+
+
+def sanitize_api_key(value: str) -> str:
+    """清洗粘贴带入的包装字符; 仍含非 ASCII 时原样返回, 由调用方报错提示。"""
+    v = (value or "").translate(_INVISIBLE)
+    # BOM 被单字节控制台解码后的形态 ï»¿ (U+00EF U+00BB U+00BF)
+    v = v.replace("\u00ef\u00bb\u00bf", "")
+    v = "".join(v.split())                       # 去掉所有空白(含全角空格/换行)
+    v = v.strip("\"'“”‘’")
+    if v.lower().startswith("bearer"):
+        v = v[6:].lstrip(":").strip("\"'")
+    return v
+
+
+def api_key_header_safe(value: str) -> bool:
+    """清洗后能否安全放进 Authorization 头(纯 ASCII 可见字符)。"""
+    v = sanitize_api_key(value)
+    return bool(v) and all(33 <= ord(c) <= 126 for c in v)
+
+
 def load_keys_env() -> list[str]:
     """把 keys.env 里的 KEY=VALUE 装入环境变量(不覆盖已存在的真实环境变量)。
     返回 keys.env 提供的变量名列表——只返回名字, 永不返回值。"""
@@ -94,14 +119,15 @@ def load_keys_env() -> list[str]:
     if not path.is_file():
         return []
     loaded: list[str] = []
-    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = raw.strip()
+    # utf-8-sig: 记事本保存的 keys.env 常带 BOM, 否则首个变量名变成 \ufeffNAME
+    for raw in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        line = raw.strip().translate(_INVISIBLE)
         if not line or line.startswith("#") or "=" not in line:
             continue
         if line.startswith("export "):
             line = line[len("export "):]
         name, _, value = line.partition("=")
-        name, value = name.strip(), value.strip().strip('"').strip("'")
+        name, value = name.strip().translate(_INVISIBLE), sanitize_api_key(value)
         if name and value:
             if name not in os.environ:
                 os.environ[name] = value
@@ -165,9 +191,9 @@ class ProviderConfig(BaseModel):
     @property
     def resolved_api_key(self) -> str:
         """运行时解析密钥: 优先直填(测试), 否则读 api_key_env 指向的环境变量。"""
-        if self.api_key:
-            return self.api_key
-        return os.environ.get(self.api_key_env, "") if self.api_key_env else ""
+        raw = self.api_key or (os.environ.get(self.api_key_env, "")
+                               if self.api_key_env else "")
+        return sanitize_api_key(raw)
 
     @property
     def endpoint(self) -> str:
