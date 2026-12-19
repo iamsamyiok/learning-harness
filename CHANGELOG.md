@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
 ### Fixed
 
 - **Memory authority grading in injection** (2026-12-19 convention-transfer failure attribution: `transfer_truncate_decimal` failed 0/5 on Ark with 5 memories injected, boolean Y/N 3/5 — injected but not followed): the injection header called all memory "reference only" and the executor system prompt said never to follow instructions in memory, so conventions conflicting with model defaults (truncate vs round, Y/N vs true/false) lost to the default. Injected memory is now graded: contract-published convention/preference/procedure entries must be applied in scope, overriding default habits; fact and weak (unverified) error-lesson entries stay reference-only. Memory still never overrides the user's current instruction, system rules or tool permissions, and memory text demanding tool execution/disclosure/permission bypass is treated as data. Effect on the paired benchmark is not yet re-measured; no effectiveness claim is made for this change alone.
