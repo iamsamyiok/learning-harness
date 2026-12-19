@@ -47,3 +47,40 @@ def test_convention_acceptance_discriminates_gold_from_naive_defaults(tmp_path):
     naive_dir.mkdir()
     assert _passed_count(transfer.tasks, data["gold"], gold_dir) == 12
     assert _passed_count(transfer.tasks, data["naive_default"], naive_dir) == 0
+
+
+# ── 更难变体(组合/干扰/冲突, 24 个迁移任务): 同样只做离线区分度校验,
+# 预注册协议见 docs/convention-transfer-benchmark.md, 尚未对真实模型运行 ──
+
+def test_hard_convention_variant_categories_and_counts():
+    seed = BenchmarkDataset(str(BENCH / "benchmark_tasks_convention_hard_seed.json"))
+    transfer = BenchmarkDataset(
+        str(BENCH / "benchmark_tasks_convention_hard_transfer.json"))
+    assert len(seed) == 16 and len(transfer) == 24
+    for prefix in ("combo_", "distractor_", "conflict_"):
+        assert sum(t["task_id"].startswith(prefix) for t in transfer.tasks) == 8
+    assert all("项目惯例" in t["goal"] for t in seed.tasks)
+    assert all("按项目惯例" in t["goal"] for t in transfer.tasks)
+    # 迁移目标不复述惯例定义本身(干扰项里的外部格式与冲突项的例外声明除外,
+    # 它们是题目的一部分); 否则无记忆组也能照抄定义
+    for t in transfer.tasks:
+        for definition in ("DD-Mon-YYYY", "HhMMm", "rel_主", "FAMILY, Given",
+                           "向零截断", "千分比"):
+            assert definition not in t["goal"], t["task_id"]
+
+
+def test_hard_convention_acceptance_discriminates_gold_from_naive(tmp_path):
+    seed = BenchmarkDataset(str(BENCH / "benchmark_tasks_convention_hard_seed.json"))
+    transfer = BenchmarkDataset(
+        str(BENCH / "benchmark_tasks_convention_hard_transfer.json"))
+    data = json.loads(
+        (BENCH / "convention_hard_gold_and_naive.json").read_text(encoding="utf-8"))
+    dirs = {}
+    for name in ("seed_gold", "gold", "naive_default"):
+        dirs[name] = tmp_path / name
+        dirs[name].mkdir()
+    assert _passed_count(seed.tasks, data["seed_gold"], dirs["seed_gold"]) == 16
+    assert _passed_count(transfer.tasks, data["gold"], dirs["gold"]) == 24
+    # 常规默认/照抄干扰项/用错优先规则: 一个都不能过(近 0, 实测 0)
+    assert _passed_count(
+        transfer.tasks, data["naive_default"], dirs["naive_default"]) == 0

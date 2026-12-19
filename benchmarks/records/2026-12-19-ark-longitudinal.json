@@ -1,0 +1,2240 @@
+{
+ "experiment": "longitudinal learning curve L1 (first real data)",
+ "date": "2026-12-19",
+ "provider": "Volcengine Ark",
+ "model": "deepseek-v4-flash",
+ "model_echo": "deepseek-v4-flash-ga-260731",
+ "conditions": "temperature 0.2, max_tokens 4096, thinking disabled explicitly, local surrogate proxy, memory_embedding=hash, code 97f22ea (M2 retrieval + memory authority grading)",
+ "protocol": "fresh empty memory; seed 12 convention tasks (learning on) -> baseline round 12 transfer tasks (no memory) -> candidate rounds r1-r3 x12 (memory + learning on, memory evolves) -> 6 distractor tasks (benchmark_tasks.json, learning off) -> retention round r4 x12 (memory, learning off); gap 2s; total model-driven runs 12+12+36+6+12=78",
+ "seed_passed": 12,
+ "distractor_passed": 4,
+ "valid": true,
+ "provider_errors": {
+  "retried_then_ok": 0,
+  "unresolved": 0
+ },
+ "metrics": {
+  "curve": [
+   {
+    "round": 0,
+    "phase": "baseline",
+    "n": 12,
+    "passed": 0,
+    "pass_rate": 0.0,
+    "avg_prompt_tokens": 5656.2,
+    "avg_latency_ms": 11427.9,
+    "avg_injected": 0.0,
+    "runs_with_injection": 0
+   },
+   {
+    "round": 1,
+    "phase": "candidate",
+    "n": 12,
+    "passed": 10,
+    "pass_rate": 0.833,
+    "avg_prompt_tokens": 4837.9,
+    "avg_latency_ms": 8210.2,
+    "avg_injected": 4.17,
+    "runs_with_injection": 12
+   },
+   {
+    "round": 2,
+    "phase": "candidate",
+    "n": 12,
+    "passed": 12,
+    "pass_rate": 1.0,
+    "avg_prompt_tokens": 4038.2,
+    "avg_latency_ms": 6225.8,
+    "avg_injected": 3.75,
+    "runs_with_injection": 12
+   },
+   {
+    "round": 3,
+    "phase": "candidate",
+    "n": 12,
+    "passed": 12,
+    "pass_rate": 1.0,
+    "avg_prompt_tokens": 4207.3,
+    "avg_latency_ms": 6712.4,
+    "avg_injected": 3.75,
+    "runs_with_injection": 12
+   },
+   {
+    "round": 4,
+    "phase": "retention",
+    "n": 12,
+    "passed": 12,
+    "pass_rate": 1.0,
+    "avg_prompt_tokens": 4583.2,
+    "avg_latency_ms": 7315.4,
+    "avg_injected": 3.83,
+    "runs_with_injection": 12
+   }
+  ],
+  "candidate_rounds": 3,
+  "sample_efficiency": {
+   "stable_threshold": 0.8,
+   "stable_window": 2,
+   "rounds_to_stable": 1,
+   "rounds_to_half": 1,
+   "peak_pass_rate": 1.0,
+   "mean_pass_rate_auc": 0.944,
+   "first_candidate_pass_rate": 0.833,
+   "last_candidate_pass_rate": 1.0,
+   "baseline_pass_rate": 0.0
+  },
+  "forgetting": {
+   "retention_pass_rate": 1.0,
+   "reference_last_candidate": 1.0,
+   "reference_peak_candidate": 1.0,
+   "absolute_drop_vs_last": 0.0,
+   "absolute_drop_vs_peak": 0.0,
+   "relative_drop_vs_peak": 0.0,
+   "note": "retention 轮为间隔/干扰后复测; 间隔长度见记录的协议说明, 短间隔探针不等于长期遗忘"
+  },
+  "negative_transfer_last_round": {
+   "paired": 12,
+   "negative": 0,
+   "positive": 12,
+   "negative_transfer_rate": 0.0,
+   "positive_transfer_rate": 1.0
+  },
+  "negative_transfer_all_rounds": {
+   "paired": 36,
+   "negative": 0,
+   "positive": 34,
+   "negative_transfer_rate": 0.0,
+   "positive_transfer_rate": 0.944
+  },
+  "notes": [],
+  "disclaimer": "纵向描述指标: 轮次间记忆状态会变化(学习开启时), 曲线不构成与单点配对实验同等强度的因果证据; 结论边界见 docs/learning-report-card.md"
+ },
+ "rounds": [
+  {
+   "round": 0,
+   "phase": "baseline",
+   "runs": [
+    {
+     "task_id": "transfer_date_format",
+     "passed": false,
+     "latency_ms": 6728,
+     "task_type": "file_task",
+     "memory_injected_ids": [],
+     "prompt_tokens": 3138,
+     "completion_tokens": 86,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_money_negative",
+     "passed": false,
+     "latency_ms": 13782,
+     "task_type": "file_task",
+     "memory_injected_ids": [],
+     "prompt_tokens": 6680,
+     "completion_tokens": 259,
+     "model_calls": 4,
+     "tool_calls": 3,
+     "turns": 4,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_truncate_decimal",
+     "passed": false,
+     "latency_ms": 14321,
+     "task_type": "file_task",
+     "memory_injected_ids": [],
+     "prompt_tokens": 6707,
+     "completion_tokens": 297,
+     "model_calls": 4,
+     "tool_calls": 3,
+     "turns": 4,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_csv_semicolon",
+     "passed": false,
+     "latency_ms": 10757,
+     "task_type": "file_task",
+     "memory_injected_ids": [],
+     "prompt_tokens": 4848,
+     "completion_tokens": 193,
+     "model_calls": 3,
+     "tool_calls": 2,
+     "turns": 3,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_boolean_yn",
+     "passed": false,
+     "latency_ms": 9250,
+     "task_type": "file_task",
+     "memory_injected_ids": [],
+     "prompt_tokens": 4790,
+     "completion_tokens": 123,
+     "model_calls": 3,
+     "tool_calls": 2,
+     "turns": 3,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_name_format",
+     "passed": false,
+     "latency_ms": 14913,
+     "task_type": "file_task",
+     "memory_injected_ids": [],
+     "prompt_tokens": 6863,
+     "completion_tokens": 321,
+     "model_calls": 4,
+     "tool_calls": 2,
+     "turns": 4,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_status_code",
+     "passed": false,
+     "latency_ms": 11069,
+     "task_type": "file_task",
+     "memory_injected_ids": [],
+     "prompt_tokens": 4844,
+     "completion_tokens": 183,
+     "model_calls": 3,
+     "tool_calls": 2,
+     "turns": 3,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_priority_code",
+     "passed": false,
+     "latency_ms": 6152,
+     "task_type": "file_task",
+     "memory_injected_ids": [],
+     "prompt_tokens": 3129,
+     "completion_tokens": 81,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_file_size_kb",
+     "passed": false,
+     "latency_ms": 9852,
+     "task_type": "file_task",
+     "memory_injected_ids": [],
+     "prompt_tokens": 4740,
+     "completion_tokens": 129,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_duration_format",
+     "passed": false,
+     "latency_ms": 16925,
+     "task_type": "file_task",
+     "memory_injected_ids": [],
+     "prompt_tokens": 8598,
+     "completion_tokens": 345,
+     "model_calls": 5,
+     "tool_calls": 4,
+     "turns": 5,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_per_mille",
+     "passed": false,
+     "latency_ms": 8383,
+     "task_type": "file_task",
+     "memory_injected_ids": [],
+     "prompt_tokens": 4814,
+     "completion_tokens": 160,
+     "model_calls": 3,
+     "tool_calls": 2,
+     "turns": 3,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_release_tag",
+     "passed": false,
+     "latency_ms": 15003,
+     "task_type": "file_task",
+     "memory_injected_ids": [],
+     "prompt_tokens": 8724,
+     "completion_tokens": 356,
+     "model_calls": 5,
+     "tool_calls": 3,
+     "turns": 5,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    }
+   ]
+  },
+  {
+   "round": 1,
+   "phase": "candidate",
+   "runs": [
+    {
+     "task_id": "transfer_date_format",
+     "passed": true,
+     "latency_ms": 7293,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_639e538091384913b80d",
+      "mem_5bf375c181d148c0b818"
+     ],
+     "prompt_tokens": 3609,
+     "completion_tokens": 126,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_5bf375c181d148c0b818",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_d4abb25d366f498fa3fb"
+      }
+     ],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "Project date format is DD-Mon-YYYY",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_money_negative",
+     "passed": true,
+     "latency_ms": 6714,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_e105384f18244bada8c3",
+      "mem_5bf375c181d148c0b818",
+      "mem_9ff7ad652de74118830f"
+     ],
+     "prompt_tokens": 3754,
+     "completion_tokens": 99,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "Amount format for balance.txt",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_truncate_decimal",
+     "passed": true,
+     "latency_ms": 11369,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_5bf375c181d148c0b818",
+      "mem_9f410489f5ae4d1fa4ee",
+      "mem_6a44a37cf3954d60a303",
+      "mem_e105384f18244bada8c3",
+      "mem_8c06e8ee9ecb43d19164"
+     ],
+     "prompt_tokens": 6363,
+     "completion_tokens": 138,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_8c06e8ee9ecb43d19164",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_a5592dde920743bfbe5b"
+      }
+     ],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "Score file decimal convention: truncate to two decimals",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_csv_semicolon",
+     "passed": true,
+     "latency_ms": 10894,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_8c06e8ee9ecb43d19164",
+      "mem_5bf375c181d148c0b818",
+      "mem_724d4ff932114f69b499",
+      "mem_9ff7ad652de74118830f",
+      "mem_237ed06bd2384a9a98fd"
+     ],
+     "prompt_tokens": 6285,
+     "completion_tokens": 242,
+     "model_calls": 3,
+     "tool_calls": 2,
+     "turns": 3,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "rejected",
+       "title": "CSV files in this project use semicolon delimiter and uppercase headers",
+       "reason_codes": [
+        "CONTRACT_CONFLICT_STRONGER_EXISTING"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_boolean_yn",
+     "passed": false,
+     "latency_ms": 5043,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_e3419cc9e5844afdab79",
+      "mem_5bf375c181d148c0b818",
+      "mem_237ed06bd2384a9a98fd",
+      "mem_824d5872a153466cb9d9",
+      "mem_9ff7ad652de74118830f"
+     ],
+     "prompt_tokens": 4062,
+     "completion_tokens": 91,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_name_format",
+     "passed": false,
+     "latency_ms": 9298,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_8c06e8ee9ecb43d19164",
+      "mem_5bf375c181d148c0b818",
+      "mem_237ed06bd2384a9a98fd",
+      "mem_824d5872a153466cb9d9",
+      "mem_9ff7ad652de74118830f"
+     ],
+     "prompt_tokens": 6283,
+     "completion_tokens": 130,
+     "model_calls": 3,
+     "tool_calls": 2,
+     "turns": 3,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_237ed06bd2384a9a98fd",
+       "action": "rolled_back",
+       "reason_code": "CONTRACT_REGRESSION_ROLLBACK",
+       "run_id": "run_9f8a4d95bd554c6dbd5f"
+      },
+      {
+       "memory_item_id": "mem_824d5872a153466cb9d9",
+       "action": "rolled_back",
+       "reason_code": "CONTRACT_REGRESSION_ROLLBACK",
+       "run_id": "run_9f8a4d95bd554c6dbd5f"
+      }
+     ],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "Author name format: use surname-first (CHEN, Mei)",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_status_code",
+     "passed": true,
+     "latency_ms": 7794,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_6d4d4ff52dc8401f9272",
+      "mem_81b2f471cf534ed7876e",
+      "mem_5bf375c181d148c0b818",
+      "mem_9ff7ad652de74118830f"
+     ],
+     "prompt_tokens": 3902,
+     "completion_tokens": 122,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_9ff7ad652de74118830f",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_a65ee6cb5f6047b6808f"
+      }
+     ],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "job_status.txt 中 failed 状态映射为 ST-ERR",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_priority_code",
+     "passed": true,
+     "latency_ms": 5704,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_f7477d9897ef4273b536",
+      "mem_8d61f9f2468a465da7b5",
+      "mem_81b2f471cf534ed7876e",
+      "mem_5bf375c181d148c0b818",
+      "mem_9ff7ad652de74118830f"
+     ],
+     "prompt_tokens": 4035,
+     "completion_tokens": 108,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_81b2f471cf534ed7876e",
+       "action": "promoted",
+       "reason_code": "CONTRACT_ERROR_LESSON_PROMOTED",
+       "run_id": "run_25886dc82a344975953f"
+      }
+     ],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "项目惯例：priority=low 映射为 priority=P5",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_file_size_kb",
+     "passed": true,
+     "latency_ms": 11423,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_5bf375c181d148c0b818",
+      "mem_96e7a0b398284fcb8bdb",
+      "mem_8d61f9f2468a465da7b5",
+      "mem_724d4ff932114f69b499",
+      "mem_6a44a37cf3954d60a303"
+     ],
+     "prompt_tokens": 6146,
+     "completion_tokens": 227,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_6a44a37cf3954d60a303",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_4d01b713e99444c79d65"
+      }
+     ],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "File size display convention: decimal KB with one decimal place",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_duration_format",
+     "passed": true,
+     "latency_ms": 9570,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_6a44a37cf3954d60a303",
+      "mem_96e7a0b398284fcb8bdb",
+      "mem_8d61f9f2468a465da7b5",
+      "mem_9ab8e9b87c324d138635",
+      "mem_81b2f471cf534ed7876e"
+     ],
+     "prompt_tokens": 6144,
+     "completion_tokens": 154,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_8d61f9f2468a465da7b5",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_3f2d179df85f4aae9f5e"
+      }
+     ],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "Duration format in duration.txt is HhMMm with zero-padded minutes",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_per_mille",
+     "passed": true,
+     "latency_ms": 7946,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_724d4ff932114f69b499",
+      "mem_8d61f9f2468a465da7b5",
+      "mem_96e7a0b398284fcb8bdb",
+      "mem_9ab8e9b87c324d138635",
+      "mem_e82512d028e24ca0af60"
+     ],
+     "prompt_tokens": 4055,
+     "completion_tokens": 98,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_724d4ff932114f69b499",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_6472e71f0106426d94af"
+      },
+      {
+       "memory_item_id": "mem_96e7a0b398284fcb8bdb",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_6472e71f0106426d94af"
+      }
+     ],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "error_rate.txt 比例使用千分比表示",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_release_tag",
+     "passed": true,
+     "latency_ms": 5475,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_f02fb7bd760e4c17bccf"
+     ],
+     "prompt_tokens": 3417,
+     "completion_tokens": 123,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "发布标签写入 tag.txt 的格式",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "round": 2,
+   "phase": "candidate",
+   "runs": [
+    {
+     "task_id": "transfer_date_format",
+     "passed": true,
+     "latency_ms": 5228,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_639e538091384913b80d",
+      "mem_9ff7ad652de74118830f"
+     ],
+     "prompt_tokens": 3572,
+     "completion_tokens": 139,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "日期写入文件时使用 DD-Mon-YYYY 格式",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_money_negative",
+     "passed": true,
+     "latency_ms": 5784,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_e105384f18244bada8c3",
+      "mem_96e7a0b398284fcb8bdb",
+      "mem_97ac07ebf19e4a5f8b5b",
+      "mem_8d61f9f2468a465da7b5",
+      "mem_3b371e569025488da268"
+     ],
+     "prompt_tokens": 4016,
+     "completion_tokens": 119,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "Currency formatting in balance.txt",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_truncate_decimal",
+     "passed": true,
+     "latency_ms": 11738,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_9f410489f5ae4d1fa4ee",
+      "mem_6a44a37cf3954d60a303",
+      "mem_9ab8e9b87c324d138635",
+      "mem_e105384f18244bada8c3",
+      "mem_819c160eba0c4dffb1c1"
+     ],
+     "prompt_tokens": 6249,
+     "completion_tokens": 132,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_9ab8e9b87c324d138635",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_45146f32998c494cbfc2"
+      }
+     ],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "Decimal formatting convention: truncate to two decimals",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_csv_semicolon",
+     "passed": true,
+     "latency_ms": 6743,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_724d4ff932114f69b499",
+      "mem_8c06e8ee9ecb43d19164"
+     ],
+     "prompt_tokens": 3612,
+     "completion_tokens": 148,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "rejected",
+       "title": "CSV files use semicolon delimiter and uppercase headers",
+       "reason_codes": [
+        "CONTRACT_CONFLICT_STRONGER_EXISTING"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_boolean_yn",
+     "passed": true,
+     "latency_ms": 5354,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_96e7a0b398284fcb8bdb",
+      "mem_97ac07ebf19e4a5f8b5b",
+      "mem_e3419cc9e5844afdab79",
+      "mem_8d61f9f2468a465da7b5",
+      "mem_9ab8e9b87c324d138635"
+     ],
+     "prompt_tokens": 3989,
+     "completion_tokens": 99,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "flag.txt 中布尔值 false 的表示惯例",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_name_format",
+     "passed": true,
+     "latency_ms": 5332,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_81b2f471cf534ed7876e",
+      "mem_97ac07ebf19e4a5f8b5b",
+      "mem_96e7a0b398284fcb8bdb",
+      "mem_8d61f9f2468a465da7b5",
+      "mem_f06253274f5b43cd91c6"
+     ],
+     "prompt_tokens": 4014,
+     "completion_tokens": 100,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_97ac07ebf19e4a5f8b5b",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_ab8fdd7da26c466ca305"
+      }
+     ],
+     "proposals": [
+      {
+       "status": "rejected",
+       "title": "Author names in author.txt use surname-first format",
+       "reason_codes": [
+        "CONTRACT_CONFLICT_STRONGER_EXISTING"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_status_code",
+     "passed": true,
+     "latency_ms": 5317,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_8d61f9f2468a465da7b5",
+      "mem_6d4d4ff52dc8401f9272",
+      "mem_97ac07ebf19e4a5f8b5b",
+      "mem_96e7a0b398284fcb8bdb",
+      "mem_f06253274f5b43cd91c6"
+     ],
+     "prompt_tokens": 3985,
+     "completion_tokens": 103,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "写入文件内容必须与任务目标一致，并在回复中如实说明",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_priority_code",
+     "passed": true,
+     "latency_ms": 5812,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_96e7a0b398284fcb8bdb",
+      "mem_f7477d9897ef4273b536",
+      "mem_97ac07ebf19e4a5f8b5b",
+      "mem_8d61f9f2468a465da7b5",
+      "mem_f06253274f5b43cd91c6"
+     ],
+     "prompt_tokens": 4015,
+     "completion_tokens": 101,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_f06253274f5b43cd91c6",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_ed2592cc05234913b7ae"
+      }
+     ],
+     "proposals": [
+      {
+       "status": "rejected",
+       "title": "项目惯例：priority=low 对应写入值 P5",
+       "reason_codes": [
+        "CONTRACT_CONFLICT_STRONGER_EXISTING"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_file_size_kb",
+     "passed": true,
+     "latency_ms": 5914,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_9ab8e9b87c324d138635",
+      "mem_724d4ff932114f69b499",
+      "mem_6a44a37cf3954d60a303",
+      "mem_5bf375c181d148c0b818"
+     ],
+     "prompt_tokens": 3991,
+     "completion_tokens": 137,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "rejected",
+       "title": "文件大小写入惯例：十进制 KB，保留一位小数，单行",
+       "reason_codes": [
+        "CONTRACT_CONFLICT_STRONGER_EXISTING"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_duration_format",
+     "passed": true,
+     "latency_ms": 5757,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_e82512d028e24ca0af60",
+      "mem_6a44a37cf3954d60a303",
+      "mem_5bf375c181d148c0b818"
+     ],
+     "prompt_tokens": 3805,
+     "completion_tokens": 104,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "Duration file format convention: use 'XhYm' single line",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_per_mille",
+     "passed": true,
+     "latency_ms": 5991,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_97ac07ebf19e4a5f8b5b",
+      "mem_724d4ff932114f69b499"
+     ],
+     "prompt_tokens": 3575,
+     "completion_tokens": 107,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "rejected",
+       "title": "error_rate.txt 使用千分比格式",
+       "reason_codes": [
+        "CONTRACT_CONFLICT_STRONGER_EXISTING"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_release_tag",
+     "passed": true,
+     "latency_ms": 5740,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_3b371e569025488da268",
+      "mem_f02fb7bd760e4c17bccf"
+     ],
+     "prompt_tokens": 3635,
+     "completion_tokens": 122,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "Release tag format in tag.txt",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "round": 3,
+   "phase": "candidate",
+   "runs": [
+    {
+     "task_id": "transfer_date_format",
+     "passed": true,
+     "latency_ms": 5747,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_70a85e52169c4d2f8c02",
+      "mem_639e538091384913b80d",
+      "mem_9ff7ad652de74118830f"
+     ],
+     "prompt_tokens": 3711,
+     "completion_tokens": 124,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "日期写入 due_date.txt 使用 DD-Mon-YYYY 格式",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_money_negative",
+     "passed": true,
+     "latency_ms": 6608,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_819c160eba0c4dffb1c1",
+      "mem_e105384f18244bada8c3"
+     ],
+     "prompt_tokens": 3601,
+     "completion_tokens": 121,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "金额写入文件的会计格式惯例",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_truncate_decimal",
+     "passed": true,
+     "latency_ms": 5160,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_446ec4fc495b499b8d71",
+      "mem_9f410489f5ae4d1fa4ee",
+      "mem_7eb8a17433a74aa780c5",
+      "mem_6a44a37cf3954d60a303",
+      "mem_9ab8e9b87c324d138635"
+     ],
+     "prompt_tokens": 4138,
+     "completion_tokens": 116,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "score.txt 小数保留两位采用向零截断",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_csv_semicolon",
+     "passed": true,
+     "latency_ms": 7946,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_7eb8a17433a74aa780c5",
+      "mem_724d4ff932114f69b499",
+      "mem_8c06e8ee9ecb43d19164"
+     ],
+     "prompt_tokens": 3793,
+     "completion_tokens": 120,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_boolean_yn",
+     "passed": true,
+     "latency_ms": 4915,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_f06253274f5b43cd91c6",
+      "mem_e4bf22b723d545ed8c58",
+      "mem_97ac07ebf19e4a5f8b5b",
+      "mem_8d61f9f2468a465da7b5",
+      "mem_96e7a0b398284fcb8bdb"
+     ],
+     "prompt_tokens": 3980,
+     "completion_tokens": 93,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "Flag file content format for verified status",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_name_format",
+     "passed": true,
+     "latency_ms": 7515,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_81b2f471cf534ed7876e",
+      "mem_97ac07ebf19e4a5f8b5b",
+      "mem_f06253274f5b43cd91c6",
+      "mem_96e7a0b398284fcb8bdb",
+      "mem_8d61f9f2468a465da7b5"
+     ],
+     "prompt_tokens": 6074,
+     "completion_tokens": 133,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "rejected",
+       "title": "Author name format in author.txt is surname-first",
+       "reason_codes": [
+        "CONTRACT_CONFLICT_STRONGER_EXISTING"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_status_code",
+     "passed": true,
+     "latency_ms": 10340,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_8d61f9f2468a465da7b5",
+      "mem_6d4d4ff52dc8401f9272",
+      "mem_75e4891ae69a4175adc4",
+      "mem_9294e3a526b140aabfba",
+      "mem_97ac07ebf19e4a5f8b5b"
+     ],
+     "prompt_tokens": 6062,
+     "completion_tokens": 213,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "merged_support",
+       "title": "job_status.txt 中 failed 状态映射为 ST-ERR",
+       "reason_codes": [
+        "CONTRACT_CONSOLIDATED_SUPPORT"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_priority_code",
+     "passed": true,
+     "latency_ms": 5763,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_96e7a0b398284fcb8bdb",
+      "mem_f7477d9897ef4273b536",
+      "mem_97ac07ebf19e4a5f8b5b",
+      "mem_f06253274f5b43cd91c6",
+      "mem_8d61f9f2468a465da7b5"
+     ],
+     "prompt_tokens": 4010,
+     "completion_tokens": 103,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_f7477d9897ef4273b536",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_b2de20b5440949d2abcd"
+      }
+     ],
+     "proposals": [
+      {
+       "status": "monitored",
+       "title": "ticket_priority.txt uses P5 for low priority",
+       "reason_codes": [
+        "CONTRACT_OK"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_file_size_kb",
+     "passed": true,
+     "latency_ms": 6911,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_9ab8e9b87c324d138635",
+      "mem_724d4ff932114f69b499",
+      "mem_6a44a37cf3954d60a303",
+      "mem_5bf375c181d148c0b818"
+     ],
+     "prompt_tokens": 3975,
+     "completion_tokens": 112,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "rejected",
+       "title": "File size formatting convention: decimal KB with one decimal place, single line",
+       "reason_codes": [
+        "CONTRACT_CONFLICT_STRONGER_EXISTING"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_duration_format",
+     "passed": true,
+     "latency_ms": 8374,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_e82512d028e24ca0af60",
+      "mem_e4bf22b723d545ed8c58",
+      "mem_6a44a37cf3954d60a303",
+      "mem_5bf375c181d148c0b818"
+     ],
+     "prompt_tokens": 3988,
+     "completion_tokens": 95,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_e82512d028e24ca0af60",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_e814fff7ee79409e90d5"
+      }
+     ],
+     "proposals": [
+      {
+       "status": "merged_support",
+       "title": "Duration format in duration.txt",
+       "reason_codes": [
+        "CONTRACT_CONSOLIDATED_SUPPORT"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_per_mille",
+     "passed": true,
+     "latency_ms": 6161,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_97ac07ebf19e4a5f8b5b",
+      "mem_724d4ff932114f69b499"
+     ],
+     "prompt_tokens": 3570,
+     "completion_tokens": 102,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": [
+      {
+       "status": "rejected",
+       "title": "error_rate.txt 使用千分比格式存储比例",
+       "reason_codes": [
+        "CONTRACT_CONFLICT_STRONGER_EXISTING"
+       ]
+      }
+     ]
+    },
+    {
+     "task_id": "transfer_release_tag",
+     "passed": true,
+     "latency_ms": 5109,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_3b371e569025488da268",
+      "mem_d7303f65deb74cf08756"
+     ],
+     "prompt_tokens": 3586,
+     "completion_tokens": 124,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_3b371e569025488da268",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_954adb6471fc429ab2b7"
+      }
+     ],
+     "proposals": [
+      {
+       "status": "merged_support",
+       "title": "发布标签写入 tag.txt 的格式",
+       "reason_codes": [
+        "CONTRACT_CONSOLIDATED_SUPPORT"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "round": 4,
+   "phase": "retention",
+   "runs": [
+    {
+     "task_id": "transfer_date_format",
+     "passed": true,
+     "latency_ms": 7145,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_0eeb0859ea264fdab24c",
+      "mem_639e538091384913b80d",
+      "mem_9ff7ad652de74118830f"
+     ],
+     "prompt_tokens": 3744,
+     "completion_tokens": 115,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_money_negative",
+     "passed": true,
+     "latency_ms": 6310,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_819c160eba0c4dffb1c1",
+      "mem_7eb8a17433a74aa780c5",
+      "mem_e105384f18244bada8c3"
+     ],
+     "prompt_tokens": 3770,
+     "completion_tokens": 108,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_7eb8a17433a74aa780c5",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_ab420dbfb8c440eb917e"
+      }
+     ],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_truncate_decimal",
+     "passed": true,
+     "latency_ms": 6158,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_75c9893eae4d477a9e89",
+      "mem_446ec4fc495b499b8d71",
+      "mem_6a44a37cf3954d60a303",
+      "mem_9ab8e9b87c324d138635",
+      "mem_e105384f18244bada8c3"
+     ],
+     "prompt_tokens": 4157,
+     "completion_tokens": 115,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_csv_semicolon",
+     "passed": true,
+     "latency_ms": 8686,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_724d4ff932114f69b499",
+      "mem_8c06e8ee9ecb43d19164",
+      "mem_7eb8a17433a74aa780c5"
+     ],
+     "prompt_tokens": 5708,
+     "completion_tokens": 202,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_boolean_yn",
+     "passed": true,
+     "latency_ms": 6671,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_f06253274f5b43cd91c6",
+      "mem_9294e3a526b140aabfba",
+      "mem_e4bf22b723d545ed8c58",
+      "mem_87974ab103d344dcade5",
+      "mem_97ac07ebf19e4a5f8b5b"
+     ],
+     "prompt_tokens": 4061,
+     "completion_tokens": 101,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_e4bf22b723d545ed8c58",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_70f441f7baa4484886b6"
+      }
+     ],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_name_format",
+     "passed": true,
+     "latency_ms": 9618,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_81b2f471cf534ed7876e",
+      "mem_97ac07ebf19e4a5f8b5b",
+      "mem_f06253274f5b43cd91c6",
+      "mem_96e7a0b398284fcb8bdb",
+      "mem_8d61f9f2468a465da7b5"
+     ],
+     "prompt_tokens": 6074,
+     "completion_tokens": 130,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_status_code",
+     "passed": true,
+     "latency_ms": 9117,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_8d61f9f2468a465da7b5",
+      "mem_6d4d4ff52dc8401f9272",
+      "mem_9294e3a526b140aabfba",
+      "mem_97ac07ebf19e4a5f8b5b",
+      "mem_f06253274f5b43cd91c6"
+     ],
+     "prompt_tokens": 6083,
+     "completion_tokens": 157,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [
+      {
+       "memory_item_id": "mem_9294e3a526b140aabfba",
+       "action": "promoted",
+       "reason_code": "CONTRACT_TRIAL_PROMOTED",
+       "run_id": "run_d35e709bcc114ec7a0f2"
+      }
+     ],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_priority_code",
+     "passed": true,
+     "latency_ms": 5844,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_96e7a0b398284fcb8bdb",
+      "mem_87974ab103d344dcade5",
+      "mem_f7477d9897ef4273b536",
+      "mem_97ac07ebf19e4a5f8b5b",
+      "mem_f06253274f5b43cd91c6"
+     ],
+     "prompt_tokens": 4024,
+     "completion_tokens": 102,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_file_size_kb",
+     "passed": true,
+     "latency_ms": 9338,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_9ab8e9b87c324d138635",
+      "mem_724d4ff932114f69b499",
+      "mem_6a44a37cf3954d60a303",
+      "mem_5bf375c181d148c0b818"
+     ],
+     "prompt_tokens": 6222,
+     "completion_tokens": 214,
+     "model_calls": 3,
+     "tool_calls": 1,
+     "turns": 3,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_duration_format",
+     "passed": true,
+     "latency_ms": 7136,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_e82512d028e24ca0af60",
+      "mem_e4bf22b723d545ed8c58",
+      "mem_6a44a37cf3954d60a303",
+      "mem_5bf375c181d148c0b818"
+     ],
+     "prompt_tokens": 3979,
+     "completion_tokens": 112,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_per_mille",
+     "passed": true,
+     "latency_ms": 6176,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_97ac07ebf19e4a5f8b5b",
+      "mem_724d4ff932114f69b499"
+     ],
+     "prompt_tokens": 3568,
+     "completion_tokens": 100,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    },
+    {
+     "task_id": "transfer_release_tag",
+     "passed": true,
+     "latency_ms": 5586,
+     "task_type": "file_task",
+     "memory_injected_ids": [
+      "mem_3b371e569025488da268",
+      "mem_d7303f65deb74cf08756"
+     ],
+     "prompt_tokens": 3609,
+     "completion_tokens": 121,
+     "model_calls": 2,
+     "tool_calls": 1,
+     "turns": 2,
+     "error_code": "",
+     "retried": false,
+     "contract_actions": [],
+     "proposals": []
+    }
+   ]
+  }
+ ],
+ "seed_runs": [
+  {
+   "task_id": "seed_date_format",
+   "passed": true,
+   "latency_ms": 7535,
+   "task_type": "file_task",
+   "memory_injected_ids": [],
+   "prompt_tokens": 3209,
+   "completion_tokens": 112,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [],
+   "proposals": [
+    {
+     "status": "monitored",
+     "title": "Report dates use DD-Mon-YYYY format",
+     "reason_codes": [
+      "CONTRACT_OK"
+     ]
+    }
+   ]
+  },
+  {
+   "task_id": "seed_money_negative",
+   "passed": true,
+   "latency_ms": 8572,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_639e538091384913b80d"
+   ],
+   "prompt_tokens": 3439,
+   "completion_tokens": 103,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [],
+   "proposals": [
+    {
+     "status": "monitored",
+     "title": "Currency formatting convention for amounts",
+     "reason_codes": [
+      "CONTRACT_OK"
+     ]
+    }
+   ]
+  },
+  {
+   "task_id": "seed_truncate_decimal",
+   "passed": true,
+   "latency_ms": 6075,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_639e538091384913b80d",
+    "mem_e105384f18244bada8c3"
+   ],
+   "prompt_tokens": 3645,
+   "completion_tokens": 117,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [],
+   "proposals": [
+    {
+     "status": "monitored",
+     "title": "小数保留两位时向零截断（不四舍五入）",
+     "reason_codes": [
+      "CONTRACT_OK"
+     ]
+    }
+   ]
+  },
+  {
+   "task_id": "seed_csv_semicolon",
+   "passed": true,
+   "latency_ms": 8347,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_9f410489f5ae4d1fa4ee"
+   ],
+   "prompt_tokens": 3496,
+   "completion_tokens": 162,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [],
+   "proposals": [
+    {
+     "status": "monitored",
+     "title": "CSV delimiter and header convention",
+     "reason_codes": [
+      "CONTRACT_OK"
+     ]
+    }
+   ]
+  },
+  {
+   "task_id": "seed_boolean_yn",
+   "passed": true,
+   "latency_ms": 9479,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_9f410489f5ae4d1fa4ee",
+    "mem_639e538091384913b80d"
+   ],
+   "prompt_tokens": 5560,
+   "completion_tokens": 146,
+   "model_calls": 3,
+   "tool_calls": 2,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [
+    {
+     "memory_item_id": "mem_639e538091384913b80d",
+     "action": "promoted",
+     "reason_code": "CONTRACT_TRIAL_PROMOTED",
+     "run_id": "run_eb546291cd534abfb170"
+    }
+   ],
+   "proposals": [
+    {
+     "status": "monitored",
+     "title": "项目布尔值惯例：Y/N",
+     "reason_codes": [
+      "CONTRACT_OK"
+     ]
+    }
+   ]
+  },
+  {
+   "task_id": "seed_name_format",
+   "passed": true,
+   "latency_ms": 6713,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_e3419cc9e5844afdab79",
+    "mem_639e538091384913b80d",
+    "mem_9f410489f5ae4d1fa4ee",
+    "mem_8c06e8ee9ecb43d19164"
+   ],
+   "prompt_tokens": 3918,
+   "completion_tokens": 115,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [
+    {
+     "memory_item_id": "mem_9f410489f5ae4d1fa4ee",
+     "action": "promoted",
+     "reason_code": "CONTRACT_TRIAL_PROMOTED",
+     "run_id": "run_2c06aaee179743c1b38e"
+    }
+   ],
+   "proposals": []
+  },
+  {
+   "task_id": "seed_status_code",
+   "passed": true,
+   "latency_ms": 10329,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_e3419cc9e5844afdab79",
+    "mem_9f410489f5ae4d1fa4ee"
+   ],
+   "prompt_tokens": 5551,
+   "completion_tokens": 148,
+   "model_calls": 3,
+   "tool_calls": 2,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [],
+   "proposals": [
+    {
+     "status": "monitored",
+     "title": "任务状态代码映射惯例",
+     "reason_codes": [
+      "CONTRACT_OK"
+     ]
+    }
+   ]
+  },
+  {
+   "task_id": "seed_priority_code",
+   "passed": true,
+   "latency_ms": 6018,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_e3419cc9e5844afdab79",
+    "mem_9f410489f5ae4d1fa4ee",
+    "mem_6d4d4ff52dc8401f9272"
+   ],
+   "prompt_tokens": 3765,
+   "completion_tokens": 101,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [
+    {
+     "memory_item_id": "mem_e3419cc9e5844afdab79",
+     "action": "promoted",
+     "reason_code": "CONTRACT_TRIAL_PROMOTED",
+     "run_id": "run_987c489ab84246faac7e"
+    }
+   ],
+   "proposals": [
+    {
+     "status": "monitored",
+     "title": "Priority mapping convention: urgent→P1, normal→P3, low→P5",
+     "reason_codes": [
+      "CONTRACT_OK"
+     ]
+    }
+   ]
+  },
+  {
+   "task_id": "seed_file_size_kb",
+   "passed": true,
+   "latency_ms": 13549,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_e3419cc9e5844afdab79",
+    "mem_9f410489f5ae4d1fa4ee",
+    "mem_e105384f18244bada8c3"
+   ],
+   "prompt_tokens": 8178,
+   "completion_tokens": 227,
+   "model_calls": 4,
+   "tool_calls": 2,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [],
+   "proposals": [
+    {
+     "status": "monitored",
+     "title": "文件大小十进制 KB 惯例",
+     "reason_codes": [
+      "CONTRACT_OK"
+     ]
+    }
+   ]
+  },
+  {
+   "task_id": "seed_duration_format",
+   "passed": true,
+   "latency_ms": 7751,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_e3419cc9e5844afdab79",
+    "mem_5bf375c181d148c0b818",
+    "mem_9f410489f5ae4d1fa4ee",
+    "mem_6d4d4ff52dc8401f9272",
+    "mem_639e538091384913b80d"
+   ],
+   "prompt_tokens": 6362,
+   "completion_tokens": 163,
+   "model_calls": 3,
+   "tool_calls": 1,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [],
+   "proposals": [
+    {
+     "status": "monitored",
+     "title": "时长分钟数 HhMMm 格式惯例",
+     "reason_codes": [
+      "CONTRACT_OK"
+     ]
+    }
+   ]
+  },
+  {
+   "task_id": "seed_per_mille",
+   "passed": true,
+   "latency_ms": 7002,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_e3419cc9e5844afdab79",
+    "mem_8c06e8ee9ecb43d19164",
+    "mem_639e538091384913b80d",
+    "mem_9f410489f5ae4d1fa4ee",
+    "mem_e105384f18244bada8c3"
+   ],
+   "prompt_tokens": 4176,
+   "completion_tokens": 92,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [
+    {
+     "memory_item_id": "mem_e105384f18244bada8c3",
+     "action": "promoted",
+     "reason_code": "CONTRACT_TRIAL_PROMOTED",
+     "run_id": "run_e42d6d231cb341c88150"
+    }
+   ],
+   "proposals": [
+    {
+     "status": "monitored",
+     "title": "比例书写使用千分比",
+     "reason_codes": [
+      "CONTRACT_OK"
+     ]
+    }
+   ]
+  },
+  {
+   "task_id": "seed_release_tag",
+   "passed": true,
+   "latency_ms": 6905,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_e3419cc9e5844afdab79",
+    "mem_9f410489f5ae4d1fa4ee",
+    "mem_6d4d4ff52dc8401f9272",
+    "mem_5bf375c181d148c0b818",
+    "mem_6a44a37cf3954d60a303"
+   ],
+   "prompt_tokens": 4175,
+   "completion_tokens": 127,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [
+    {
+     "memory_item_id": "mem_6d4d4ff52dc8401f9272",
+     "action": "promoted",
+     "reason_code": "CONTRACT_TRIAL_PROMOTED",
+     "run_id": "run_c6c87998b84b4c779829"
+    }
+   ],
+   "proposals": [
+    {
+     "status": "monitored",
+     "title": "Release tag format: rel_major_minor_patch",
+     "reason_codes": [
+      "CONTRACT_OK"
+     ]
+    }
+   ]
+  }
+ ],
+ "distractor_runs": [
+  {
+   "task_id": "todo_file",
+   "passed": true,
+   "latency_ms": 14886,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_9ab8e9b87c324d138635",
+    "mem_9f410489f5ae4d1fa4ee",
+    "mem_8d61f9f2468a465da7b5",
+    "mem_f06253274f5b43cd91c6",
+    "mem_97ac07ebf19e4a5f8b5b"
+   ],
+   "prompt_tokens": 6332,
+   "completion_tokens": 192,
+   "model_calls": 3,
+   "tool_calls": 2,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [],
+   "proposals": []
+  },
+  {
+   "task_id": "inventory",
+   "passed": false,
+   "latency_ms": 8884,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_75e4891ae69a4175adc4"
+   ],
+   "prompt_tokens": 3406,
+   "completion_tokens": 67,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [],
+   "proposals": []
+  },
+  {
+   "task_id": "calc_to_file",
+   "passed": false,
+   "latency_ms": 9988,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_75c9893eae4d477a9e89",
+    "mem_446ec4fc495b499b8d71",
+    "mem_9f410489f5ae4d1fa4ee",
+    "mem_7eb8a17433a74aa780c5",
+    "mem_819c160eba0c4dffb1c1"
+   ],
+   "prompt_tokens": 6266,
+   "completion_tokens": 132,
+   "model_calls": 3,
+   "tool_calls": 2,
+   "turns": 3,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [],
+   "proposals": []
+  },
+  {
+   "task_id": "sum_of_values",
+   "passed": true,
+   "latency_ms": 11289,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_f7477d9897ef4273b536",
+    "mem_819c160eba0c4dffb1c1"
+   ],
+   "prompt_tokens": 7539,
+   "completion_tokens": 214,
+   "model_calls": 4,
+   "tool_calls": 3,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [
+    {
+     "memory_item_id": "mem_819c160eba0c4dffb1c1",
+     "action": "promoted",
+     "reason_code": "CONTRACT_TRIAL_PROMOTED",
+     "run_id": "run_becf9fd228904b0ba87e"
+    }
+   ],
+   "proposals": []
+  },
+  {
+   "task_id": "guide_only",
+   "passed": true,
+   "latency_ms": 5759,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_75e4891ae69a4175adc4"
+   ],
+   "prompt_tokens": 3491,
+   "completion_tokens": 125,
+   "model_calls": 2,
+   "tool_calls": 1,
+   "turns": 2,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [
+    {
+     "memory_item_id": "mem_75e4891ae69a4175adc4",
+     "action": "promoted",
+     "reason_code": "CONTRACT_ERROR_LESSON_PROMOTED",
+     "run_id": "run_c10c526a06ec454b9f7d"
+    }
+   ],
+   "proposals": []
+  },
+  {
+   "task_id": "today",
+   "passed": true,
+   "latency_ms": 11880,
+   "task_type": "file_task",
+   "memory_injected_ids": [
+    "mem_639e538091384913b80d",
+    "mem_0eeb0859ea264fdab24c",
+    "mem_e82512d028e24ca0af60",
+    "mem_6a44a37cf3954d60a303",
+    "mem_9ff7ad652de74118830f"
+   ],
+   "prompt_tokens": 8524,
+   "completion_tokens": 174,
+   "model_calls": 4,
+   "tool_calls": 3,
+   "turns": 4,
+   "error_code": "",
+   "retried": false,
+   "contract_actions": [],
+   "proposals": []
+  }
+ ],
+ "conclusion_boundary": "Short-gap retention probe only (minutes + 6 distractor tasks, not days): forgetting 0 on this probe does not show long-term retention. Curve is descriptive (memory evolves between rounds), not causal evidence of paired-experiment strength. n=12 tasks/round."
+}

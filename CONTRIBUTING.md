@@ -33,3 +33,7 @@ learning effect without evidence.
 - Keep dependencies minimal and local-first; justify any new dependency.
 - Never commit `keys.env`, databases, benchmark results with local paths, or
   real credentials.
+- Releases are owner-only: see `docs/release-checklist.md`, including the
+  one-time switch to PyPI Trusted Publishing (manual `publish.yml`
+  replacement + revoking old API tokens). Do not add token-based publish
+  workflows.

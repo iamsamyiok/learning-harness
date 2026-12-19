@@ -1,0 +1,92 @@
+纵向学习曲线: 12 任务 × candidate 3 轮 + baseline/retention 各 1 轮 · 记忆库可注入 0 条
+  [seed r0] seed_date_format         通过 · 7.5s · 注入 0 条
+  [seed r0] seed_money_negative      通过 · 8.6s · 注入 1 条
+  [seed r0] seed_truncate_decimal    通过 · 6.1s · 注入 2 条
+  [seed r0] seed_csv_semicolon       通过 · 8.3s · 注入 1 条
+  [seed r0] seed_boolean_yn          通过 · 9.5s · 注入 2 条
+  [seed r0] seed_name_format         通过 · 6.7s · 注入 4 条
+  [seed r0] seed_status_code         通过 · 10.3s · 注入 2 条
+  [seed r0] seed_priority_code       通过 · 6.0s · 注入 3 条
+  [seed r0] seed_file_size_kb        通过 · 13.5s · 注入 3 条
+  [seed r0] seed_duration_format     通过 · 7.8s · 注入 5 条
+  [seed r0] seed_per_mille           通过 · 7.0s · 注入 5 条
+  [seed r0] seed_release_tag         通过 · 6.9s · 注入 5 条
+  [baseline r0] transfer_date_format     未通过 · 6.7s · 注入 0 条
+  [baseline r0] transfer_money_negative  未通过 · 13.8s · 注入 0 条
+  [baseline r0] transfer_truncate_decimal 未通过 · 14.3s · 注入 0 条
+  [baseline r0] transfer_csv_semicolon   未通过 · 10.8s · 注入 0 条
+  [baseline r0] transfer_boolean_yn      未通过 · 9.2s · 注入 0 条
+  [baseline r0] transfer_name_format     未通过 · 14.9s · 注入 0 条
+  [baseline r0] transfer_status_code     未通过 · 11.1s · 注入 0 条
+  [baseline r0] transfer_priority_code   未通过 · 6.2s · 注入 0 条
+  [baseline r0] transfer_file_size_kb    未通过 · 9.9s · 注入 0 条
+  [baseline r0] transfer_duration_format 未通过 · 16.9s · 注入 0 条
+  [baseline r0] transfer_per_mille       未通过 · 8.4s · 注入 0 条
+  [baseline r0] transfer_release_tag     未通过 · 15.0s · 注入 0 条
+  [candidate r1] transfer_date_format     通过 · 7.3s · 注入 2 条
+  [candidate r1] transfer_money_negative  通过 · 6.7s · 注入 3 条
+  [candidate r1] transfer_truncate_decimal 通过 · 11.4s · 注入 5 条
+  [candidate r1] transfer_csv_semicolon   通过 · 10.9s · 注入 5 条
+  [candidate r1] transfer_boolean_yn      未通过 · 5.0s · 注入 5 条
+  [candidate r1] transfer_name_format     未通过 · 9.3s · 注入 5 条
+  [candidate r1] transfer_status_code     通过 · 7.8s · 注入 4 条
+  [candidate r1] transfer_priority_code   通过 · 5.7s · 注入 5 条
+  [candidate r1] transfer_file_size_kb    通过 · 11.4s · 注入 5 条
+  [candidate r1] transfer_duration_format 通过 · 9.6s · 注入 5 条
+  [candidate r1] transfer_per_mille       通过 · 7.9s · 注入 5 条
+  [candidate r1] transfer_release_tag     通过 · 5.5s · 注入 1 条
+  [candidate r2] transfer_date_format     通过 · 5.2s · 注入 2 条
+  [candidate r2] transfer_money_negative  通过 · 5.8s · 注入 5 条
+  [candidate r2] transfer_truncate_decimal 通过 · 11.7s · 注入 5 条
+  [candidate r2] transfer_csv_semicolon   通过 · 6.7s · 注入 2 条
+  [candidate r2] transfer_boolean_yn      通过 · 5.4s · 注入 5 条
+  [candidate r2] transfer_name_format     通过 · 5.3s · 注入 5 条
+  [candidate r2] transfer_status_code     通过 · 5.3s · 注入 5 条
+  [candidate r2] transfer_priority_code   通过 · 5.8s · 注入 5 条
+  [candidate r2] transfer_file_size_kb    通过 · 5.9s · 注入 4 条
+  [candidate r2] transfer_duration_format 通过 · 5.8s · 注入 3 条
+  [candidate r2] transfer_per_mille       通过 · 6.0s · 注入 2 条
+  [candidate r2] transfer_release_tag     通过 · 5.7s · 注入 2 条
+  [candidate r3] transfer_date_format     通过 · 5.7s · 注入 3 条
+  [candidate r3] transfer_money_negative  通过 · 6.6s · 注入 2 条
+  [candidate r3] transfer_truncate_decimal 通过 · 5.2s · 注入 5 条
+  [candidate r3] transfer_csv_semicolon   通过 · 7.9s · 注入 3 条
+  [candidate r3] transfer_boolean_yn      通过 · 4.9s · 注入 5 条
+  [candidate r3] transfer_name_format     通过 · 7.5s · 注入 5 条
+  [candidate r3] transfer_status_code     通过 · 10.3s · 注入 5 条
+  [candidate r3] transfer_priority_code   通过 · 5.8s · 注入 5 条
+  [candidate r3] transfer_file_size_kb    通过 · 6.9s · 注入 4 条
+  [candidate r3] transfer_duration_format 通过 · 8.4s · 注入 4 条
+  [candidate r3] transfer_per_mille       通过 · 6.2s · 注入 2 条
+  [candidate r3] transfer_release_tag     通过 · 5.1s · 注入 2 条
+  [distractor r3] todo_file                通过 · 14.9s · 注入 5 条
+  [distractor r3] inventory                未通过 · 8.9s · 注入 1 条
+  [distractor r3] calc_to_file             未通过 · 10.0s · 注入 5 条
+  [distractor r3] sum_of_values            通过 · 11.3s · 注入 2 条
+  [distractor r3] guide_only               通过 · 5.8s · 注入 1 条
+  [distractor r3] today                    通过 · 11.9s · 注入 5 条
+  [retention r4] transfer_date_format     通过 · 7.1s · 注入 3 条
+  [retention r4] transfer_money_negative  通过 · 6.3s · 注入 3 条
+  [retention r4] transfer_truncate_decimal 通过 · 6.2s · 注入 5 条
+  [retention r4] transfer_csv_semicolon   通过 · 8.7s · 注入 3 条
+  [retention r4] transfer_boolean_yn      通过 · 6.7s · 注入 5 条
+  [retention r4] transfer_name_format     通过 · 9.6s · 注入 5 条
+  [retention r4] transfer_status_code     通过 · 9.1s · 注入 5 条
+  [retention r4] transfer_priority_code   通过 · 5.8s · 注入 5 条
+  [retention r4] transfer_file_size_kb    通过 · 9.3s · 注入 4 条
+  [retention r4] transfer_duration_format 通过 · 7.1s · 注入 4 条
+  [retention r4] transfer_per_mille       通过 · 6.2s · 注入 2 条
+  [retention r4] transfer_release_tag     通过 · 5.6s · 注入 2 条
+
+═══ 纵向学习曲线 ═══
+  [baseline r0] 通过 0/12 (0%) · 平均注入 0.0 条 · 平均 prompt tokens 5656.2
+  [candidate r1] 通过 10/12 (83%) · 平均注入 4.17 条 · 平均 prompt tokens 4837.9
+  [candidate r2] 通过 12/12 (100%) · 平均注入 3.75 条 · 平均 prompt tokens 4038.2
+  [candidate r3] 通过 12/12 (100%) · 平均注入 3.75 条 · 平均 prompt tokens 4207.3
+  [retention r4] 通过 12/12 (100%) · 平均注入 3.83 条 · 平均 prompt tokens 4583.2
+  sample efficiency: rounds_to_stable=1 rounds_to_half=1 peak=1.0
+  遗忘率: {'retention_pass_rate': 1.0, 'reference_last_candidate': 1.0, 'reference_peak_candidate': 1.0, 'absolute_drop_vs_last': 0.0, 'absolute_drop_vs_peak': 0.0, 'relative_drop_vs_peak': 0.0, 'note': 'retention 轮为间隔/干扰后复测; 间隔长度见记录的协议说明, 短间隔探针不等于长期遗忘'}
+  负迁移(末轮): {'paired': 12, 'negative': 0, 'positive': 12, 'negative_transfer_rate': 0.0, 'positive_transfer_rate': 1.0}
+  明细: <local>
+
+STDERR:

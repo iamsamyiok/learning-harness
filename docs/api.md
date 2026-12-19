@@ -8,6 +8,11 @@ Stable public surface since 0.6.0:
 from learning_harness.sdk import LearningHarness, LearningHarnessError
 
 with LearningHarness(data_dir="./data", namespace="my-project") as lh:
+    # embedding_mode="hash" (default) | "semantic" (local fastembed)
+    #   | "siliconflow" (remote BAAI/bge-m3; key only from env
+    #     SILICONFLOW_API_KEY; embedding_model/embedding_base_url/
+    #     embedding_timeout_s optional; hash fallback on failure)
+    #   | "off"
     lh.learn_candidate(candidate, passed=True, valid_refs={"step_1"},
                        task_type="file_task")
     lh.learn_skill_from_trajectory(...)
@@ -25,6 +30,8 @@ with LearningHarness(data_dir="./data", namespace="my-project") as lh:
     lh.distill(...)                 # M5: skill distillation + tool credit
     lh.credit_report()              # M5: per-memory/type credit
     lh.dashboard()                  # M6: learning dashboard
+    lh.export_conventions()         # team convention library (redacted dict)
+    lh.import_conventions(lib, confirm=False)  # dry-run; confirm=True -> contract, E1 trial
 ```
 
 Methods added in 0.7.0 (M3–M6) are additive; `api_version` stays `"1"`.
@@ -49,8 +56,12 @@ Compatibility policy:
 
 - Exit codes: `0` success / task done, `1` task not done or operational
   failure, `2` usage error (argparse), `130` interrupted.
-- `--json` is available on `run`, `resume`, `proposals`, `memory` and
-  `runs`; `health` and `curriculum` always emit JSON. JSON output is never
+- `--json` is available on `run`, `resume`, `proposals`, `memory`,
+  `runs` and `quickstart`; `health` and `curriculum` always emit JSON.
+- `quickstart` prints the beginner path (and `--write DIR` emits a starter
+  task pack); `mcp-server` serves MCP over stdio; `conventions
+  export|import` moves the team convention library (import is dry-run
+  without `--confirm`). JSON output is never
   mixed with streaming or progress text on stdout.
 - `--lang zh|en` selects core CLI language; precedence is
   `--lang` > `LEARNING_HARNESS_LANG` > config `language` > `zh`.

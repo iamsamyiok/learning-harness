@@ -335,6 +335,9 @@ class Retriever:
                  top_k: int = 5, namespace: str = "default",
                  embedding_scores: dict | None = None,
                  embedding_mode: str = "hash",
+                 embedding_model: str = "BAAI/bge-m3",
+                 embedding_base_url: str = "https://api.siliconflow.cn/v1",
+                 embedding_timeout_s: float = 10.0,
                  core_budget_chars: int = 1000):
         self.repo = repo
         self.log_repo = log_repo
@@ -343,7 +346,13 @@ class Retriever:
         self.namespace = namespace or "default"
         # 可选 embedding 信号 {item_id: 0~1}; 无显式分数时用本地哈希向量
         self.embedding_scores = embedding_scores or {}
-        self.embedding_mode = embedding_mode if embedding_mode in ("hash", "semantic", "off") else "off"
+        self.embedding_mode = (embedding_mode if embedding_mode in
+                               ("hash", "semantic", "siliconflow", "off") else "off")
+        # siliconflow 远程嵌入参数(模型/base_url/超时可改; key 只读环境变量
+        # SILICONFLOW_API_KEY, 不经此对象传递、不落日志)
+        self.embedding_model = embedding_model or "BAAI/bge-m3"
+        self.embedding_base_url = embedding_base_url or "https://api.siliconflow.cn/v1"
+        self.embedding_timeout_s = embedding_timeout_s or 10.0
         self.core_budget_chars = max(0, int(core_budget_chars))
 
     @staticmethod
@@ -492,17 +501,27 @@ class Retriever:
             docs = [f"{c.get('title','')} {(c.get('content') or {}).get('content','')}"
                     for c in candidates]
             emb_scores = dict(self.embedding_scores)
-            if self.embedding_mode in ("hash", "semantic") and candidates:
+            if self.embedding_mode in ("hash", "semantic", "siliconflow") and candidates:
                 # 规模保护: 只对初筛 top-50 算向量信号, 其余为 0(千级记忆时
-                # 全量哈希曾占检索耗时大头; top-k 注入不受影响)
-                from .embedding import semantic_scores as _hash_scores
-                if self.embedding_mode != "semantic":
-                    from .embedding import embedding_scores as _hash_scores
+                # 全量哈希曾占检索耗时大头; top-k 注入不受影响)。semantic/
+                # siliconflow 不可用时各自回退哈希信号, 检索不崩。
                 order = sorted(range(len(candidates)),
                                key=lambda i: -(candidates[i]["relevance"]
                                                + candidates[i].get("bm25", 0.0)))[:50]
-                for i, sc in zip(order, _hash_scores(
-                        goal_text, [docs[i] for i in order])):
+                picked = [docs[i] for i in order]
+                if self.embedding_mode == "semantic":
+                    from .embedding import semantic_scores
+                    emb = semantic_scores(goal_text, picked)
+                elif self.embedding_mode == "siliconflow":
+                    from .embedding import siliconflow_scores
+                    emb = siliconflow_scores(
+                        goal_text, picked, model=self.embedding_model,
+                        base_url=self.embedding_base_url,
+                        timeout_s=self.embedding_timeout_s)
+                else:
+                    from .embedding import embedding_scores
+                    emb = embedding_scores(goal_text, picked)
+                for i, sc in zip(order, emb):
                     candidates[i]["embedding"] = sc
                     emb_scores.setdefault(candidates[i]["id"], sc)
             ranked = self.rank(candidates, goal_text, tool_names=tool_names,

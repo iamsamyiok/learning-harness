@@ -1,0 +1,540 @@
+{
+ "experiment": "paraphrase recall: hash vs semantic-interface mock",
+ "date": "2026-12-19",
+ "protocol": "12 convention docs + 6 distractor docs; 36 hand-written paraphrase queries (3/convention, synonym wording avoiding doc keywords); rank of target doc",
+ "hash": {
+  "method": "hash_embed (production default)",
+  "n_queries": 36,
+  "n_docs": 18,
+  "recall_at_1": 0.167,
+  "recall_at_3": 0.278,
+  "recall_at_5": 0.389,
+  "miss_rate_at_5": 0.611,
+  "mrr": 0.304,
+  "rows": [
+   {
+    "query": "把截止的那一天按项目规矩写进文件",
+    "target": "date",
+    "rank": 3,
+    "top1": "status",
+    "target_score": 0.056
+   },
+   {
+    "query": "交货日子该怎么排版才合规",
+    "target": "date",
+    "rank": 3,
+    "top1": "distract2",
+    "target_score": 0.07
+   },
+   {
+    "query": "日历上的某天落纸时用什么样式",
+    "target": "date",
+    "rank": 8,
+    "top1": "name",
+    "target_score": 0.0
+   },
+   {
+    "query": "账上欠的款子落纸时怎么标",
+    "target": "money",
+    "rank": 5,
+    "top1": "distract4",
+    "target_score": 0.071
+   },
+   {
+    "query": "余额是亏空时该如何呈现数字",
+    "target": "money",
+    "rank": 8,
+    "top1": "permille",
+    "target_score": 0.0
+   },
+   {
+    "query": "赤字数额的书写规矩是什么",
+    "target": "money",
+    "rank": 7,
+    "top1": "csv",
+    "target_score": 0.0
+   },
+   {
+    "query": "分数只留两位且不进位该怎么办",
+    "target": "truncate",
+    "rank": 1,
+    "top1": "truncate",
+    "target_score": 0.07
+   },
+   {
+    "query": "数值砍掉多余尾数不许凑整",
+    "target": "truncate",
+    "rank": 9,
+    "top1": "permille",
+    "target_score": 0.0
+   },
+   {
+    "query": "保留两位小数时尾巴直接舍弃",
+    "target": "truncate",
+    "rank": 1,
+    "top1": "truncate",
+    "target_score": 0.187
+   },
+   {
+    "query": "把城市气温表存成文本表格用什么隔开列",
+    "target": "csv",
+    "rank": 7,
+    "top1": "money",
+    "target_score": 0.0
+   },
+   {
+    "query": "导出清单时列与列之间放什么符号",
+    "target": "csv",
+    "rank": 7,
+    "top1": "distract1",
+    "target_score": 0.038
+   },
+   {
+    "query": "表头要大写的数据表怎么分隔",
+    "target": "csv",
+    "rank": 8,
+    "top1": "distract6",
+    "target_score": 0.04
+   },
+   {
+    "query": "核验结果为否时该填哪个字母",
+    "target": "boolean",
+    "rank": 2,
+    "top1": "distract1",
+    "target_score": 0.054
+   },
+   {
+    "query": "对错标记用单个字母怎么表示",
+    "target": "boolean",
+    "rank": 6,
+    "top1": "distract6",
+    "target_score": 0.056
+   },
+   {
+    "query": "是否通过的标志位写什么",
+    "target": "boolean",
+    "rank": 6,
+    "top1": "tag",
+    "target_score": 0.039
+   },
+   {
+    "query": "署名时姓氏要醒目该怎么排",
+    "target": "name",
+    "rank": 12,
+    "top1": "distract2",
+    "target_score": 0.0
+   },
+   {
+    "query": "作者栏里人名顺序和大小写规矩",
+    "target": "name",
+    "rank": 3,
+    "top1": "priority",
+    "target_score": 0.087
+   },
+   {
+    "query": "把人名写成检索目录样式",
+    "target": "name",
+    "rank": 1,
+    "top1": "name",
+    "target_score": 0.133
+   },
+   {
+    "query": "作业跑挂了状态栏填什么代号",
+    "target": "status",
+    "rank": 7,
+    "top1": "size",
+    "target_score": 0.041
+   },
+   {
+    "query": "运行结果异常时用什么编码标注",
+    "target": "status",
+    "rank": 12,
+    "top1": "distract5",
+    "target_score": 0.0
+   },
+   {
+    "query": "工况标识的前缀规矩",
+    "target": "status",
+    "rank": 16,
+    "top1": "distract1",
+    "target_score": 0.0
+   },
+   {
+    "query": "这张单子不急, 紧要程度怎么标",
+    "target": "priority",
+    "rank": 5,
+    "top1": "distract5",
+    "target_score": 0.061
+   },
+   {
+    "query": "排队次序的等级代码怎么写",
+    "target": "priority",
+    "rank": 13,
+    "top1": "tag",
+    "target_score": 0.0
+   },
+   {
+    "query": "重要性分级用什么字母加数",
+    "target": "priority",
+    "rank": 1,
+    "top1": "priority",
+    "target_score": 0.171
+   },
+   {
+    "query": "这个包有多大, 换算成千字节写多少",
+    "target": "size",
+    "rank": 1,
+    "top1": "size",
+    "target_score": 0.08
+   },
+   {
+    "query": "附件体积按十进制怎么报",
+    "target": "size",
+    "rank": 4,
+    "top1": "duration",
+    "target_score": 0.04
+   },
+   {
+    "query": "存储占用量的一位小数写法",
+    "target": "size",
+    "rank": 1,
+    "top1": "size",
+    "target_score": 0.121
+   },
+   {
+    "query": "一共花了六十七分钟怎么记",
+    "target": "duration",
+    "rank": 7,
+    "top1": "date",
+    "target_score": 0.025
+   },
+   {
+    "query": "耗时一小时多该如何简写",
+    "target": "duration",
+    "rank": 13,
+    "top1": "truncate",
+    "target_score": 0.0
+   },
+   {
+    "query": "用时长度的紧凑表示法",
+    "target": "duration",
+    "rank": 10,
+    "top1": "name",
+    "target_score": 0.0
+   },
+   {
+    "query": "每千次里错四十五次的比率怎么标",
+    "target": "permille",
+    "rank": 16,
+    "top1": "distract6",
+    "target_score": 0.0
+   },
+   {
+    "query": "差错占比用千分单位呈现",
+    "target": "permille",
+    "rank": 6,
+    "top1": "distract6",
+    "target_score": 0.048
+   },
+   {
+    "query": "不合格率换成千分之几写法",
+    "target": "permille",
+    "rank": 15,
+    "top1": "duration",
+    "target_score": 0.0
+   },
+   {
+    "query": "新版上线的标识串怎么拼",
+    "target": "tag",
+    "rank": 9,
+    "top1": "distract6",
+    "target_score": 0.023
+   },
+   {
+    "query": "发版编号用下划线连接的样式",
+    "target": "tag",
+    "rank": 4,
+    "top1": "status",
+    "target_score": 0.043
+   },
+   {
+    "query": "软件迭代号的命名规矩",
+    "target": "tag",
+    "rank": 8,
+    "top1": "distract4",
+    "target_score": 0.024
+   }
+  ]
+ },
+ "semantic_mock": {
+  "method": "semantic_scores interface + synonym-expansion MOCK (not a real model)",
+  "n_queries": 36,
+  "n_docs": 18,
+  "recall_at_1": 0.889,
+  "recall_at_3": 1.0,
+  "recall_at_5": 1.0,
+  "miss_rate_at_5": 0.0,
+  "mrr": 0.935,
+  "rows": [
+   {
+    "query": "把截止的那一天按项目规矩写进文件",
+    "target": "date",
+    "rank": 1,
+    "top1": "date",
+    "target_score": 0.214
+   },
+   {
+    "query": "交货日子该怎么排版才合规",
+    "target": "date",
+    "rank": 1,
+    "top1": "date",
+    "target_score": 0.185
+   },
+   {
+    "query": "日历上的某天落纸时用什么样式",
+    "target": "date",
+    "rank": 2,
+    "top1": "name",
+    "target_score": 0.126
+   },
+   {
+    "query": "账上欠的款子落纸时怎么标",
+    "target": "money",
+    "rank": 1,
+    "top1": "money",
+    "target_score": 0.276
+   },
+   {
+    "query": "余额是亏空时该如何呈现数字",
+    "target": "money",
+    "rank": 1,
+    "top1": "money",
+    "target_score": 0.118
+   },
+   {
+    "query": "赤字数额的书写规矩是什么",
+    "target": "money",
+    "rank": 1,
+    "top1": "money",
+    "target_score": 0.159
+   },
+   {
+    "query": "分数只留两位且不进位该怎么办",
+    "target": "truncate",
+    "rank": 1,
+    "top1": "truncate",
+    "target_score": 0.234
+   },
+   {
+    "query": "数值砍掉多余尾数不许凑整",
+    "target": "truncate",
+    "rank": 1,
+    "top1": "truncate",
+    "target_score": 0.172
+   },
+   {
+    "query": "保留两位小数时尾巴直接舍弃",
+    "target": "truncate",
+    "rank": 1,
+    "top1": "truncate",
+    "target_score": 0.305
+   },
+   {
+    "query": "把城市气温表存成文本表格用什么隔开列",
+    "target": "csv",
+    "rank": 2,
+    "top1": "distract6",
+    "target_score": 0.313
+   },
+   {
+    "query": "导出清单时列与列之间放什么符号",
+    "target": "csv",
+    "rank": 3,
+    "top1": "distract3",
+    "target_score": 0.385
+   },
+   {
+    "query": "表头要大写的数据表怎么分隔",
+    "target": "csv",
+    "rank": 3,
+    "top1": "distract6",
+    "target_score": 0.445
+   },
+   {
+    "query": "核验结果为否时该填哪个字母",
+    "target": "boolean",
+    "rank": 1,
+    "top1": "boolean",
+    "target_score": 0.208
+   },
+   {
+    "query": "对错标记用单个字母怎么表示",
+    "target": "boolean",
+    "rank": 1,
+    "top1": "boolean",
+    "target_score": 0.196
+   },
+   {
+    "query": "是否通过的标志位写什么",
+    "target": "boolean",
+    "rank": 1,
+    "top1": "boolean",
+    "target_score": 0.194
+   },
+   {
+    "query": "署名时姓氏要醒目该怎么排",
+    "target": "name",
+    "rank": 1,
+    "top1": "name",
+    "target_score": 0.221
+   },
+   {
+    "query": "作者栏里人名顺序和大小写规矩",
+    "target": "name",
+    "rank": 1,
+    "top1": "name",
+    "target_score": 0.234
+   },
+   {
+    "query": "把人名写成检索目录样式",
+    "target": "name",
+    "rank": 1,
+    "top1": "name",
+    "target_score": 0.317
+   },
+   {
+    "query": "作业跑挂了状态栏填什么代号",
+    "target": "status",
+    "rank": 1,
+    "top1": "status",
+    "target_score": 0.196
+   },
+   {
+    "query": "运行结果异常时用什么编码标注",
+    "target": "status",
+    "rank": 1,
+    "top1": "status",
+    "target_score": 0.134
+   },
+   {
+    "query": "工况标识的前缀规矩",
+    "target": "status",
+    "rank": 1,
+    "top1": "status",
+    "target_score": 0.265
+   },
+   {
+    "query": "这张单子不急, 紧要程度怎么标",
+    "target": "priority",
+    "rank": 1,
+    "top1": "priority",
+    "target_score": 0.411
+   },
+   {
+    "query": "排队次序的等级代码怎么写",
+    "target": "priority",
+    "rank": 1,
+    "top1": "priority",
+    "target_score": 0.426
+   },
+   {
+    "query": "重要性分级用什么字母加数",
+    "target": "priority",
+    "rank": 1,
+    "top1": "priority",
+    "target_score": 0.479
+   },
+   {
+    "query": "这个包有多大, 换算成千字节写多少",
+    "target": "size",
+    "rank": 1,
+    "top1": "size",
+    "target_score": 0.25
+   },
+   {
+    "query": "附件体积按十进制怎么报",
+    "target": "size",
+    "rank": 1,
+    "top1": "size",
+    "target_score": 0.174
+   },
+   {
+    "query": "存储占用量的一位小数写法",
+    "target": "size",
+    "rank": 1,
+    "top1": "size",
+    "target_score": 0.297
+   },
+   {
+    "query": "一共花了六十七分钟怎么记",
+    "target": "duration",
+    "rank": 1,
+    "top1": "duration",
+    "target_score": 0.321
+   },
+   {
+    "query": "耗时一小时多该如何简写",
+    "target": "duration",
+    "rank": 1,
+    "top1": "duration",
+    "target_score": 0.227
+   },
+   {
+    "query": "用时长度的紧凑表示法",
+    "target": "duration",
+    "rank": 1,
+    "top1": "duration",
+    "target_score": 0.249
+   },
+   {
+    "query": "每千次里错四十五次的比率怎么标",
+    "target": "permille",
+    "rank": 1,
+    "top1": "permille",
+    "target_score": 0.231
+   },
+   {
+    "query": "差错占比用千分单位呈现",
+    "target": "permille",
+    "rank": 1,
+    "top1": "permille",
+    "target_score": 0.314
+   },
+   {
+    "query": "不合格率换成千分之几写法",
+    "target": "permille",
+    "rank": 1,
+    "top1": "permille",
+    "target_score": 0.207
+   },
+   {
+    "query": "新版上线的标识串怎么拼",
+    "target": "tag",
+    "rank": 1,
+    "top1": "tag",
+    "target_score": 0.15
+   },
+   {
+    "query": "发版编号用下划线连接的样式",
+    "target": "tag",
+    "rank": 1,
+    "top1": "tag",
+    "target_score": 0.17
+   },
+   {
+    "query": "软件迭代号的命名规矩",
+    "target": "tag",
+    "rank": 1,
+    "top1": "tag",
+    "target_score": 0.225
+   }
+  ]
+ },
+ "not_yet_evidence": "semantic_mock is a hand-written synonym dictionary: it only verifies the semantic_scores interface and dataset ceiling, NOT semantic model quality. Hash numbers are real production-code measurements. bge-m3 numbers pending valid SiliconFlow key.",
+ "siliconflow": {
+  "provider": "SiliconFlow",
+  "model": "BAAI/bge-m3",
+  "status": "connected as custom.siliconflow (bearer surrogate present) but API returned HTTP 401 code 30014 'Token is invalid' on POST /v1/embeddings and GET /v1/models (3 attempts, 2026-12-19); real semantic embedding NOT yet measured - key likely invalid or surrogate not swapped; needs reconnect with a valid key, then rerun same protocol",
+  "fastembed": "local weights download from HuggingFace timed out/blocked after 240s; abandoned per time limit"
+ }
+}

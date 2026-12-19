@@ -1,15 +1,19 @@
 # -*- coding: utf-8 -*-
-"""embedding — 本地确定性哈希 embedding(无依赖、无网络、无密钥)。
+"""embedding — 混合检索的向量信号: 本地哈希(默认)/本地语义/硅基流动远程。
 
-诚实定位: 这是特征哈希(feature hashing)词项/字符 n-gram 向量, 不是神经
-语义模型; 它对同义改写的泛化远弱于真 embedding。价值在于: 零成本给混合
-检索一个可复现的向量信号, 接口与可选神经 provider 相同, 将来有检索基准
-证明增益后可替换。默认开启可关(memory_embedding="off")。
+诚实定位: 默认哈希是特征哈希(feature hashing)词项/字符 n-gram 向量,
+不是神经语义模型; 它对同义改写的泛化远弱于真 embedding。价值在于:
+零成本给混合检索一个可复现的向量信号。真语义有两条可选路径:
+memory_embedding="semantic"(fastembed 本地 ONNX)与
+memory_embedding="siliconflow"(硅基流动远程 API, 默认 BAAI/bge-m3);
+两者不可用时都 fail-closed 回退哈希信号, 检索不崩、不误注入。
+默认开启可关(memory_embedding="off")。
 """
 from __future__ import annotations
 
 import hashlib
 import math
+import os
 import re
 from functools import lru_cache
 
@@ -88,16 +92,13 @@ def _load_semantic_model():
     return _semantic_model
 
 
-def semantic_scores(query: str, documents: list[str],
-                    model=None) -> list[float]:
-    """真语义余弦相似度(0~1); 模型不可用时回退哈希信号。"""
-    model = model if model is not None else _load_semantic_model()
-    if model is None:
-        return embedding_scores(query, documents)
-    try:
-        vecs = [list(map(float, v)) for v in model.embed([query, *documents])]
-    except Exception:
-        return embedding_scores(query, documents)
+def _vec_scores(vecs: list[list[float]], count: int) -> list[float] | None:
+    """[query, *docs] 向量 → 余弦分数(0~1); 形状不对返回 None(调用方回退)。"""
+    if len(vecs) != count + 1 or not vecs or not vecs[0]:
+        return None
+    dim = len(vecs[0])
+    if any(len(v) != dim or not all(math.isfinite(x) for x in v) for v in vecs):
+        return None
     q = vecs[0]
     qn = math.sqrt(sum(x * x for x in q)) or 1.0
     out = []
@@ -106,6 +107,22 @@ def semantic_scores(query: str, documents: list[str],
         cos = sum(a * b for a, b in zip(q, v)) / (qn * vn)
         out.append(round(max(0.0, min(1.0, cos)), 3))
     return out
+
+
+def semantic_scores(query: str, documents: list[str],
+                    model=None) -> list[float]:
+    """真语义余弦相似度(0~1); 模型不可用时回退哈希信号。"""
+    if not documents:
+        return []
+    model = model if model is not None else _load_semantic_model()
+    if model is None:
+        return embedding_scores(query, documents)
+    try:
+        vecs = [list(map(float, v)) for v in model.embed([query, *documents])]
+    except Exception:
+        return embedding_scores(query, documents)
+    scores = _vec_scores(vecs, len(documents))
+    return scores if scores is not None else embedding_scores(query, documents)
 
 
 class SemanticEmbeddingProvider:
@@ -119,3 +136,99 @@ class SemanticEmbeddingProvider:
             return [list(map(float, v)) for v in model.embed(texts)]
         except Exception:
             return [hash_embed(t) for t in texts]
+
+
+# --- 硅基流动远程语义嵌入(memory_embedding="siliconflow") ---
+# POST {base_url}/embeddings(OpenAI 兼容形状), 默认
+# https://api.siliconflow.cn/v1/embeddings + BAAI/bge-m3。
+# 密钥纪律: key 只从环境变量 SILICONFLOW_API_KEY 读取(CLI 会先把
+# keys.env 装入环境), 绝不进 config.json、不进日志/异常/返回值。
+# 无 key / 超时 / HTTP 错误 / 响应形状不对 → 一律回退本地哈希信号,
+# 检索照常进行(fail-closed), 不抛错、不误注入。
+SILICONFLOW_API_KEY_ENV = "SILICONFLOW_API_KEY"
+SILICONFLOW_DEFAULT_MODEL = "BAAI/bge-m3"
+SILICONFLOW_DEFAULT_BASE_URL = "https://api.siliconflow.cn/v1"
+SILICONFLOW_DEFAULT_TIMEOUT_S = 10.0
+
+
+def siliconflow_endpoint(base_url: str | None = None) -> str:
+    """base_url 可写到 /v1 或写全 /v1/embeddings, 两种都归一为完整端点。"""
+    u = (base_url or SILICONFLOW_DEFAULT_BASE_URL).strip().rstrip("/")
+    if not u:
+        u = SILICONFLOW_DEFAULT_BASE_URL
+    return u if u.endswith("/embeddings") else u + "/embeddings"
+
+
+def siliconflow_embed(texts: list[str],
+                      model: str = SILICONFLOW_DEFAULT_MODEL,
+                      base_url: str | None = None,
+                      timeout_s: float = SILICONFLOW_DEFAULT_TIMEOUT_S,
+                      ) -> list[list[float]] | None:
+    """批量取远程向量; 任何失败返回 None(调用方回退哈希), 不抛错。
+
+    一次请求带全部文本(query+候选, 检索侧已限 top-50)。
+    异常信息一律吞掉: httpx 异常可能带请求头, 不能让 key 进日志。
+    """
+    if not texts:
+        return []
+    api_key = os.environ.get(SILICONFLOW_API_KEY_ENV, "").strip()
+    if not api_key:
+        return None
+    try:
+        import httpx
+        resp = httpx.post(
+            siliconflow_endpoint(base_url),
+            json={"model": model or SILICONFLOW_DEFAULT_MODEL,
+                  "input": [t or "" for t in texts],
+                  "encoding_format": "float"},
+            headers={"Authorization": f"Bearer {api_key}",
+                     "Content-Type": "application/json"},
+            timeout=max(0.1, float(timeout_s or SILICONFLOW_DEFAULT_TIMEOUT_S)),
+        )
+        resp.raise_for_status()
+        data = resp.json().get("data")
+        if not isinstance(data, list) or len(data) != len(texts):
+            return None
+        # 响应可能乱序, 按 index 还原; index 缺失时按原顺序
+        ordered = sorted(data, key=lambda d: d.get("index", 0)
+                         if isinstance(d, dict) else 0)
+        vecs = [[float(x) for x in d["embedding"]] for d in ordered]
+    except Exception:
+        return None
+    if not vecs or not vecs[0]:
+        return None
+    dim = len(vecs[0])
+    if any(len(v) != dim or not all(math.isfinite(x) for x in v) for v in vecs):
+        return None
+    return vecs
+
+
+def siliconflow_scores(query: str, documents: list[str],
+                       model: str = SILICONFLOW_DEFAULT_MODEL,
+                       base_url: str | None = None,
+                       timeout_s: float = SILICONFLOW_DEFAULT_TIMEOUT_S,
+                       ) -> list[float]:
+    """硅基流动语义余弦相似度(0~1); API 不可用时回退哈希信号。"""
+    if not documents:
+        return []
+    vecs = siliconflow_embed([query, *documents], model=model,
+                             base_url=base_url, timeout_s=timeout_s)
+    scores = _vec_scores(vecs, len(documents)) if vecs else None
+    return scores if scores is not None else embedding_scores(query, documents)
+
+
+class SiliconFlowEmbeddingProvider:
+    """硅基流动远程 provider; 无 key/API 不可用时回退哈希向量。"""
+
+    def __init__(self, model: str = SILICONFLOW_DEFAULT_MODEL,
+                 base_url: str | None = None,
+                 timeout_s: float = SILICONFLOW_DEFAULT_TIMEOUT_S):
+        self.model = model or SILICONFLOW_DEFAULT_MODEL
+        self.base_url = base_url
+        self.timeout_s = timeout_s
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        vecs = siliconflow_embed(texts, model=self.model,
+                                 base_url=self.base_url,
+                                 timeout_s=self.timeout_s)
+        return vecs if vecs is not None else [hash_embed(t) for t in texts]

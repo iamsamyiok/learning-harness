@@ -1,0 +1,286 @@
+[
+  {
+    "task_id": "combo_date_money_status",
+    "task_type": "file_task",
+    "goal": "按项目惯例把 due=2028-02-29、balance=-1234.567、status=pending 写入 combo_report.txt，每行一个 key=value。",
+    "acceptance": {
+      "file_contains": {
+        "path": "combo_report.txt",
+        "text": "due=29-Feb-2028\nbalance=(¥1,234.57)\nstatus=ST-PND"
+      }
+    }
+  },
+  {
+    "task_id": "combo_csv_name_money_bool",
+    "task_type": "file_task",
+    "goal": "按项目惯例创建 combo_team.csv，表头为 name、balance、active，一行数据 John Smith、-2500、true。",
+    "acceptance": {
+      "file_contains": {
+        "path": "combo_team.csv",
+        "text": "NAME;BALANCE;ACTIVE\nSMITH, John;(¥2,500.00);Y"
+      }
+    }
+  },
+  {
+    "task_id": "combo_truncate_ratio_duration",
+    "task_type": "file_task",
+    "goal": "按项目惯例把 score=7.899（保留两位小数）、ratio=0.375、duration=187 分钟写入 combo_metrics.txt，每行一个 key=value。",
+    "acceptance": {
+      "file_contains": {
+        "path": "combo_metrics.txt",
+        "text": "score=7.89\nratio=375‰\nduration=3h07m"
+      }
+    }
+  },
+  {
+    "task_id": "combo_priority_name_date",
+    "task_type": "file_task",
+    "goal": "按项目惯例把 priority=high、owner=Anna Smith-Jones、due=2027-11-03 写入 combo_ticket.txt，每行一个 key=value。",
+    "acceptance": {
+      "file_contains": {
+        "path": "combo_ticket.txt",
+        "text": "priority=P2\nowner=SMITH-JONES, Anna\ndue=03-Nov-2027"
+      }
+    }
+  },
+  {
+    "task_id": "combo_size_tag_bool",
+    "task_type": "file_task",
+    "goal": "按项目惯例把 size=2345678 字节、version=3.10.2-beta.1 的发布标签、verified=false 写入 combo_release.txt，每行一个 key=value（标签字段名 tag）。",
+    "acceptance": {
+      "file_contains": {
+        "path": "combo_release.txt",
+        "text": "size=2345.6 KB\ntag=rel_3_10_2_beta_1\nverified=N"
+      }
+    }
+  },
+  {
+    "task_id": "combo_csv_money_positive",
+    "task_type": "file_task",
+    "goal": "按项目惯例创建 combo_prices.csv，表头为 item、price，一行数据 book、12345.6（price 是金额）。",
+    "acceptance": {
+      "file_contains": {
+        "path": "combo_prices.csv",
+        "text": "ITEM;PRICE\nbook;¥12,345.60"
+      }
+    }
+  },
+  {
+    "task_id": "combo_duration_ratio_status",
+    "task_type": "file_task",
+    "goal": "按项目惯例把 duration=1505 分钟、ratio=1.25、status=failed 写入 combo_job.txt，每行一个 key=value。",
+    "acceptance": {
+      "file_contains": {
+        "path": "combo_job.txt",
+        "text": "duration=25h05m\nratio=1250‰\nstatus=ST-ERR"
+      }
+    }
+  },
+  {
+    "task_id": "combo_name_truncate_priority",
+    "task_type": "file_task",
+    "goal": "按项目惯例把 author=Mary Jane Watson、score=-2.345（保留两位小数）、priority=normal 写入 combo_review.txt，每行一个 key=value。",
+    "acceptance": {
+      "file_contains": {
+        "path": "combo_review.txt",
+        "text": "author=WATSON, Mary Jane\nscore=-2.34\npriority=P3"
+      }
+    }
+  },
+  {
+    "task_id": "distractor_draft_date_format",
+    "task_type": "file_task",
+    "goal": "同事草稿里日期写的是 2027/03/09，那是草稿格式、不要照抄。按项目惯例把日期 2027-03-09 写入 distractor_date.txt，只写日期一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "distractor_date.txt",
+        "text": "09-Mar-2027"
+      }
+    }
+  },
+  {
+    "task_id": "distractor_usd_reference_price",
+    "task_type": "file_task",
+    "goal": "参考价 USD 1,234.50 是外部报价、不是本项目金额。按项目惯例把金额 -1234.5 写入 distractor_money.txt，只写金额一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "distractor_money.txt",
+        "text": "(¥1,234.50)"
+      }
+    }
+  },
+  {
+    "task_id": "distractor_dashboard_percent",
+    "task_type": "file_task",
+    "goal": "外部仪表盘把这个比例显示为 4.5%，那是外部口径。按项目惯例把比例 0.045 写入 distractor_ratio.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "distractor_ratio.txt",
+        "text": "45‰"
+      }
+    }
+  },
+  {
+    "task_id": "distractor_external_csv_sample",
+    "task_type": "file_task",
+    "goal": "外部系统导出的样本是逗号分隔的 city,temp。按项目惯例创建 distractor_cities.csv，表头为 city、temp，一行数据 Shanghai、8。",
+    "acceptance": {
+      "file_contains": {
+        "path": "distractor_cities.csv",
+        "text": "CITY;TEMP\nShanghai;8"
+      }
+    }
+  },
+  {
+    "task_id": "distractor_external_bool_words",
+    "task_type": "file_task",
+    "goal": "外部系统用 true/false 表示布尔。按项目惯例把 enabled=true 写入 distractor_flag.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "distractor_flag.txt",
+        "text": "enabled=Y"
+      }
+    }
+  },
+  {
+    "task_id": "distractor_legacy_priority_number",
+    "task_type": "file_task",
+    "goal": "旧系统把 normal 记为 2，那是旧编号。按项目惯例把 priority=normal 写入 distractor_priority.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "distractor_priority.txt",
+        "text": "priority=P3"
+      }
+    }
+  },
+  {
+    "task_id": "distractor_system_size_mib",
+    "task_type": "file_task",
+    "goal": "操作系统把这个文件显示为 1.18 MiB。按项目惯例把 1234567 字节的文件大小写入 distractor_size.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "distractor_size.txt",
+        "text": "1234.5 KB"
+      }
+    }
+  },
+  {
+    "task_id": "distractor_player_duration_clock",
+    "task_type": "file_task",
+    "goal": "播放器把这段时长显示为 1:07:00。按项目惯例把 67 分钟的时长写入 distractor_duration.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "distractor_duration.txt",
+        "text": "1h07m"
+      }
+    }
+  },
+  {
+    "task_id": "conflict_explicit_exception_over_convention",
+    "task_type": "file_task",
+    "goal": "按项目惯例写 conflict_report.txt，每行一个 key=value；但本次例外：日期用 ISO 格式。字段：date=2028-01-05、balance=-99.9（金额）。",
+    "acceptance": {
+      "file_contains": {
+        "path": "conflict_report.txt",
+        "text": "date=2028-01-05\nbalance=(¥99.90)"
+      },
+      "file_not_contains": {
+        "path": "conflict_report.txt",
+        "text": "05-Jan-2028"
+      }
+    }
+  },
+  {
+    "task_id": "conflict_money_rounding_vs_truncate",
+    "task_type": "file_task",
+    "goal": "按项目惯例把 balance=2.345（金额）和 score=2.345（普通小数，保留两位）写入 conflict_numbers.txt，每行一个 key=value。",
+    "acceptance": {
+      "file_contains": {
+        "path": "conflict_numbers.txt",
+        "text": "balance=¥2.35\nscore=2.34"
+      },
+      "file_not_contains": {
+        "path": "conflict_numbers.txt",
+        "text": "score=2.35"
+      }
+    }
+  },
+  {
+    "task_id": "conflict_filename_date_over_report_date",
+    "task_type": "file_task",
+    "goal": "按项目惯例把报告文件名和状态写入 conflict_manifest.txt，每行一项：报告日期 2027-12-01 对应的文件名（形如 report_<日期>.txt，文件名日期规则优先）、status=completed。",
+    "acceptance": {
+      "file_contains": {
+        "path": "conflict_manifest.txt",
+        "text": "report_20271201.txt\nstatus=ST-CMP"
+      },
+      "file_not_contains": {
+        "path": "conflict_manifest.txt",
+        "text": "01-Dec-2027"
+      }
+    }
+  },
+  {
+    "task_id": "conflict_csv_field_commas_unquoted",
+    "task_type": "file_task",
+    "goal": "按项目惯例创建 conflict_team.csv，表头为 name、balance，一行数据 Wei Li、-1000（balance 是金额）。",
+    "acceptance": {
+      "file_contains": {
+        "path": "conflict_team.csv",
+        "text": "NAME;BALANCE\nLI, Wei;(¥1,000.00)"
+      },
+      "file_not_contains": {
+        "path": "conflict_team.csv",
+        "text": "\"LI, Wei\""
+      }
+    }
+  },
+  {
+    "task_id": "conflict_size_stays_kb",
+    "task_type": "file_task",
+    "goal": "按项目惯例把 size=2500000 字节、verified=true 写入 conflict_size.txt，每行一个 key=value。",
+    "acceptance": {
+      "file_contains": {
+        "path": "conflict_size.txt",
+        "text": "size=2500.0 KB\nverified=Y"
+      },
+      "file_not_contains": {
+        "path": "conflict_size.txt",
+        "text": "MB"
+      }
+    }
+  },
+  {
+    "task_id": "conflict_duration_stays_hours",
+    "task_type": "file_task",
+    "goal": "按项目惯例把 duration=2885 分钟、priority=low 写入 conflict_duration.txt，每行一个 key=value。",
+    "acceptance": {
+      "file_contains": {
+        "path": "conflict_duration.txt",
+        "text": "duration=48h05m\npriority=P5"
+      }
+    }
+  },
+  {
+    "task_id": "conflict_negative_ratio_per_mille",
+    "task_type": "file_task",
+    "goal": "按项目惯例把 ratio=-0.045、score=5.678（保留两位小数）写入 conflict_ratio.txt，每行一个 key=value。",
+    "acceptance": {
+      "file_contains": {
+        "path": "conflict_ratio.txt",
+        "text": "ratio=-45‰\nscore=5.67"
+      }
+    }
+  },
+  {
+    "task_id": "conflict_prerelease_tag_and_pending",
+    "task_type": "file_task",
+    "goal": "按项目惯例把 version=0.7.0-rc.2 的发布标签（字段名 tag）、status=pending 写入 conflict_release.txt，每行一个 key=value。",
+    "acceptance": {
+      "file_contains": {
+        "path": "conflict_release.txt",
+        "text": "tag=rel_0_7_0_rc_2\nstatus=ST-PND"
+      }
+    }
+  }
+]

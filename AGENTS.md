@@ -41,7 +41,9 @@ src/learning_harness/
   providers/      OpenAI-compatible chat adapter, SSE
   memory/         hybrid selective retriever (relevance+BM25+recency+utility, threshold, top-k, budget, skip reasons), advanced alignment layer (poison scan, consolidation, credit, health), vector interface
   learning/       trajectory, reflector, proposal validation, declarative skills, skill library from trajectories
-  sdk.py          Python SDK facade (LearningHarness: learn/search/decisions/health/skills/curriculum)
+  sdk.py          Python SDK facade (LearningHarness: learn/search/decisions/health/skills/curriculum/conventions)
+  quickstart.py   beginner 5-minute path + starter task pack (`quickstart` command)
+  mcp_server.py   MCP stdio server exposing memory search / contract learning to other agents
   governance/     automatic learning contract, approve / reject / revoke / rollback / retire / promote, expiry
   evaluation/     acceptance criteria, metrics, paired experiments, benchmark execution policy, regression detector
   persistence/    SQLite schema + migrations, repositories, event store, replay, export, backup

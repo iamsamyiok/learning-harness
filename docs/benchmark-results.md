@@ -1,6 +1,6 @@
 # Benchmark results
 
-**Published results: Experiments 1–3 hit the ceiling (no detectable effect — task sets too easy for the models tested). Experiment 4 (2026-12-18, convention transfer) is the first with a measurable effect: baseline 0/60, candidate 24/60, verdict `初步有效(通过率 +40%)` — preliminarily effective for convention transfer on one model; a public effectiveness claim still needs a second model.** One-page summary: [learning report card](learning-report-card.md).
+**Published results: Experiments 1–3 hit the ceiling. Experiment 4 (convention transfer, Hy4-flash) was the first measurable effect (0/60 → 24/60); Experiment 6 reproduced it on a second model (Ark deepseek-v4-flash, 0/60 → 53/60); Experiment 7 retested after M2 retrieval + memory authority grading (0/60 → 56/60, verdict `初步有效(通过率 +93%)`), and L1 is the first real longitudinal curve (baseline 0/12 → candidate 10/12, 12/12, 12/12 → retention 12/12 after distractors). Preliminarily effective for convention transfer on two models; no general-reasoning claim.** One-page summary: [learning report card](learning-report-card.md).
 
 ## Experiment 1 — 2026-12-12
 
@@ -250,12 +250,14 @@ and the paired log beside it.
 
 ## What would make the next experiment informative
 
-Updated after Experiment 4 — listed so that the next person does not rediscover it.
+Updated after Experiments 6–7 and L1 — listed so that the next person does not rediscover it.
 
-1. **A second model** reproducing the convention-transfer gain (required before any public effectiveness claim).
-2. **Selective retrieval**: relevance saturates for same-task-type memories, so high-utility memories crowd out the relevant one (20/36 candidate failures in Experiment 4). Inject only when the task touches what the memory talks about.
+1. ~~A second model~~ — done (Experiment 6), retested after M2 + authority grading (Experiment 7).
+2. ~~Selective retrieval~~ — M2 fix retested: retrieval miss 0 in Experiment 7, avg injected ≈2.4/run.
 3. **Harder transfer variants**: conventions that must compose, or transfer under distractor conventions, to test whether the gain survives interference.
 4. **More repeats** for tighter intervals on per-task rates (n=5 per task is coarse).
+5. **Real semantic embedding numbers** (SiliconFlow `BAAI/bge-m3` once a valid key is connected) against the hash miss rate@5 of 0.611 on paraphrases.
+6. **Long-gap forgetting**: retention days later, not minutes after distractors (L1 is a short-gap probe).
 
 
 ## Experiment 6 — 2026-12-19 (Volcengine Ark, deepseek-v4-flash, convention transfer, second model)
@@ -289,6 +291,80 @@ convention-transfer learning, reproduced on two models". It still does
 not show general reasoning improvement. Sanitized record:
 [`benchmarks/records/2026-12-19-ark-deepseek-v4-flash-convention-transfer.json`](../benchmarks/records/2026-12-19-ark-deepseek-v4-flash-convention-transfer.json).
 
+
+## Experiment 7 — 2026-12-19 (Ark deepseek-v4-flash, retest after M2 retrieval + memory authority grading)
+
+Same preregistered protocol on code `97f22ea` (PR #19): fresh empty memory,
+12 seed tasks once, 12 transfer tasks × 5 × 2 = 120 paired runs, memory
+frozen during the paired phase. Thinking disabled explicitly
+(`thinking:{type:disabled}`, disclosed; the Experiment 6 run used the
+channel default), temperature 0.2, `max_tokens` 4096, hash embedding.
+
+```text
+无记忆(baseline): 通过 0/60 · 平均 12087.7 ms · 平均 prompt tokens 5732.9
+有记忆(candidate): 通过 56/60 · 平均 6959.9 ms · 平均 prompt tokens 4098.0
+样本量: 60
+结论: 初步有效(通过率 +93%)
+```
+
+| Item | Value |
+|---|---|
+| Seed | 12/12 verified (Experiment 6: 11/12, boolean seed failed) |
+| Memories before paired | 14 total, 13 injectable (active 5 / monitored 8 / superseded 1) |
+| Candidate injecting ≥1 | 60/60, avg ≈2.4 memories/run (Experiment 6: ≈4.9); provider errors 0/0, `valid: true` |
+| Candidate failures | only `transfer_status_code` 1/5; all other 11 tasks 5/5 (truncate and boolean, the Experiment 6 failures, now 5/5 each) |
+| Contract disposition | 8 trial memories auto-promoted |
+
+**Failure attribution:** the 4 failures are injected-but-not-followed — the
+status convention memory was injected in all 5 runs, but its title/content
+foreground `completed -> ST-CMP` and mention `failed -> ST-ERR` only
+parenthetically; the model applied it once. Retrieval miss: 0. The +3 runs
+over Experiment 6 (53 → 56) partly reflect the complete seed, not retrieval
+alone; no significance claim on the difference. Record:
+[`benchmarks/records/2026-12-19-ark-retest-authority.json`](../benchmarks/records/2026-12-19-ark-retest-authority.json).
+
+## L1 — 2026-12-19 (Ark deepseek-v4-flash, first longitudinal curve)
+
+Fresh empty memory; seed 12 (12/12 verified) → baseline round (no memory)
+→ candidate rounds r1–r3 (memory + learning on, memory evolves) → 6
+distractor tasks (learning off, 4/6 passed) → retention round (memory,
+learning off). 78 model-driven runs, n=12 tasks/round, provider errors
+0/0, `valid: true`, thinking disabled (disclosed).
+
+```text
+[baseline r0]  通过 0/12 (0%)   · 平均注入 0.0 条  · 平均 prompt tokens 5656.2
+[candidate r1] 通过 10/12 (83%) · 平均注入 4.17 条 · 平均 prompt tokens 4837.9
+[candidate r2] 通过 12/12 (100%) · 平均注入 3.75 条 · 平均 prompt tokens 4038.2
+[candidate r3] 通过 12/12 (100%) · 平均注入 3.75 条 · 平均 prompt tokens 4207.3
+[retention r4] 通过 12/12 (100%) · 平均注入 3.83 条 · 平均 prompt tokens 4583.2
+sample efficiency: rounds_to_stable=1 rounds_to_half=1 peak=1.0
+遗忘率: absolute_drop_vs_last=0.0, relative_drop_vs_peak=0.0
+负迁移(末轮): paired=12, negative=0, positive=12, negative_transfer_rate=0.0
+```
+
+Sample efficiency: stable (≥80 % for 2 rounds) from round 1; mean pass
+rate (AUC) 0.944. Forgetting 0 and negative transfer 0 **on this probe** —
+retention was minutes later after 6 distractors, not days later, so this
+does not show long-term retention. The curve is descriptive (memory
+evolves between rounds), not causal evidence of paired-experiment
+strength. Record:
+[`benchmarks/records/2026-12-19-ark-longitudinal.json`](../benchmarks/records/2026-12-19-ark-longitudinal.json).
+
+## Embedding paraphrase recall — 2026-12-19 (hash measured; semantic pending)
+
+12 convention docs + 6 distractor docs, 36 hand-written paraphrase queries
+(synonym wording avoiding doc keywords), rank of the target doc. Hash
+embedding (production default, real measurement): recall@1 0.167,
+recall@5 0.389, **miss rate@5 0.611**, MRR 0.304 — hash vectors largely
+miss synonym paraphrases, which is the case for a real semantic model.
+The semantic interface was exercised with a synonym-expansion **mock**
+(recall@5 1.0), which only verifies the interface and dataset ceiling,
+not model quality. Real semantic measurement is pending: fastembed local
+weights could not be downloaded (HuggingFace timeout/block, abandoned),
+and SiliconFlow `BAAI/bge-m3` is connected but the API returned
+`401 Token is invalid`, so no bge-m3 numbers exist yet; rerun the same
+protocol once a valid key is connected. Record:
+[`benchmarks/records/2026-12-19-embedding-paraphrase-recall.json`](../benchmarks/records/2026-12-19-embedding-paraphrase-recall.json).
 
 ## How to run the experiment
 

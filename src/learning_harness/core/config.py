@@ -28,6 +28,8 @@ PRESETS: dict[str, dict] = {
         "model_name": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
         "key_env": "MODELSCOPE_API_TOKEN",
         "key_hint": "modelscope.cn → 登录 → 头像/账号菜单 → 访问令牌(Access Token)",
+        "thinking": "auto",
+        "thinking_note": "thinking=auto(渠道默认); 思考型模型生成大文件超时时改 --thinking disabled",
     },
     "openrouter": {
         "label": "OpenRouter(免费模型池)",
@@ -35,6 +37,8 @@ PRESETS: dict[str, dict] = {
         "model_name": "nvidia/nemotron-3-ultra-550b-a55b:free",
         "key_env": "OPENROUTER_API_KEY",
         "key_hint": "openrouter.ai → 注册 → 右上角头像 → Keys → Create Key",
+        "thinking": "auto",
+        "thinking_note": "thinking=auto(免费模型池默认); 个别思考型模型超时时改 --thinking disabled",
     },
     "ark": {
         "label": "火山引擎 Agent Plan(付费, 深思考质量档)",
@@ -43,6 +47,8 @@ PRESETS: dict[str, dict] = {
         "model_name": "doubao-seed-2.1-turbo",
         "key_env": "ARK_API_KEY",
         "key_hint": "console.volcengine.com → Agent Plan → API Key(国内直连无需代理)",
+        "thinking": "auto",
+        "thinking_note": "thinking=auto(深思考质量档默认开启思考); 只求快/生成大文件超时时改 --thinking disabled",
     },
 }
 
@@ -190,7 +196,14 @@ class HarnessConfig(BaseModel):
     # 把 top_k 填满无关记忆(2026-12-17 AMD Hy4-flash 实测), 故默认 0.45。
     memory_min_relevance: float = 0.45
     language: str = "zh"                  # 界面语言 zh | en(核心文案; --lang/环境变量优先)
-    memory_embedding: str = "hash"        # hash=本地哈希 | semantic=本地语义模型(可选依赖) | off
+    # hash=本地哈希(默认) | semantic=本地语义模型(fastembed 可选依赖)
+    # | siliconflow=硅基流动远程语义(BAAI/bge-m3, key 只读环境变量
+    #   SILICONFLOW_API_KEY, 不可用时回退哈希) | off
+    memory_embedding: str = "hash"
+    memory_embedding_model: str = "BAAI/bge-m3"   # siliconflow 模型名(可改)
+    # siliconflow base_url(可改): 写到 /v1 即可, 也可写全 /v1/embeddings
+    memory_embedding_base_url: str = "https://api.siliconflow.cn/v1"
+    memory_embedding_timeout_s: float = 10.0      # siliconflow 请求超时(秒), 超时回退哈希
     core_memory_budget_chars: int = 1000  # core 常驻记忆块预算(仅 active 且 scope.core)
     reflection_enabled: bool = True
     reflection_max_calls: int = 3
@@ -252,9 +265,25 @@ class HarnessConfig(BaseModel):
     @field_validator("memory_embedding")
     @classmethod
     def validate_memory_embedding(cls, value: str) -> str:
-        if value not in ("hash", "semantic", "off"):
-            raise ValueError("memory_embedding 必须是 hash | semantic | off")
+        if value not in ("hash", "semantic", "siliconflow", "off"):
+            raise ValueError(
+                "memory_embedding 必须是 hash | semantic | siliconflow | off")
         return value
+
+    @field_validator("memory_embedding_model", "memory_embedding_base_url")
+    @classmethod
+    def validate_memory_embedding_target(cls, value: str) -> str:
+        v = (value or "").strip()
+        if not v:
+            raise ValueError("memory_embedding_model/base_url 不能为空")
+        return v.rstrip("/") if v.startswith(("http://", "https://")) else v
+
+    @field_validator("memory_embedding_timeout_s")
+    @classmethod
+    def validate_memory_embedding_timeout(cls, value: float) -> float:
+        if not 0.1 <= float(value) <= 120.0:
+            raise ValueError("memory_embedding_timeout_s 必须在 0.1~120 之间")
+        return float(value)
 
     @field_validator("approval_policy")
     @classmethod

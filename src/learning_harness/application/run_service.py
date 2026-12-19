@@ -163,6 +163,9 @@ class Harness:
                                    top_k=cfg.memory_top_k,
                                    namespace=getattr(cfg, "memory_namespace", "default"),
                                    embedding_mode=getattr(cfg, "memory_embedding", "hash"),
+                                   embedding_model=getattr(cfg, "memory_embedding_model", "BAAI/bge-m3"),
+                                   embedding_base_url=getattr(cfg, "memory_embedding_base_url", "https://api.siliconflow.cn/v1"),
+                                   embedding_timeout_s=getattr(cfg, "memory_embedding_timeout_s", 10.0),
                                    core_budget_chars=getattr(cfg, "core_memory_budget_chars", 1000))
         self.governance = GovernanceService(
             self.proposals, self.memory, self.approvals,

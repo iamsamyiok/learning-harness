@@ -1,0 +1,408 @@
+{
+ "experiment": "convention-transfer retest after M2 retrieval + memory authority grading (PR #19, 97f22ea)",
+ "date": "2026-12-19",
+ "provider": "Volcengine Ark",
+ "model": "deepseek-v4-flash",
+ "model_echo": "deepseek-v4-flash-ga-260731",
+ "conditions": "temperature 0.2, max_tokens 4096, thinking disabled explicitly (thinking:{type:disabled}; probe reasoning_tokens=0), local surrogate proxy, memory_embedding=hash",
+ "protocol": "same preregistered protocol: fresh empty memory, 12 seed tasks once, then 12 transfer tasks x5 x2 conditions=120 paired runs, memory frozen during paired phase, gap 2s",
+ "seed": {
+  "passed": 12,
+  "total": 12,
+  "per_task": {
+   "seed_date_format": true,
+   "seed_money_negative": true,
+   "seed_truncate_decimal": true,
+   "seed_csv_semicolon": true,
+   "seed_boolean_yn": true,
+   "seed_name_format": true,
+   "seed_status_code": true,
+   "seed_priority_code": true,
+   "seed_file_size_kb": true,
+   "seed_duration_format": true,
+   "seed_per_mille": true,
+   "seed_release_tag": true
+  }
+ },
+ "memories_before_paired": {
+  "total": 14,
+  "by_status": {
+   "monitored": 8,
+   "active": 5,
+   "superseded": 1
+  },
+  "injectable": 13,
+  "titles": [
+   "版本发布标签格式惯例",
+   "比例使用千分比表示",
+   "Output only a single valid action JSON without extra text",
+   "Duration format HhMMm with zero-padded minutes",
+   "文件大小十进制 KB 表示惯例",
+   "Priority level to P-number mapping",
+   "Project status code mapping: completed -> ST-CMP",
+   "English name format: FAMILY, Given (family name all caps)",
+   "Boolean values written as Y/N in project files",
+   "CSV files use semicolon delimiter and uppercase headers",
+   "按向零截断保留两位小数并写入文件",
+   "小数保留两位时向零截断，不四舍五入",
+   "Money formatting convention for file tasks",
+   "Report dates use DD-Mon-YYYY format"
+  ]
+ },
+ "paired": {
+  "report": {
+   "baseline": {
+    "total": 60,
+    "evaluated": 60,
+    "unverified": 60,
+    "verified": 0,
+    "verified_rate": 0.0,
+    "repeat_errors": {},
+    "avg_latency_ms": 12087.7,
+    "avg_prompt_tokens": 5732.9,
+    "total_prompt_tokens": 343976,
+    "avg_completion_tokens": 309.5,
+    "memory_injected_runs": 0,
+    "cached_tokens": "unknown",
+    "cost_usd": "unknown"
+   },
+   "candidate": {
+    "total": 60,
+    "evaluated": 60,
+    "unverified": 4,
+    "verified": 56,
+    "verified_rate": 0.933,
+    "repeat_errors": {},
+    "avg_latency_ms": 6959.9,
+    "avg_prompt_tokens": 4098.0,
+    "total_prompt_tokens": 245880,
+    "avg_completion_tokens": 131.9,
+    "memory_injected_runs": 60,
+    "cached_tokens": "unknown",
+    "cost_usd": "unknown"
+   },
+   "sample_size": 60,
+   "verdict": "初步有效(通过率 +93%)",
+   "delta": 0.933,
+   "longitudinal": {
+    "baseline": {
+     "buckets": [
+      {
+       "bucket": 0,
+       "n": 5,
+       "pass_rate": 0.0,
+       "avg_prompt_tokens": 4178.2,
+       "memory_injected_runs": 0
+      },
+      {
+       "bucket": 1,
+       "n": 5,
+       "pass_rate": 0.0,
+       "avg_prompt_tokens": 5626.2,
+       "memory_injected_runs": 0
+      },
+      {
+       "bucket": 2,
+       "n": 5,
+       "pass_rate": 0.0,
+       "avg_prompt_tokens": 6342.2,
+       "memory_injected_runs": 0
+      },
+      {
+       "bucket": 3,
+       "n": 5,
+       "pass_rate": 0.0,
+       "avg_prompt_tokens": 8019.4,
+       "memory_injected_runs": 0
+      },
+      {
+       "bucket": 4,
+       "n": 5,
+       "pass_rate": 0.0,
+       "avg_prompt_tokens": 7157.6,
+       "memory_injected_runs": 0
+      },
+      {
+       "bucket": 5,
+       "n": 5,
+       "pass_rate": 0.0,
+       "avg_prompt_tokens": 4951.2,
+       "memory_injected_runs": 0
+      },
+      {
+       "bucket": 6,
+       "n": 5,
+       "pass_rate": 0.0,
+       "avg_prompt_tokens": 5242.6,
+       "memory_injected_runs": 0
+      },
+      {
+       "bucket": 7,
+       "n": 5,
+       "pass_rate": 0.0,
+       "avg_prompt_tokens": 3807.0,
+       "memory_injected_runs": 0
+      },
+      {
+       "bucket": 8,
+       "n": 5,
+       "pass_rate": 0.0,
+       "avg_prompt_tokens": 4120.8,
+       "memory_injected_runs": 0
+      },
+      {
+       "bucket": 9,
+       "n": 5,
+       "pass_rate": 0.0,
+       "avg_prompt_tokens": 6350.2,
+       "memory_injected_runs": 0
+      },
+      {
+       "bucket": 10,
+       "n": 5,
+       "pass_rate": 0.0,
+       "avg_prompt_tokens": 4822.2,
+       "memory_injected_runs": 0
+      },
+      {
+       "bucket": 11,
+       "n": 5,
+       "pass_rate": 0.0,
+       "avg_prompt_tokens": 8177.6,
+       "memory_injected_runs": 0
+      }
+     ],
+     "by_task_type": {
+      "file_task": {
+       "n": 60,
+       "passed": 0,
+       "pass_rate": 0.0
+      }
+     },
+     "pass_rate_trend_first_to_last": 0.0,
+     "evaluated_runs": 60,
+     "note": "纵向描述指标; 无配对对照时不构成学习收益的因果证据"
+    },
+    "candidate": {
+     "buckets": [
+      {
+       "bucket": 0,
+       "n": 5,
+       "pass_rate": 1.0,
+       "avg_prompt_tokens": 3604.2,
+       "memory_injected_runs": 5
+      },
+      {
+       "bucket": 1,
+       "n": 5,
+       "pass_rate": 1.0,
+       "avg_prompt_tokens": 3642.6,
+       "memory_injected_runs": 5
+      },
+      {
+       "bucket": 2,
+       "n": 5,
+       "pass_rate": 1.0,
+       "avg_prompt_tokens": 6798.6,
+       "memory_injected_runs": 5
+      },
+      {
+       "bucket": 3,
+       "n": 5,
+       "pass_rate": 1.0,
+       "avg_prompt_tokens": 3930.4,
+       "memory_injected_runs": 5
+      },
+      {
+       "bucket": 4,
+       "n": 5,
+       "pass_rate": 1.0,
+       "avg_prompt_tokens": 3587.2,
+       "memory_injected_runs": 5
+      },
+      {
+       "bucket": 5,
+       "n": 5,
+       "pass_rate": 1.0,
+       "avg_prompt_tokens": 4197.8,
+       "memory_injected_runs": 5
+      },
+      {
+       "bucket": 6,
+       "n": 5,
+       "pass_rate": 0.2,
+       "avg_prompt_tokens": 4200.4,
+       "memory_injected_runs": 5
+      },
+      {
+       "bucket": 7,
+       "n": 5,
+       "pass_rate": 1.0,
+       "avg_prompt_tokens": 3558.8,
+       "memory_injected_runs": 5
+      },
+      {
+       "bucket": 8,
+       "n": 5,
+       "pass_rate": 1.0,
+       "avg_prompt_tokens": 3449.6,
+       "memory_injected_runs": 5
+      },
+      {
+       "bucket": 9,
+       "n": 5,
+       "pass_rate": 1.0,
+       "avg_prompt_tokens": 4595.8,
+       "memory_injected_runs": 5
+      },
+      {
+       "bucket": 10,
+       "n": 5,
+       "pass_rate": 1.0,
+       "avg_prompt_tokens": 3582.4,
+       "memory_injected_runs": 5
+      },
+      {
+       "bucket": 11,
+       "n": 5,
+       "pass_rate": 1.0,
+       "avg_prompt_tokens": 4028.2,
+       "memory_injected_runs": 5
+      }
+     ],
+     "by_task_type": {
+      "file_task": {
+       "n": 60,
+       "passed": 56,
+       "pass_rate": 0.933
+      }
+     },
+     "pass_rate_trend_first_to_last": 0.0,
+     "evaluated_runs": 60,
+     "note": "纵向描述指标; 无配对对照时不构成学习收益的因果证据"
+    }
+   },
+   "conditions": "同一基准任务集 / 同一模型与参数 / 每任务独立工作区 / 候选组注入 active+试用记忆",
+   "negative_cases": [
+    "transfer_status_code"
+   ]
+  },
+  "per_task": {
+   "transfer_priority_code": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_file_size_kb": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_name_format": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_date_format": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_money_negative": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_truncate_decimal": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_per_mille": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_duration_format": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_release_tag": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_status_code": {
+    "baseline_pass": 0,
+    "candidate_pass": 1
+   },
+   "transfer_csv_semicolon": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   },
+   "transfer_boolean_yn": {
+    "baseline_pass": 0,
+    "candidate_pass": 5
+   }
+  },
+  "valid": true,
+  "provider_errors": {
+   "retried_then_ok": 0,
+   "unresolved": 0
+  },
+  "candidate_injected_counts": {
+   "2": 35,
+   "5": 5,
+   "4": 5,
+   "3": 10,
+   "1": 5
+  },
+  "contract_disposition": [
+   {
+    "memory_item_id": "mem_02491b7283e94ba5957d",
+    "action": "promoted",
+    "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+   },
+   {
+    "memory_item_id": "mem_0af611fad33d4aacace4",
+    "action": "promoted",
+    "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+   },
+   {
+    "memory_item_id": "mem_16fb507c1691412d842e",
+    "action": "promoted",
+    "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+   },
+   {
+    "memory_item_id": "mem_52cf1b83e0474d6fa238",
+    "action": "promoted",
+    "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+   },
+   {
+    "memory_item_id": "mem_80203e82fca14b5eb10a",
+    "action": "promoted",
+    "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+   },
+   {
+    "memory_item_id": "mem_9fe265152545495b8d82",
+    "action": "promoted",
+    "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+   },
+   {
+    "memory_item_id": "mem_eba8cfb9a53e401cb5f4",
+    "action": "promoted",
+    "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+   },
+   {
+    "memory_item_id": "mem_f01787eaf7724bff8780",
+    "action": "promoted",
+    "reason_code": "CONTRACT_BENCHMARK_PROMOTED"
+   }
+  ]
+ },
+ "comparison_previous_ark_run": {
+  "baseline": "0/60",
+  "candidate": "53/60",
+  "verdict": "初步有效(通过率 +88%)",
+  "this_run": {
+   "baseline": "0/60",
+   "candidate": "56/60",
+   "verdict": "初步有效(通过率 +93%)"
+  },
+  "note": "candidate +3 runs vs previous Ark run; seed 12/12 this time vs 11/12 before (boolean seed passed), so part of the gain is seed completeness, not retrieval alone; single retest, no significance claim on the +3"
+ },
+ "failure_attribution": "candidate failures 4, all transfer_status_code (1/5): own convention memory injected in all 5 runs but model did not apply the parenthetical failed->ST-ERR mapping (memory title/content foreground completed->ST-CMP) = injected-but-not-followed / weak salience; retrieval miss 0 (every candidate run injected >=1, avg ~2.4 vs ~4.9 previously); no provider errors. Previously failing truncate (0/5) and boolean (3/5) now 5/5 each.",
+ "conclusion_boundary": "Retest reproduces and slightly exceeds the previous Ark result (0/60 -> 56/60, +93%) with M2 retrieval + authority grading; licenses preliminarily-effective convention-transfer claim; does not show general reasoning improvement. Thinking-disabled condition differs from the earlier Ark run's auto setting and is disclosed."
+}

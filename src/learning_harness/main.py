@@ -2,6 +2,7 @@
 """main — learning-harness 命令行入口。
 
     learning-harness setup                 第一次使用: 选渠道、填免费 Key
+    learning-harness quickstart            5 分钟跑通第一个 verified 任务的路径与示例包
     learning-harness run "你的任务"           执行任务(自动反思, 学习合同自动判定发布/拒绝)
     learning-harness proposals                查看学习候选的自动决定与原因码
     learning-harness approve <id>             (可选人工干预) 手动发布候选为记忆
@@ -124,10 +125,13 @@ def cmd_setup(args) -> None:
     if args.preset:
         preset_id = args.preset
     else:
-        print("  1) " + PRESETS["modelscope"]["label"])
-        print("  2) " + PRESETS["openrouter"]["label"])
-        print("  3) 自定义 OpenAI 兼容接口")
-        print("  4) " + PRESETS["ark"]["label"])
+        print("  1) " + PRESETS["modelscope"]["label"]
+              + " — " + PRESETS["modelscope"].get("thinking_note", ""))
+        print("  2) " + PRESETS["openrouter"]["label"]
+              + " — " + PRESETS["openrouter"].get("thinking_note", ""))
+        print("  3) 自定义 OpenAI 兼容接口(thinking 默认 auto, 可加 --thinking disabled/enabled)")
+        print("  4) " + PRESETS["ark"]["label"]
+              + " — " + PRESETS["ark"].get("thinking_note", ""))
         choice = input("选择 [1/2/3/4, 回车=1]: ").strip() or "1"
         preset_id = {"1": "modelscope", "2": "openrouter", "3": "custom",
                      "4": "ark"}.get(choice, "modelscope")
@@ -170,8 +174,87 @@ def cmd_setup(args) -> None:
     os.environ[preset["key_env"]] = key
     print(f"\n{OK} 密钥已写入 {keys_path()} (变量名 {preset['key_env']})")
     print(f"{OK} 配置已写入 {saved}")
-    print(f"{OK} 工作区: {cfg.workspace_root}\n")
+    print(f"{OK} 工作区: {cfg.workspace_root}")
+    from .quickstart import THINKING_NOTES
+    print(f"  {THINKING_NOTES.get(provider.thinking, THINKING_NOTES['auto'])}")
+    print("下一步: learning-harness quickstart  # 5 分钟跑通第一个 verified 任务\n")
     cmd_doctor(args)
+
+
+
+# ── quickstart / mcp-server / conventions ──
+def cmd_quickstart(args) -> None:
+    """小白路径: 打印 5 分钟跑通第一个 verified 任务的步骤; --write 写示例包。"""
+    from .quickstart import quickstart_plan, write_quickstart_pack
+    write_dir = args.write or "./lh-quickstart"
+    plan = quickstart_plan(write_dir)
+    result = write_quickstart_pack(args.write, force=args.force) if args.write else None
+    if args.json:
+        print(json.dumps({"plan": plan, "written": result},
+                         ensure_ascii=False, indent=2))
+        return
+    print("═══ 5 分钟跑通第一个 verified 任务 ═══")
+    for step in plan["steps"]:
+        print(f"\n{step['step']}. {step['title']}")
+        print(f"   {step['command']}")
+        if step.get("note"):
+            print(f"   ({step['note']})")
+    if result:
+        for path in result["written"]:
+            print(f"{OK} 已写入 {path}")
+        for path in result["skipped"]:
+            print(f"{WARN} 已存在未覆盖 {path}(加 --force 才覆盖)")
+    else:
+        print("\n示例任务包还没写出: 加 --write ./lh-quickstart 写出验收文件。")
+
+
+def cmd_mcp_server(args) -> None:
+    """MCP stdio 服务器: 把记忆检索/学习合同暴露给其它 Agent(见 mcp_server.py)。"""
+    from .mcp_server import serve_stdio
+    cfg = _cfg(args)
+    data_dir = args.data_dir or cfg.resolved_data_dir()
+    namespace = args.namespace or cfg.memory_namespace
+    print(f"learning-harness MCP server (stdio) · data_dir={data_dir} "
+          f"· namespace={namespace}", file=sys.stderr)
+    serve_stdio(data_dir=data_dir, namespace=namespace, embedding_kwargs={
+        "embedding_mode": cfg.memory_embedding,
+        "embedding_model": cfg.memory_embedding_model,
+        "embedding_base_url": cfg.memory_embedding_base_url,
+        "embedding_timeout_s": cfg.memory_embedding_timeout_s})
+
+
+def cmd_conventions(args) -> None:
+    """团队惯例库导出/导入: 导入默认 dry-run, --confirm 后仍过学习合同进试用。"""
+    from .sdk import LearningHarness
+    cfg = _cfg(args)
+    with LearningHarness(data_dir=cfg.resolved_data_dir(),
+                         namespace=cfg.memory_namespace) as lh:
+        if args.action == "export":
+            lib = lh.export_conventions()
+            text = json.dumps(lib, ensure_ascii=False, indent=2) + "\n"
+            if args.out:
+                with open(args.out, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(text)
+                print(f"{OK} 已导出 {len(lib['items'])} 条团队惯例 → {args.out}"
+                      "(已脱敏; 导入方从 E1 试用重新开始)")
+            else:
+                print(text, end="")
+            return
+        if not args.file:
+            _fail("conventions import 需要 --file 惯例库 JSON 文件")
+        data = json.load(open(args.file, encoding="utf-8"))
+        out = lh.import_conventions(data, confirm=args.confirm)
+        for r in out["results"]:
+            codes = ",".join(r.get("reason_codes") or [])
+            print(f"  [{r['status']}] {r.get('title', '')}"
+                  + (f" ({codes})" if codes else ""))
+        if not args.confirm:
+            print(f"{WARN} dry-run: 共 {out['total']} 条, 未发布任何记忆。"
+                  "确认无误后加 --confirm 导入(仍过学习合同, 进 E1 试用)。")
+        else:
+            admitted = sum(r["status"] == "monitored" for r in out["results"])
+            print(f"{OK} 导入完成: {admitted}/{out['total']} 条进入试用记忆, "
+                  "其余被合同拒绝(原因码见上)。")
 
 
 # ── doctor ──
@@ -916,6 +999,7 @@ A local agent harness whose learning is governed by an automatic contract — no
 
 第一次使用 / first time:
   learning-harness setup            选渠道、填免费 Key、指定工作区 (pick a provider, paste a free key)
+  learning-harness quickstart       5 分钟跑通第一个 verified 任务 (first verified task in 5 minutes)
   learning-harness doctor           自检 (check config / key / model / workspace)
   learning-harness run "你的任务"    执行一个任务 (run a task; it reflects and files learning candidates)
   learning-harness proposals        查看学习候选的自动决定与原因码 (contract decisions + reason codes)
@@ -942,6 +1026,26 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp.add_argument("--thinking", choices=["auto", "disabled", "enabled"],
                     help="思考模式: auto=渠道默认(不发送); disabled=关闭思考"
                          "(思考型模型生成大文件超时/吃满 token 时用); enabled=显式开启")
+
+    sp = add("quickstart", "小白路径: 5 分钟跑通第一个 verified 任务(--write 写示例任务包)",
+             cmd_quickstart)
+    sp.add_argument("--write", metavar="DIR",
+                    help="把示例任务包(验收文件+任务清单)写入 DIR, 不覆盖已有文件")
+    sp.add_argument("--force", action="store_true", help="--write 时覆盖已有文件")
+    sp.add_argument("--json", action="store_true", help="以 JSON 输出路径与任务包")
+
+    sp = add("mcp-server", "MCP stdio 服务器: 把记忆检索/学习合同暴露给其它 Agent",
+             cmd_mcp_server)
+    sp.add_argument("--data-dir", help="数据目录(默认取配置)")
+    sp.add_argument("--namespace", help="记忆命名空间(默认取配置)")
+
+    sp = add("conventions", "团队惯例库导出/导入(导入默认 dry-run, --confirm 后过合同进试用)",
+             cmd_conventions)
+    sp.add_argument("action", choices=["export", "import"])
+    sp.add_argument("--out", help="export 时写入的文件(默认打印到 stdout)")
+    sp.add_argument("--file", help="import 时读取的惯例库 JSON 文件")
+    sp.add_argument("--confirm", action="store_true",
+                    help="import 时确认发布(仍过学习合同, 只进 E1 试用)")
 
     sp = add("run", "执行一个任务", cmd_run)
     sp.add_argument("goal")

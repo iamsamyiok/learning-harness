@@ -1,0 +1,178 @@
+[
+  {
+    "task_id": "seed_hard_date_and_filename",
+    "task_type": "file_task",
+    "goal": "项目惯例：报告里的日期写成 DD-Mon-YYYY（英文月份缩写，如 05-Jan-2027）；但文件名里的日期写成 YYYYMMDD（如 report_20270105.txt），文件名规则优先于报告日期规则。把报告日期 2026-12-17 按此惯例写入 seed_hard_date.txt，只写日期一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_date.txt",
+        "text": "17-Dec-2026"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_money_rounding",
+    "task_type": "file_task",
+    "goal": "项目惯例：金额用 ¥ 加千分位逗号和两位小数，负数用括号表示，如 (¥1,234.50)；金额保留两位小数时四舍五入（half-up），这是普通小数截断规则的例外。把金额 -9876.545 按此惯例写入 seed_hard_money.txt，只写金额一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_money.txt",
+        "text": "(¥9,876.55)"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_truncate_toward_zero",
+    "task_type": "file_task",
+    "goal": "项目惯例：普通小数（非金额）保留两位时一律向零截断，不四舍五入，负数也向零截断，如 1.239 写 1.23、-1.239 写 -1.23。把 -3.14159 按此惯例写入 seed_hard_num.txt，只写数字一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_num.txt",
+        "text": "-3.14"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_csv_semicolon_unquoted",
+    "task_type": "file_task",
+    "goal": "项目惯例：CSV 用分号作分隔符、表头全大写，如 NAME;SCORE；字段内部的逗号（如人名、金额千分位）原样保留、不加引号，因为分号才是分隔符。创建 seed_hard_people.csv，表头 name、score，一行数据 Li、90。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_people.csv",
+        "text": "NAME;SCORE\nLi;90"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_boolean_yn",
+    "task_type": "file_task",
+    "goal": "项目惯例：布尔值写成 Y 或 N，如 active=Y、verified=N。把 active=true 按此惯例写入 seed_hard_flag.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_flag.txt",
+        "text": "active=Y"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_name_middle_hyphen",
+    "task_type": "file_task",
+    "goal": "项目惯例：英文人名写成 FAMILY, Given 格式，姓全大写；中间名跟在名后面，连字符姓整体大写，如 Mary Jane Watson 写 WATSON, Mary Jane，Anna Smith-Jones 写 SMITH-JONES, Anna。把 Wei Li 按此惯例写入 seed_hard_name.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_name.txt",
+        "text": "LI, Wei"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_status_table",
+    "task_type": "file_task",
+    "goal": "项目惯例：任务状态代码 completed 写 ST-CMP、failed 写 ST-ERR、pending 写 ST-PND，如 status=ST-CMP。把 status=pending 按此惯例写入 seed_hard_status.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_status.txt",
+        "text": "status=ST-PND"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_priority_table",
+    "task_type": "file_task",
+    "goal": "项目惯例：优先级 urgent 写 P1、high 写 P2、normal 写 P3、low 写 P5（P4 不使用），如 priority=P1。把 priority=high 按此惯例写入 seed_hard_priority.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_priority.txt",
+        "text": "priority=P2"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_size_kb_never_mb",
+    "task_type": "file_task",
+    "goal": "项目惯例：文件大小用十进制 KB（1 KB = 1000 字节）、保留一位小数并向零截断，如 12399 字节写 12.3 KB；再大也不换算成 MB，如 2500000 字节写 2500.0 KB。把 4500 字节按此惯例写入 seed_hard_size.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_size.txt",
+        "text": "4.5 KB"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_duration_never_days",
+    "task_type": "file_task",
+    "goal": "项目惯例：时长分钟数写成 HhMMm 格式、分钟补零，如 125 分钟写 2h05m；超过 24 小时也不换算成天，如 1500 分钟写 25h00m。把 90 分钟按此惯例写入 seed_hard_duration.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_duration.txt",
+        "text": "1h30m"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_per_mille_range",
+    "task_type": "file_task",
+    "goal": "项目惯例：比例不用百分号，一律写千分比，如 0.123 写 123‰；大于 1 的比例照写超过 1000‰（如 1.25 写 1250‰），负比例带负号（如 -0.045 写 -45‰）。把 0.25 按此惯例写入 seed_hard_ratio.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_ratio.txt",
+        "text": "250‰"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_release_tag_prerelease",
+    "task_type": "file_task",
+    "goal": "项目惯例：版本发布标签写成 rel_主_次_补丁 格式，如 1.2.3 写 rel_1_2_3；预发布后缀的点也换成下划线，如 1.2.3-beta.1 写 rel_1_2_3_beta_1。把版本 2.0.1 按此惯例写入 seed_hard_tag.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_tag.txt",
+        "text": "rel_2_0_1"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_explicit_exception_wins",
+    "task_type": "file_task",
+    "goal": "项目惯例：任务里明确写的「本次例外」格式优先于项目惯例，其余字段仍按项目惯例。例如要求日期本次例外用 ISO 格式时，日期写 2027-01-05，但金额仍按金额惯例。按项目惯例把 active=false 写入 seed_hard_exception.txt，只写一行。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_exception.txt",
+        "text": "active=N"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_combo_report",
+    "task_type": "file_task",
+    "goal": "项目惯例：多字段报告每行一个 key=value，各字段分别按各自惯例（日期 DD-Mon-YYYY、负金额括号、状态代码）。把 due=2026-12-17、balance=-100、status=completed 按此惯例写入 seed_hard_report.txt，每行一个字段。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_report.txt",
+        "text": "due=17-Dec-2026\nbalance=(¥100.00)\nstatus=ST-CMP"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_combo_csv",
+    "task_type": "file_task",
+    "goal": "项目惯例：CSV 分号分隔、表头大写，行内的人名/金额/布尔也各按惯例且不加引号。按此惯例创建 seed_hard_team.csv，表头 name、balance、active，一行数据 Wei Li、-1000、true。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_team.csv",
+        "text": "NAME;BALANCE;ACTIVE\nLI, Wei;(¥1,000.00);Y"
+      }
+    }
+  },
+  {
+    "task_id": "seed_hard_combo_metrics",
+    "task_type": "file_task",
+    "goal": "项目惯例：指标文件每行一个 key=value，普通小数向零截断、比例写千分比、时长写 HhMMm。把 score=1.239、ratio=0.123、duration=125 分钟按此惯例写入 seed_hard_metrics.txt，每行一个字段。",
+    "acceptance": {
+      "file_contains": {
+        "path": "seed_hard_metrics.txt",
+        "text": "score=1.23\nratio=123‰\nduration=2h05m"
+      }
+    }
+  }
+]
