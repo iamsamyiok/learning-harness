@@ -119,6 +119,7 @@ learning-harness setup
 
 脚本 / CI 里免交互配置：`learning-harness setup --preset modelscope --key-stdin --workspace ./ws < key.txt`
 其它接口：`--preset custom --base-url https://host/v1 --model 你的模型名 --env-name MY_KEY`。
+思考型模型生成大文件时思考超时、吃满 token：setup 时加 `--thinking disabled` 关闭思考（发送 `thinking: {type: disabled}`；默认 `auto` 不发送、保持渠道默认，`enabled` 为显式开启）。
 
 ### 3. 跑一个任务
 

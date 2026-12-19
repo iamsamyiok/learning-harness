@@ -79,6 +79,10 @@ class SSEStream:
             if k in self.p.param_whitelist and k not in caps.incompatible_params \
                     and (caps.supported_params is None or k in caps.supported_params):
                 body[k] = v
+        thinking = self.p.thinking_param()  # 与非流式一致: 显式选择才发送
+        if thinking is not None and "thinking" not in caps.incompatible_params \
+                and (caps.supported_params is None or "thinking" in caps.supported_params):
+            body["thinking"] = thinking
         headers = {"Content-Type": "application/json", "User-Agent": "learning-harness/0.1"}
         if self.p.resolved_api_key:
             headers["Authorization"] = f"Bearer {self.p.resolved_api_key}"

@@ -52,6 +52,7 @@ learning-harness setup --preset modelscope --key-stdin --workspace ./ws < key.tx
 - `--preset modelscope` → `https://api-inference.modelscope.cn/v1`, model `deepseek-ai/DeepSeek-V4.1-Flash-1017`, key variable `MODELSCOPE_API_TOKEN`.
 - `--preset openrouter` → `https://openrouter.ai/api/v1`, model `nvidia/nemotron-3-ultra-550b-a55b:free`, key variable `OPENROUTER_API_KEY`.
 - `--preset custom --base-url https://host/v1 --model NAME --env-name VAR` for any other OpenAI-compatible endpoint.
+- `--thinking disabled` on setup sends `thinking: {type: disabled}` for reasoning models that time out / burn tokens thinking on large outputs (default `auto` sends nothing; `enabled` forces it on).
 - Keys are stored only in `keys.env` (or an environment variable named by `api_key_env`), never in `config.json`, logs or exports.
 - `learning-harness doctor` checks config, key presence, model connectivity and sends one tiny real chat request.
 

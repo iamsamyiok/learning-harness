@@ -133,6 +133,12 @@ class ChatProvider:
             if k in self.p.param_whitelist and k not in caps.incompatible_params \
                     and (caps.supported_params is None or k in caps.supported_params):
                 body[k] = v
+        # thinking 是用户在配置里显式选择的开关, 不受旧配置 param_whitelist 限制
+        # (旧 config.json 的白名单里没有它); 仍尊重能力集声明的不兼容/支持列表。
+        thinking = self.p.thinking_param()
+        if thinking is not None and "thinking" not in caps.incompatible_params \
+                and (caps.supported_params is None or "thinking" in caps.supported_params):
+            body["thinking"] = thinking
         return body
 
     @staticmethod
