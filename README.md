@@ -127,6 +127,7 @@ Pick a provider, paste the key (input is hidden), choose the workspace folder th
 
 Non-interactive (scripts, CI): `learning-harness setup --preset modelscope --key-stdin --workspace ./ws < key.txt`
 Other endpoint: `--preset custom --base-url https://host/v1 --model your-model --env-name MY_KEY`.
+Reasoning models that time out or burn the token budget thinking on large outputs: add `--thinking disabled` to setup (sends `thinking: {type: disabled}`; default `auto` sends nothing and keeps the provider default, `enabled` forces it on).
 
 ### 3. Run a task
 
