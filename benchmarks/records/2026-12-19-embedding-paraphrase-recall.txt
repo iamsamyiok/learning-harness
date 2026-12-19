@@ -1,0 +1,7 @@
+同义改写召回对比 (2026-12-19)
+协议: 12 convention docs + 6 distractor docs; 36 hand-written paraphrase queries (3/convention, synonym wording avoiding doc keywords); rank of target doc
+哈希嵌入(生产默认, 实测): n=36 recall@1=0.167 recall@3=0.278 recall@5=0.389 漏检率@5=0.611 MRR=0.304
+语义接口 mock(同义词扩展, 非真模型): recall@1=0.889 recall@5=1.0 漏检率@5=0.0 MRR=0.935
+硅基流动 BAAI/bge-m3: 已连接 custom.siliconflow, 但 API 401 Token invalid(3次), 真语义未实测, 待有效 key 重连后同协议重跑。
+fastembed 本地权重: HuggingFace 下载超时/被拦(240s), 已放弃。
+边界: mock 数字只验证接口与数据集上限, 不构成语义模型质量证据; 哈希漏检率是真实生产代码测量。

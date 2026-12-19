@@ -15,6 +15,7 @@
 - 支持任何 OpenAI 兼容的 Chat Completions 接口，**包括免费额度**（内置魔搭 ModelScope 与 OpenRouter 两个预置）。
 - 只用普通对话接口——不要求模型支持原生工具调用（function calling）。
 - 你的 API Key 绝不出现在配置文件、日志、导出物里（有测试保证）。
+- **有实测、有限定：**惯例迁移在两个模型上*初步有效*（Hy4-flash 0/60 → 24/60；deepseek-v4-flash 0/60 → 53/60）。这证明的是「学会任意项目惯例」，不证明通用推理提升——见[学习报告卡](docs/learning-report-card.md)。
 
 ## 为什么做这个
 
@@ -116,6 +117,8 @@ learning-harness setup
 ═══ 一切正常 ═══
 ```
 </details>
+
+**第一次用？** `learning-harness quickstart` 会打印 5 分钟跑通第一个 `verified_success` 任务的路径；`learning-harness quickstart --write ./lh-quickstart` 写出示例任务包（验收文件已备好，不用手写 JSON）。配置向导也会说明每个渠道预设的 thinking 模式（`--thinking auto|disabled|enabled`）。
 
 脚本 / CI 里免交互配置：`learning-harness setup --preset modelscope --key-stdin --workspace ./ws < key.txt`
 其它接口：`--preset custom --base-url https://host/v1 --model 你的模型名 --env-name MY_KEY`。
@@ -248,13 +251,16 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | 无记忆组的通过率已经在 95% 以上 | `天花板`——任务对这个模型太简单，两个方向都下不了结论 |
 | 变化在噪声范围内 | `效果不确定` |
 
-**本项目现状：机制已建成并通过测试；学习效果已在单模型惯例迁移上测得初步有效，尚未有第二个模型复现。** 前三轮实验撞天花板（无记忆组已通过 ≥95%，下不了结论）。第四轮（2026-12-18，AMD `Hy4-flash`，预注册惯例迁移协议：种子任务教 12 条任意项目惯例，迁移任务换新值应用）无记忆 0/60、有记忆 24/60，判定 `初步有效(通过率 +40%)`。这不等于「学习让模型更聪明」，公开宣称学习有效仍需第二个模型复现。原始数字、失败归因（检索未命中已是主要瓶颈）与结论边界见 [`docs/benchmark-results.md`](docs/benchmark-results.md)（英文）；一页纸证据汇总见[学习报告卡](docs/learning-report-card.md)。
+**本项目现状：机制已建成并通过测试；惯例迁移在两个模型上初步有效——宣称到此为止。** 前三轮实验撞天花板（无记忆组已通过 ≥95%，下不了结论）。第四轮（2026-12-18，AMD `Hy4-flash`，预注册惯例迁移协议：种子任务教 12 条任意项目惯例，迁移任务换新值应用）无记忆 0/60、有记忆 24/60，判定 `初步有效(通过率 +40%)`；第六轮（2026-12-19，火山引擎 Ark `deepseek-v4-flash`，同一协议）复现：0/60 → 53/60，判定 `初步有效(通过率 +88%)`。更难的变体集（24 个迁移任务：惯例组合 + 干扰格式 + 优先规则冲突）已建成并离线校验（金标 24/24、常规默认 0/24），但**尚未对真实模型运行**。以上都不等于「学习让模型更聪明」。原始数字、失败归因（检索未命中已是主要瓶颈）与结论边界见 [`docs/benchmark-results.md`](docs/benchmark-results.md)（英文）；一页纸证据汇总见[学习报告卡](docs/learning-report-card.md)。
 
 ## 命令速查
 
 | 命令 | 作用 |
 |---|---|
-| `setup` | 配置向导：渠道、Key、工作区。结束时自动体检 |
+| `setup` | 配置向导：渠道（含 thinking 模式说明）、Key、工作区。结束时自动体检 |
+| `quickstart [--write DIR] [--force] [--json]` | 5 分钟跑通第一个 `verified_success` 任务的路径；`--write` 写出示例任务包 |
+| `mcp-server [--data-dir DIR] [--namespace NAME]` | MCP stdio 服务器：`memory_search` / `learning_health` / `learning_decisions` / `learn_candidate`（仍受学习合同治理） |
+| `conventions export [--out FILE]` · `conventions import --file FILE [--confirm]` | 团队惯例库导出/导入（导入默认 dry-run；`--confirm` 后仍过合同进 E1 试用） |
 | `doctor` | 自检：配置、密钥、模型连通、真实对话探测、工作区、数据目录 |
 | `run 任务` · `-p 任务` | 执行任务。参数：`--acceptance` / `--acceptance-file`、`--task-type`、`--[no-]learn`、`--no-memory`、`--skills 目录`、`--yolo`、`--json`、`--workspace` |
 | `resume 运行ID --answer "…"` | 回答 Agent 的提问并继续 |
@@ -263,6 +269,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `memory` · `--status monitored\|active` | 查看试用/正式记忆库（证据等级、使用情况） |
 | `health` | 学习健康指标 JSON（准入率、拒绝原因、晋级/回滚、效用分布） |
 | `curriculum --out FILE --max-tasks N` | 从失败模式自动生成带确定性验收的练习课程 |
+| `dashboard [--html FILE]` · `tune [--apply\|--rollback]` · `abstract [--supersede]` · `forget ID\|--stale` · `restore-memory ID` · `skills DIR` | 学习仪表盘、受限合同自调参、合并抽象、显式遗忘、技能导出 |
 
 所有命令都接受 `--lang zh\|en`（核心界面语言；也可配 `language` 或环境变量 `LEARNING_HARNESS_LANG`）。`proposals`、`memory`、`runs` 接受 `--json`。
 | `rollback 记忆ID --reason` · `retire 记忆ID` | 停止注入某条记忆 |
@@ -318,18 +325,20 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `contract_promote_verified` / `contract_rollback_regressions` | 3 / 2 | 自动晋级与自动回滚阈值 |
 | `context_limit_tokens` | 32000 | 超限时先裁剪旧的工具结果；系统提示和任务目标永不裁剪 |
 | `disabled_tools` | `[]` | 彻底移除某些工具 |
+| `memory_embedding` | `hash` | 检索嵌入信号：`hash`=本地确定性哈希向量（默认）；`semantic`=可选本地语义模型（`pip install learning-harness[semantic]`）；`siliconflow`=硅基流动远程语义嵌入（默认模型 `BAAI/bge-m3`，接口 `https://api.siliconflow.cn/v1/embeddings`，key 只从环境变量 `SILICONFLOW_API_KEY` 读取，绝不写入 config/日志）；`semantic`/`siliconflow` 不可用（无 key/超时/API 错误）时自动回退哈希信号，检索不崩；`off` 关闭 |
+| `memory_embedding_model` / `memory_embedding_base_url` / `memory_embedding_timeout_s` | `BAAI/bge-m3` / `https://api.siliconflow.cn/v1` / `10` | 硅基流动嵌入的模型、base_url（写到 `/v1` 即可，也可写全 `/v1/embeddings`）与请求超时秒数（超时回退哈希） |
 
-环境变量：`LEARNING_HARNESS_HOME`（数据目录）· `LEARNING_HARNESS_KEYS`（另一个密钥文件）· `LEARNING_HARNESS_DEBUG=1`（未预期错误时显示完整堆栈）· 渠道密钥本身（如 `MODELSCOPE_API_TOKEN`），不想用 `keys.env` 时可直接设置。
+环境变量：`LEARNING_HARNESS_HOME`（数据目录）· `LEARNING_HARNESS_KEYS`（另一个密钥文件）· `LEARNING_HARNESS_DEBUG=1`（未预期错误时显示完整堆栈）· 渠道密钥本身（如 `MODELSCOPE_API_TOKEN`），不想用 `keys.env` 时可直接设置 · `SILICONFLOW_API_KEY`（仅 `memory_embedding: siliconflow` 需要；CLI 也会把 `keys.env` 里的它装入环境变量，绝不写入 `config.json`）。
 
 ## 哪些已实现，哪些没有
 
 逐模块明细见 [`docs/implementation-status.md`](docs/implementation-status.md)。概要：
 
-**已实现且被测试覆盖**——受控执行循环；权限引擎与工具审批门；确定性验收；轨迹与反思；证据校验；自动学习合同（试用准入、带原因码拒绝、自动晋级、回归/benchmark 自动回滚、审计日志；手动批准/拒绝/撤销/回滚/退役/晋级作为干预保留）；混合选择性检索（相关性+IDF 主题特异性+双语概念匹配+BM25+时近+信用效用，阈值/条数/预算与未注入原因；排序以相关性为主导，高资历记忆不能挤出真正相关的记忆）；配对基准实验、保守结论与种子难任务；不重放的崩溃恢复；脱敏导出；校验过的备份 / 恢复；命令行；本地网页界面与 HTTP 接口；密钥卫生；巩固关系（supports/conflicts/supersedes）；信用分配；成功轨迹技能库；记忆投毒/隐私拒绝；命名空间隔离；Python SDK（`learning_harness.sdk.LearningHarness`）；学习健康指标（`health` 命令）；纵向学习曲线工具（`longitudinal` 命令 + SDK `longitudinal_curve`：sample efficiency、遗忘率、负迁移率）与 benchmark 纵向指标；学习报告卡见 `docs/learning-report-card.md`。
+**已实现且被测试覆盖**——受控执行循环；权限引擎与工具审批门；确定性验收；轨迹与反思；证据校验；自动学习合同（试用准入、带原因码拒绝、自动晋级、回归/benchmark 自动回滚、审计日志；手动批准/拒绝/撤销/回滚/退役/晋级作为干预保留）；混合选择性检索（相关性+IDF 主题特异性+双语概念匹配+BM25+嵌入信号（默认本地哈希，可选本地 `semantic` 或硅基流动远程 `siliconflow`/`BAAI/bge-m3`，均回退哈希）+时近+信用效用，阈值/条数/预算与未注入原因；排序以相关性为主导，高资历记忆不能挤出真正相关的记忆）；配对基准实验、保守结论、种子难任务与惯例迁移任务集（12 任务集双模型初步有效；24 任务组合/干扰/冲突变体已离线校验、未实跑）；`quickstart` 示例包；MCP stdio 服务器；团队惯例库导入/导出；不重放的崩溃恢复；脱敏导出；校验过的备份 / 恢复；命令行；本地网页界面与 HTTP 接口；密钥卫生；巩固关系（supports/conflicts/supersedes）；信用分配；成功轨迹技能库；记忆投毒/隐私拒绝；命名空间隔离；Python SDK（`learning_harness.sdk.LearningHarness`）；学习健康指标（`health` 命令）；纵向学习曲线工具（`longitudinal` 命令 + SDK `longitudinal_curve`：sample efficiency、遗忘率、负迁移率）与 benchmark 纵向指标；学习报告卡见 `docs/learning-report-card.md`。
 
-**仓库里有、但尚未接入命令行或界面（实验性）**——向量检索接口（未捆绑嵌入模型）、影子策略、工作区快照、回归检测、流式（SSE）客户端、失败模式的批量归纳。
+**仓库里有、但尚未接入命令行或界面（实验性）**——向量检索接口（`memory/vector.py` 本身仅库级；已接入检索的嵌入信号为默认哈希、可选本地 `semantic`、可选硅基流动远程 `siliconflow`）、影子策略、工作区快照、回归检测、流式（SSE）客户端、失败模式的批量归纳。
 
-**尚未实现**——把密钥存进系统钥匙串；完整的多页面工作台界面；图形界面桌面程序（Windows 版是控制台可执行文件，界面是本地网页）；英文界面（命令行与网页目前只有简体中文；提示词与行动协议本身与语言无关）；被复现的学习效果（惯例迁移已在单模型测得初步有效，2026-12-18；尚无第二个模型复现）。
+**尚未实现**——把密钥存进系统钥匙串；完整的多页面工作台界面；图形界面桌面程序（Windows 版是控制台可执行文件，界面是本地网页）；长文档全英文化（核心 CLI/UI 已双语 `--lang zh|en`）；惯例迁移之外的通用任务学习效果（目前只有任意项目惯例在双模型上初步有效；24 任务难变体与纵向遗忘曲线尚未实跑）。
 
 ## 常见问题
 
@@ -347,7 +356,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 
 **为什么显示 `注入记忆 0 条`？** 要么记忆库是空的，要么记忆不适用于这个任务。运行结果会打印原因；`--task-type` 就是任务声明自己类型的方式。
 
-**有 MCP 服务吗？** 没有。目前面向 Agent 的入口是 HTTP 接口和 [`llms.txt`](llms.txt)。
+**有 MCP 服务吗？** 有：`learning-harness mcp-server`（stdio）把 `memory_search`、`learning_health`、`learning_decisions` 与受合同治理的 `learn_candidate` 暴露给其它 Agent；本框架也能调用外部 MCP 服务器（`[mcp_servers]` 配置，`approval=always`）。
 
 ## 给 AI Agent
 

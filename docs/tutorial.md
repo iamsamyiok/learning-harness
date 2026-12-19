@@ -107,6 +107,10 @@ The third line matters: "can list models" is not "can answer". `doctor` sends on
 
 ## 4. First task
 
+Easiest path (no hand-written acceptance JSON): `learning-harness quickstart` prints the 5-minute path to your first `verified_success` task; `learning-harness quickstart --write ./lh-quickstart` writes the starter task pack, then run the step-4 command it prints. `verified_success` is the sign it really worked.
+
+Or run this manually:
+
 ```bash
 learning-harness run "在工作区创建 hello.md，内容为一行文字 hello learning harness，然后读出来确认" --acceptance "{\"file_exists\": {\"path\": \"hello.md\"}, \"file_contains\": {\"path\": \"hello.md\", \"text\": \"hello learning harness\"}}" --task-type file_task
 ```

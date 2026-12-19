@@ -8,7 +8,7 @@
 
 - Use learning-harness when you need an agent whose learned experience must be rule-governed, auditable, revocable and measurable — e.g. repeated file-oriented tasks where you want to accumulate rules without a human approval queue and without letting the model self-publish unconditionally.
 - General-purpose since v0.2/0.3: shell (blocking + background), web fetch/search, precise file editing — all behind the approval gate (dangerous/all modes ask per invocation; child environment carries no secrets; SSRF-gated web fetch). Provider failover, streaming output, hooks, and tool allow/deny lists are configured in config.toml. It is not a sandboxed remote-code service — treat workspace isolation plus approvals as the boundary.
-- Learning gain is preliminarily measured, not proven: Experiments 1–3 hit the ceiling (no-memory group ≥ 95 %). Experiment 4 (2026-12-18, AMD Hy4-flash, preregistered convention-transfer protocol) passed 0/60 without memory and 24/60 with memory — verdict preliminarily effective for convention transfer on one model; a second model must reproduce it before any public effectiveness claim (see docs/benchmark-results.md).
+- Learning gain is preliminarily measured for convention transfer on two models, not proven in general: Experiments 1–3 hit the ceiling (no-memory group ≥ 95 %). Experiment 4 (2026-12-18, AMD Hy4-flash, preregistered convention-transfer protocol) passed 0/60 without memory and 24/60 with memory (verdict `初步有效(通过率 +40%)`); Experiment 6 (2026-12-19, Volcengine Ark deepseek-v4-flash, same protocol) reproduced it at 0/60 → 53/60 (`初步有效(通过率 +88%)`). Claim boundary: arbitrary project conventions only, no general reasoning improvement. A harder 24-task variant (composing conventions, distractor formats, precedence conflicts; 16 seed tasks) is offline-validated (gold 24/24, conventional defaults 0/24) but not yet run on a real model (see docs/benchmark-results.md and docs/learning-report-card.md).
 
 ## Core concepts
 
@@ -18,10 +18,10 @@
 - **Reflection**: one extra model call after runs worth learning from (failed, unverified, or ≥ 2 executed tool calls). It returns observations, hypotheses and proposals.
 - **Learning candidate (proposal)**: decided immediately by the automatic contract. Admitted candidates become trial memory; rejected ones carry reason codes (`CONTRACT_UNVERIFIED_RUN`, `CONTRACT_HIGH_RISK_CONTENT`, `CONTRACT_SCOPE_TOO_BROAD`, …). Invalid candidates (evidence refs not present in the trajectory, skill without steps, unknown tool) are stored as `validation_failed`. `learning_mode: "review"` restores the legacy `pending_review` queue.
 - **Memory**: a contract-admitted candidate, published as trial (`monitored`, E1, injection cap + TTL) with a scope (`task_types` / `tools` / `keywords` / `preconditions`); repeated verified success promotes it to `active`, regressions roll it back — all automatic and audited. Statuses: `monitored | active | deprecated | rolled_back | superseded`.
-- **Memory types (M3)**: fact / convention / procedure / error_lesson / preference, each with independent admission, decay half-life, trial parameters and injection priority. Error lessons come from failed runs, are weak-injected (low priority, summary-capped, labelled unverified) and promote on verified success; preferences may be admitted on user confirmation; legacy types map compatibly (rule/constraint/heuristic→convention, failure_pattern→error_lesson, skill→procedure).
+- **Memory types (M3)**: fact / convention / procedure / error_lesson / preference, each with independent admission, decay half-life, trial parameters and injection priority. Error lessons come from failed runs, are weak-injected (low priority, summary-capped, labelled unverified) and promote on verified success; preferences and user-confirmed team-convention imports may be admitted on user confirmation (still E1 trial); legacy types map compatibly (rule/constraint/heuristic→convention, failure_pattern→error_lesson, skill→procedure).
 - **Evidence grades**: E0 directly observed (reserved, not auto-assigned) · E1 single-run inference (ceiling for contract admission) · E2 ≥ 3 verified successes / independent supporting runs (automatic) · E3 controlled experiment (automatic on a preliminarily-effective benchmark verdict) · E4 sustained validation. Grades never rise by model claim.
 - **Injected ≠ used ≠ effective**: usage count, verified-after-injection count and support runs are tracked separately; "effective" is only claimed by a benchmark.
-- **Advanced learning (top-tier alignment)**: hybrid retrieval (relevance + IDF topical specificity + bilingual concept matching + BM25 + optional embedding signal + recency + credit utility; relevance-dominant ranking), consolidation relations (supports/conflicts/supersedes), credit assignment (low-utility auto-retire, high-utility promotion acceleration), procedural skill library from successful trajectories, memory-poisoning/privacy auto-rejection (`CONTRACT_MEMORY_POISON` / `CONTRACT_SECRET_IN_CANDIDATE` / `CONTRACT_PII_IN_CANDIDATE`), namespace isolation (`memory_namespace`), tiered context compression, longitudinal learning-curve tool (`longitudinal` command, SDK `longitudinal_curve`: sample efficiency / forgetting rate / negative-transfer rate), Python SDK `learning_harness.sdk.LearningHarness` (learn_candidate/search/decisions/health/skills/longitudinal_curve).
+- **Advanced learning (top-tier alignment)**: hybrid retrieval (relevance + IDF topical specificity + bilingual concept matching + BM25 + optional embedding signal + recency + credit utility; relevance-dominant ranking), consolidation relations (supports/conflicts/supersedes), credit assignment (low-utility auto-retire, high-utility promotion acceleration), procedural skill library from successful trajectories, memory-poisoning/privacy auto-rejection (`CONTRACT_MEMORY_POISON` / `CONTRACT_SECRET_IN_CANDIDATE` / `CONTRACT_PII_IN_CANDIDATE`), namespace isolation (`memory_namespace`), tiered context compression, longitudinal learning-curve tool (`longitudinal` command, SDK `longitudinal_curve`: sample efficiency / forgetting rate / negative-transfer rate), Python SDK `learning_harness.sdk.LearningHarness` (learn_candidate/search/decisions/health/skills/longitudinal_curve/export_conventions/import_conventions).
 - **Paired benchmark**: every task runs without memory (baseline) and with memory (candidate) in separate workspaces. Provider-side errors are retried or abort the experiment; a report has a `valid` flag. Verdicts: `无法评估` (nothing was injected), `探索性` (fewer than 10 samples), `初步有效`, `退化`, `天花板` (the no-memory group already passes ≥ 95 %: the task set is too easy, nothing can be concluded either way), `效果不确定`.
 
 ## Install
@@ -41,7 +41,7 @@ learning-harness --version
 
 ## Configure
 
-Interactive: `learning-harness setup` (choose provider, paste key with hidden input, choose workspace; ends with `doctor`).
+Interactive: `learning-harness setup` (choose provider — each preset shows its thinking-mode note — paste key with hidden input, choose workspace; ends with `doctor`). First task: `learning-harness quickstart` prints the 5-minute path to a first `verified_success`; `learning-harness quickstart --write ./lh-quickstart` writes a starter task pack with the acceptance file ready.
 
 Non-interactive:
 
@@ -109,6 +109,10 @@ learning-harness export                     # redacted JSON export
 learning-harness backup
 learning-harness restore FILE
 learning-harness serve --port 8765          # web UI + HTTP API on http://127.0.0.1:8765
+learning-harness quickstart --write ./lh-quickstart   # starter task pack for the first verified task
+learning-harness mcp-server                 # MCP stdio server: memory_search/learning_health/learning_decisions/learn_candidate
+learning-harness conventions export --out conventions.json   # team convention library (redacted)
+learning-harness conventions import --file conventions.json  # dry-run; add --confirm to publish via the contract (E1 trial)
 ```
 
 ## Safety rules enforced in code
@@ -116,7 +120,7 @@ learning-harness serve --port 8765          # web UI + HTTP API on http://127.0.
 - All tool paths resolve inside the authorized workspace; `..`, same-prefix sibling directories and symlink escapes are rejected.
 - Overwriting an existing file requires approval. When approval cannot be asked (non-interactive), the call is not executed.
 - Approval modes: `dangerous` (default; ask only for risky operations), `all`, `yolo`.
-- Tools: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `workspace.edit` (unique-match replace), `workspace.grep`, `shell.run` + `shell.run_bg`/`shell.poll` (background jobs), `web.fetch` (SSRF-gated), `web.search` (Tavily/Exa → DuckDuckGo fallback), `plan` (task progress), `calculator`, `current_time`, optional `freehand.delegate_task`, plus **MCP servers** via `[mcp_servers]` config (stdio; tools registered with `approval=always`).
+- Tools: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `workspace.edit` (unique-match replace), `workspace.grep`, `shell.run` + `shell.run_bg`/`shell.poll` (background jobs), `web.fetch` (SSRF-gated), `web.search` (Tavily/Exa → DuckDuckGo fallback), `plan` (task progress), `calculator`, `current_time`, optional `freehand.delegate_task`, plus **MCP servers** via `[mcp_servers]` config (stdio; tools registered with `approval=always`); the harness itself is also an MCP server (`learning-harness mcp-server`).
 - Tool results and memories are wrapped as `<untrusted_data>` / `<untrusted_memory>`.
 - Budgets: `max_turns` 50, `max_tool_calls` 100, `run_timeout_s` 1800, `tool_timeout_s` 120; stall detection after repeated identical calls; at most one parse correction.
 - Crash recovery marks in-flight tool calls `uncertain` and never replays side effects.
@@ -137,11 +141,11 @@ Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/ope
 ## Known limitations (v0.7.0)
 
 - Core CLI/UI text is bilingual (`--lang zh|en`, config `language`); long-form tutorials are zh/en but not every string is localised.
-- Memory retrieval is hybrid keyword/BM25 plus a local hash-embedding signal (`memory_embedding: hash|semantic|off`); `semantic` uses an optional local fastembed ONNX model with hash fallback.
+- Memory retrieval is hybrid keyword/BM25 plus an embedding signal (`memory_embedding: hash|semantic|siliconflow|off`, default `hash` = local deterministic hash vector); `semantic` uses an optional local fastembed ONNX model, `siliconflow` uses the SiliconFlow remote embeddings API (default `POST https://api.siliconflow.cn/v1/embeddings`, model `BAAI/bge-m3`; override via `memory_embedding_model` / `memory_embedding_base_url` / `memory_embedding_timeout_s`; key read only from the `SILICONFLOW_API_KEY` environment variable, never stored in config or logs). Both `semantic` and `siliconflow` fall back to the hash signal on missing key/timeout/API error — retrieval never crashes. SDK: `LearningHarness(embedding_mode="siliconflow", embedding_model=..., embedding_base_url=..., embedding_timeout_s=...)`.
 - Retrieval is selective (relevance threshold + top-k + character budget, skip reasons logged); active memories with `scope.core` form a resident core block under `core_memory_budget_chars`.
-- The original bundled benchmark tasks are too easy for capable models (ceiling); the harder seeded set and the convention-transfer set have been run on AMD Hy4-flash (ceiling, then preliminarily effective for convention transfer on one model). Selective retrieval was the bottleneck in Experiment 4 (relevance saturation crowded out relevant memories); M2 adds IDF topical specificity + bilingual concept matching + source-goal subject keywords and relevance-dominant ranking — see the learning report card (docs/learning-report-card.md) for the retest.
+- The original bundled benchmark tasks are too easy for capable models (ceiling); the harder seeded set hit the ceiling on AMD Hy4-flash, and the convention-transfer set is preliminarily effective on two models (Hy4-flash +40 %, deepseek-v4-flash +88 %). The harder 24-task compose/distractor/conflict variant (`benchmarks/benchmark_tasks_convention_hard_seed.json` + `benchmark_tasks_convention_hard_transfer.json`) is offline-validated only. Selective retrieval was the bottleneck in Experiment 4 (relevance saturation crowded out relevant memories); M2 adds IDF topical specificity + bilingual concept matching + source-goal subject keywords and relevance-dominant ranking — see the learning report card (docs/learning-report-card.md) for the retest.
 - Vector retrieval, shadow strategy, workspace snapshots, regression detector, SSE streaming and batch induction exist as library modules but are not wired into the CLI or UI.
-- No OS-keychain key storage, no graphical desktop app (the Windows build is a console executable), no MCP server.
+- No OS-keychain key storage, no graphical desktop app (the Windows build is a console executable). No general-task learning effect beyond convention transfer has been measured.
 - The Windows executable is unsigned (SmartScreen warning) and may trigger antivirus false positives; build it yourself with `python packaging/build_exe.py`.
 
 ## Documentation
@@ -152,7 +156,7 @@ Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/ope
 - [教程 (简体中文)](https://github.com/iamsamyiok/learning-harness/blob/main/docs/tutorial.zh-CN.md): 中文逐步教程
 - [Architecture](https://github.com/iamsamyiok/learning-harness/blob/main/docs/architecture.md): modules, state machines, data model, events
 - [Implementation status](https://github.com/iamsamyiok/learning-harness/blob/main/docs/implementation-status.md): what is implemented, tested, experimental or missing
-- [Learning report card](https://github.com/iamsamyiok/learning-harness/blob/main/docs/learning-report-card.md): one-page evidence summary (ceiling rounds, convention-transfer preliminarily effective on one model, second model pending)
+- [Learning report card](https://github.com/iamsamyiok/learning-harness/blob/main/docs/learning-report-card.md): one-page evidence summary (ceiling rounds, convention-transfer preliminarily effective on two models)
 - [Benchmark results](https://github.com/iamsamyiok/learning-harness/blob/main/docs/benchmark-results.md): how to measure learning effect; published results
 - [Development plan (design document, Chinese)](https://github.com/iamsamyiok/learning-harness/blob/main/docs/development-plan-v2.md): the specification this project implements
 - [AGENTS.md](https://github.com/iamsamyiok/learning-harness/blob/main/AGENTS.md): guidance for coding agents

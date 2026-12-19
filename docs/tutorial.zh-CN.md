@@ -143,7 +143,9 @@ learning-harness setup
 
 ## 4. 跑第一个任务
 
-把下面这一整行复制到终端，回车（Windows 的 cmd 用 `^` 续行；这里写成一行最省事）：
+最省事的路径（不用手写验收 JSON）：`learning-harness quickstart` 会打印 5 分钟跑通第一个 `verified_success` 任务的全部步骤；`learning-harness quickstart --write ./lh-quickstart` 写出示例任务包，然后照它打印的第 4 步命令跑即可。看到 `verified_success` 才算真的跑通。
+
+或者手动跑下面这条（把这一整行复制到终端，回车（Windows 的 cmd 用 `^` 续行；这里写成一行最省事）：
 
 ```bash
 learning-harness run "在工作区创建 hello.md，内容为一行文字 hello learning harness，然后读出来确认" --acceptance "{\"file_exists\": {\"path\": \"hello.md\"}, \"file_contains\": {\"path\": \"hello.md\", \"text\": \"hello learning harness\"}}" --task-type file_task

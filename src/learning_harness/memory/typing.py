@@ -3,7 +3,8 @@
 
 五类记忆的准入、衰减、试用与注入优先级独立配置, 不再共用一套参数:
 - fact 事实: 需验收通过; 衰减慢(半衰期 365d); 注入优先级中。
-- convention 惯例: 需验收通过; 半衰期 180d; 优先级高(惯例迁移是实测收益来源)。
+- convention 惯例: 需验收通过, 或用户显式确认导入的团队惯例库
+  (outcome=user_confirmed, 仍进 E1 试用); 半衰期 180d; 优先级高。
 - procedure 流程(含技能): 需验收通过; 半衰期 180d; 优先级高。
 - error_lesson 错误教训: 可来自验收失败的运行(错误学习); 弱注入
   (低优先级、摘要截断、标注未验证), 经已验证成功转正为普通记忆;
@@ -47,7 +48,9 @@ TYPE_POLICY: dict[str, dict] = {
     },
     "convention": {
         "label_zh": "惯例", "label_en": "convention",
-        "allow_failed_run": False, "allow_user_confirmed": False,
+        # 团队惯例库导入是用户显式确认动作(CLI conventions import --confirm);
+        # 反思器路径从不设置 outcome=user_confirmed, 不构成绕过
+        "allow_failed_run": False, "allow_user_confirmed": True,
         "weak_injection": False, "injection_priority": 0.05,
         "decay_half_life_days": 180.0,
         "trial_max_injections": None, "trial_ttl_days": None,

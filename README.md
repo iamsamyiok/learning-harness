@@ -17,6 +17,7 @@
 - Works with any OpenAI-compatible Chat Completions endpoint, **including free tiers** (presets for ModelScope and OpenRouter).
 - Plain chat completions only — no native tool-calling required.
 - Your API key never appears in config files, logs or exports (covered by tests).
+- **Measured, with limits:** convention transfer is *preliminarily effective on two models* (Hy4-flash 0/60 → 24/60; deepseek-v4-flash 0/60 → 53/60). That is evidence for learning arbitrary project conventions, not for general reasoning improvement — see the [learning report card](docs/learning-report-card.md).
 
 ## Why it exists
 
@@ -124,6 +125,8 @@ Pick a provider, paste the key (input is hidden), choose the workspace folder th
 ═══ 一切正常 ═══
 ```
 </details>
+
+**First time?** `learning-harness quickstart` prints the 5-minute path to your first `verified_success` task; `learning-harness quickstart --write ./lh-quickstart` writes a starter task pack (acceptance file included, no hand-written JSON). Setup also explains each preset's thinking mode (`--thinking auto|disabled|enabled`).
 
 Non-interactive (scripts, CI): `learning-harness setup --preset modelscope --key-stdin --workspace ./ws < key.txt`
 Other endpoint: `--preset custom --base-url https://host/v1 --model your-model --env-name MY_KEY`.
@@ -262,13 +265,16 @@ Each task runs twice in separate workspaces — without memory (baseline) and wi
 | No-memory group already passes ≥ 95 % | `天花板` (ceiling) — the tasks are too easy for this model; nothing can be concluded in either direction |
 | Within noise | `效果不确定` (inconclusive) |
 
-**Status of this project: the mechanism is built and tested; a learning effect is now measured for convention transfer on one model, and not yet reproduced on a second.** Experiments 1–3 hit the ceiling (the no-memory group already passed ≥ 95 %, so nothing could be concluded). Experiment 4 (2026-12-18, AMD `Hy4-flash`, preregistered convention-transfer protocol: 12 arbitrary project conventions taught in seed tasks, then applied to new values) passed 0/60 without memory and 24/60 with memory — verdict `初步有效(通过率 +40%)`, preliminarily effective for convention transfer on a single model. That is not a general "learning makes the model smarter" claim, and a public effectiveness claim still needs a second model. Raw counts, failure attribution (retrieval miss is now the bottleneck), and what the result does not say are in [`docs/benchmark-results.md`](docs/benchmark-results.md); the one-page evidence summary is the [learning report card](docs/learning-report-card.md).
+**Status of this project: the mechanism is built and tested; convention transfer is preliminarily effective on two models — and that is the whole claim.** Experiments 1–3 hit the ceiling (the no-memory group already passed ≥ 95 %, so nothing could be concluded). Experiment 4 (2026-12-18, AMD `Hy4-flash`, preregistered convention-transfer protocol: 12 arbitrary project conventions taught in seed tasks, then applied to new values) passed 0/60 without memory and 24/60 with memory — verdict `初步有效(通过率 +40%)`. Experiment 6 (2026-12-19, Volcengine Ark `deepseek-v4-flash`, same protocol) reproduced it: 0/60 → 53/60, verdict `初步有效(通过率 +88%)`. A harder variant set (24 transfer tasks composing conventions, with distractor formats and precedence conflicts) is built and offline-validated (gold 24/24, conventional defaults 0/24) but **not yet run on a real model**. None of this is a general "learning makes the model smarter" claim. Raw counts, failure attribution (retrieval miss is now the bottleneck), and what the result does not say are in [`docs/benchmark-results.md`](docs/benchmark-results.md); the one-page evidence summary is the [learning report card](docs/learning-report-card.md).
 
 ## Command reference
 
 | Command | What it does |
 |---|---|
-| `setup` | Wizard: provider, key, workspace. Ends with a health check |
+| `setup` | Wizard: provider (with thinking-mode notes), key, workspace. Ends with a health check |
+| `quickstart [--write DIR] [--force] [--json]` | 5-minute path to the first `verified_success` task; `--write` emits the starter task pack |
+| `mcp-server [--data-dir DIR] [--namespace NAME]` | MCP stdio server: `memory_search` / `learning_health` / `learning_decisions` / `learn_candidate` for other agents (contract-governed) |
+| `conventions export [--out FILE]` · `conventions import --file FILE [--confirm]` | Team convention library export/import (import is dry-run without `--confirm`; confirmed imports still pass the contract into E1 trial) |
 | `doctor` | Config, key, model connectivity, real chat probe, workspace, data directory |
 | `run GOAL` · `-p GOAL` | Run a task. Flags: `--acceptance` / `--acceptance-file`, `--task-type`, `--[no-]learn`, `--no-memory`, `--skills DIR`, `--yolo`, `--json`, `--workspace` |
 | `resume RUN_ID --answer "…"` | Answer a question the agent asked and continue |
@@ -277,6 +283,7 @@ Each task runs twice in separate workspaces — without memory (baseline) and wi
 | `memory` · `--status monitored\|active` | List trial/promoted memory with evidence grade and usage |
 | `health` | Learning-health metrics as JSON (admission rate, rejection reasons, promotions/rollbacks, utility distribution) |
 | `curriculum --out FILE --max-tasks N` | Generate a practice curriculum with deterministic acceptance from failure patterns |
+| `dashboard [--html FILE]` · `tune [--apply\|--rollback]` · `abstract [--supersede]` · `forget ID\|--stale` · `restore-memory ID` · `skills DIR` | Learning dashboard, bounded contract self-tuning, merge abstraction, explicit forgetting, skill export |
 
 Every command also accepts `--lang zh\|en` (core CLI language; config `language` / `LEARNING_HARNESS_LANG` also work). `proposals`, `memory` and `runs` accept `--json`.
 | `rollback MEM --reason` · `retire MEM` | Stop injecting a memory |
@@ -333,20 +340,21 @@ Add a numbered suffix (`file_exists_2`) to use a kind more than once. All checks
 | `context_limit_tokens` | 32000 | Old tool results are trimmed first; system prompt and goal never are |
 | `disabled_tools` | `[]` | Remove tools from the agent entirely |
 | `language` | `zh` | Core CLI/UI language: `zh` or `en` |
-| `memory_embedding` | `hash` | Local deterministic hash-vector retrieval signal; `semantic` = optional local neural embedding (`pip install learning-harness[semantic]`, falls back to hash); `off` disables it |
+| `memory_embedding` | `hash` | Retrieval embedding signal: `hash` = local deterministic hash vector (default); `semantic` = optional local neural embedding (`pip install learning-harness[semantic]`); `siliconflow` = SiliconFlow remote semantic embedding (default model `BAAI/bge-m3` via `https://api.siliconflow.cn/v1/embeddings`, key read only from the `SILICONFLOW_API_KEY` environment variable — never stored in config or logs); `semantic`/`siliconflow` fall back to the hash signal when unavailable (no key, timeout, API error), so retrieval never crashes; `off` disables it |
+| `memory_embedding_model` / `memory_embedding_base_url` / `memory_embedding_timeout_s` | `BAAI/bge-m3` / `https://api.siliconflow.cn/v1` / `10` | SiliconFlow embedding model, base URL (write up to `/v1`, or the full `/v1/embeddings`), and request timeout in seconds (timeout falls back to hash) |
 | `core_memory_budget_chars` | 1000 | Resident core-memory block budget (active memories with `scope.core` only) |
 
-Environment variables: `LEARNING_HARNESS_HOME` (data directory) · `LEARNING_HARNESS_KEYS` (alternative keys file) · `LEARNING_HARNESS_DEBUG=1` (full traceback on unexpected errors) · your provider key (e.g. `MODELSCOPE_API_TOKEN`) if you prefer not to use `keys.env`.
+Environment variables: `LEARNING_HARNESS_HOME` (data directory) · `LEARNING_HARNESS_KEYS` (alternative keys file) · `LEARNING_HARNESS_DEBUG=1` (full traceback on unexpected errors) · your provider key (e.g. `MODELSCOPE_API_TOKEN`) if you prefer not to use `keys.env` · `SILICONFLOW_API_KEY` (only for `memory_embedding: siliconflow`; the CLI also loads it from `keys.env` into the environment — it is never written to `config.json`).
 
 ## What is implemented — and what is not
 
 Full list with per-module detail: [`docs/implementation-status.md`](docs/implementation-status.md). Summary:
 
-**Implemented and covered by the test-suite** — controlled execution loop; policy engine and tool approval gate; deterministic acceptance; trajectory and reflection; evidence validation; automatic learning contract (trial admission, reason-coded rejection, auto-promotion, regression/benchmark rollback, audit log; manual approve/reject/revoke/rollback/retire/promote as overrides); hybrid selective retrieval (relevance + IDF topical specificity + bilingual concept matching + BM25 + local hash-embedding signal + recency + credit utility, threshold/top-k/budget, tiered compression, skip reasons; ranking is relevance-dominant so senior memories cannot crowd out the topically relevant one); resident core-memory block (active `scope.core` only); automatic practice curriculum from failure patterns (`curriculum` command); bilingual core CLI/UI (`--lang zh|en`); consolidation relations (supports/conflicts/supersedes); credit assignment; procedural skill library from successful trajectories; memory-poisoning/privacy rejection; namespace isolation; Python SDK (`learning_harness.sdk.LearningHarness`); learning-health metrics (`health` command); longitudinal learning-curve tool (`longitudinal` command + SDK `longitudinal_curve`: sample efficiency, forgetting rate, negative-transfer rate) and longitudinal metrics in benchmark reports; paired benchmark with conservative verdicts and seeded hard tasks; crash recovery without replay; redacted export; verified backup / restore; CLI; local web UI and HTTP API; key hygiene.
+**Implemented and covered by the test-suite** — controlled execution loop; policy engine and tool approval gate; deterministic acceptance; trajectory and reflection; evidence validation; automatic learning contract (trial admission, reason-coded rejection, auto-promotion, regression/benchmark rollback, audit log; manual approve/reject/revoke/rollback/retire/promote as overrides); hybrid selective retrieval (relevance + IDF topical specificity + bilingual concept matching + BM25 + embedding signal (local hash by default; optional local `semantic` or SiliconFlow remote `siliconflow`/`BAAI/bge-m3`, both with hash fallback) + recency + credit utility, threshold/top-k/budget, tiered compression, skip reasons; ranking is relevance-dominant so senior memories cannot crowd out the topically relevant one); resident core-memory block (active `scope.core` only); automatic practice curriculum from failure patterns (`curriculum` command); bilingual core CLI/UI (`--lang zh|en`); consolidation relations (supports/conflicts/supersedes); credit assignment; procedural skill library from successful trajectories; memory-poisoning/privacy rejection; namespace isolation; Python SDK (`learning_harness.sdk.LearningHarness`); learning-health metrics (`health` command); longitudinal learning-curve tool (`longitudinal` command + SDK `longitudinal_curve`: sample efficiency, forgetting rate, negative-transfer rate) and longitudinal metrics in benchmark reports; paired benchmark with conservative verdicts, seeded hard tasks and convention-transfer sets (12-task set preliminarily effective on two models; harder 24-task compose/distractor/conflict variant offline-validated, not yet run); `quickstart` starter pack; MCP stdio server; team convention library export/import; crash recovery without replay; redacted export; verified backup / restore; CLI; local web UI and HTTP API; key hygiene.
 
-**In the repository but not wired into the CLI or UI (experimental)** — neural vector-retrieval interface (a local hash-embedding signal is bundled and wired in; no neural embedding provider), shadow strategy, workspace snapshots, regression detector, streaming (SSE) client, batch induction of failure patterns.
+**In the repository but not wired into the CLI or UI (experimental)** — neural vector-retrieval interface (`memory/vector.py` itself is library-only; the wired-in embedding signals are hash by default, optional local `semantic`, and optional SiliconFlow remote `siliconflow`), shadow strategy, workspace snapshots, regression detector, streaming (SSE) client, batch induction of failure patterns.
 
-**Not implemented yet** — storing keys in the OS keychain; a full multi-page workbench UI; a graphical desktop app (the Windows build is a console executable and the UI is the local web page); full English localisation of long-form docs/tutorials (core CLI/UI text is bilingual via `--lang zh|en`); a *reproduced* learning effect (convention transfer measured preliminarily effective on one model, 2026-12-18; a second model has not yet reproduced it).
+**Not implemented yet** — storing keys in the OS keychain; a full multi-page workbench UI; a graphical desktop app (the Windows build is a console executable and the UI is the local web page); full English localisation of long-form docs/tutorials (core CLI/UI text is bilingual via `--lang zh|en`); a general-task learning effect beyond convention transfer (preliminarily effective on two models for arbitrary project conventions only; the harder 24-task variant and the longitudinal retention curve have not been run yet).
 
 ## FAQ
 
@@ -364,7 +372,7 @@ Full list with per-module detail: [`docs/implementation-status.md`](docs/impleme
 
 **Why did it say `注入记忆 0 条` (0 memories injected)?** Either the memory is empty or out of scope. The run prints the reason; `--task-type` is how a task declares its type.
 
-**Is there an MCP server?** No. The HTTP API and [`llms.txt`](llms.txt) are the agent-facing surfaces today.
+**Is there an MCP server?** Yes: `learning-harness mcp-server` (stdio) exposes `memory_search`, `learning_health`, `learning_decisions` and contract-governed `learn_candidate` to other agents. The harness can also *call* external MCP servers (`[mcp_servers]` config, `approval=always`).
 
 ## For AI agents
 

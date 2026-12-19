@@ -15,6 +15,7 @@ CLI 之外, 其它 Agent/应用可直接编程使用学习能力:
 """
 from __future__ import annotations
 
+import hashlib
 import os
 
 from .governance.approvals import GovernanceService
@@ -37,7 +38,8 @@ class LearningHarness:
 
     公共接口(0.6 起稳定, 兼容策略见 docs/api.md):
     learn_candidate / learn_skill_from_trajectory / search / decisions /
-    health / longitudinal / skills / curriculum / close, 支持上下文管理器。
+    health / longitudinal / skills / curriculum / export_conventions /
+    import_conventions / close, 支持上下文管理器。
     """
 
     api_version = "1"
@@ -47,6 +49,9 @@ class LearningHarness:
                  contract_cfg: dict | None = None,
                  min_relevance: float = 0.45, top_k: int = 5,
                  embedding_mode: str = "hash",
+                 embedding_model: str = "BAAI/bge-m3",
+                 embedding_base_url: str = "https://api.siliconflow.cn/v1",
+                 embedding_timeout_s: float = 10.0,
                  core_budget_chars: int = 1000):
         if not str(data_dir).strip():
             raise LearningHarnessError("data_dir 不能为空")
@@ -54,8 +59,9 @@ class LearningHarness:
             raise LearningHarnessError("min_relevance 必须在 0~1 之间")
         if int(top_k) < 1:
             raise LearningHarnessError("top_k 必须 >= 1")
-        if embedding_mode not in ("hash", "semantic", "off"):
-            raise LearningHarnessError("embedding_mode 必须是 'hash'、'semantic' 或 'off'")
+        if embedding_mode not in ("hash", "semantic", "siliconflow", "off"):
+            raise LearningHarnessError(
+                "embedding_mode 必须是 'hash'、'semantic'、'siliconflow' 或 'off'")
         os.makedirs(data_dir, exist_ok=True)
         self.data_dir = data_dir
         self.namespace = namespace or "default"
@@ -72,6 +78,9 @@ class LearningHarness:
                                    min_relevance=min_relevance, top_k=top_k,
                                    namespace=self.namespace,
                                    embedding_mode=embedding_mode,
+                                   embedding_model=embedding_model,
+                                   embedding_base_url=embedding_base_url,
+                                   embedding_timeout_s=embedding_timeout_s,
                                    core_budget_chars=core_budget_chars)
 
     def close(self) -> None:
@@ -228,6 +237,80 @@ class LearningHarness:
         return build_dashboard(self.proposals.list(),
                                self.memory.list_items(), approvals,
                                runs_with_tokens(self.db))
+
+
+    # ── 团队惯例库导入/导出 ──
+    def export_conventions(self) -> dict:
+        """导出本命名空间的团队惯例库(可注入的 convention 记忆, 脱敏)。
+
+        只导出惯例本身(title/content/scope), 不导出证据等级的效力:
+        导入方一律从 E1 试用重新开始, 不跨机器继承「已证明」。
+        """
+        from .memory.typing import canonical_type
+        from .persistence.export import redact
+        items = []
+        for m in self.memory.list_items():
+            if m.get("status") not in ("active", "monitored"):
+                continue
+            if canonical_type(item=m) != "convention":
+                continue
+            if str((m.get("scope") or {}).get("namespace") or "default") != self.namespace:
+                continue
+            content = m.get("content") or {}
+            items.append(redact({
+                "title": m.get("title", ""),
+                "content": content.get("content", ""),
+                "type": "convention",
+                "scope": {k: v for k, v in (m.get("scope") or {}).items()
+                          if k != "namespace"},
+                "source_status": m.get("status"),
+                "source_evidence_level": content.get("evidence_level", "E1"),
+            }))
+        return {"schema_version": 1, "kind": "learning-harness/conventions",
+                "namespace": self.namespace, "items": items}
+
+    def import_conventions(self, data: dict, *, confirm: bool = False) -> dict:
+        """导入团队惯例库。confirm=False 只校验不发布(dry-run)。
+
+        confirm=True 是用户显式确认动作: 每条惯例仍走自动学习合同
+        (投毒/高风险/宽范围照常拒绝), 准入后只是 E1 试用记忆,
+        靠后续已验证成功晋级 —— 导入不继承导出方的证据等级。
+        """
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+            raise LearningHarnessError(
+                "惯例库格式不对: 需要 {items: [{title, content, scope}, ...]}")
+        results = []
+        for item in data["items"]:
+            if not isinstance(item, dict) or not str(item.get("title") or "").strip():
+                results.append({"status": "rejected", "title": "",
+                                "reason": "条目缺少 title",
+                                "reason_codes": ["CONTRACT_EVIDENCE_INVALID"]})
+                continue
+            title = str(item["title"]).strip()
+            if not confirm:
+                results.append({"status": "dry_run", "title": title,
+                                "reason": "未确认导入(--confirm), 未发布任何记忆"})
+                continue
+            ref = "import:" + hashlib.sha256(
+                f"{title}\n{item.get('content', '')}".encode("utf-8")).hexdigest()[:12]
+            candidate = {
+                "type": "convention", "title": title,
+                "content": str(item.get("content") or ""),
+                "scope": dict(item.get("scope") or {}),
+                "evidence_refs": [ref], "evidence_level": "E1",
+            }
+            service = ProposalService(
+                self.proposals, self.memory, valid_refs={ref},
+                registered_tools=self.registered_tools,
+                learning_mode="contract", governance=self.governance)
+            out = service.submit(
+                {"observations": [], "proposals": [candidate]},
+                run_id="conventions-import",
+                context={"passed": None, "outcome": "user_confirmed",
+                         "namespace": self.namespace})
+            results.extend(out)
+        return {"confirmed": bool(confirm), "total": len(data["items"]),
+                "results": results}
 
     def skills(self) -> list[dict]:
         return skill_stats(self.memory.list_items())
