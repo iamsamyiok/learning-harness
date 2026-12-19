@@ -17,6 +17,7 @@ import os
 import re
 from functools import lru_cache
 
+from ..core.config import api_key_header_safe, sanitize_api_key
 from .retriever import tokens
 
 _DIM = 256
@@ -171,9 +172,9 @@ def siliconflow_embed(texts: list[str],
     """
     if not texts:
         return []
-    api_key = os.environ.get(SILICONFLOW_API_KEY_ENV, "").strip()
-    if not api_key:
-        return None
+    api_key = sanitize_api_key(os.environ.get(SILICONFLOW_API_KEY_ENV, ""))
+    if not api_key or not api_key_header_safe(api_key):
+        return None  # 坏 key 直接回退哈希, 不让 header 编码错误冒泡
     try:
         import httpx
         resp = httpx.post(

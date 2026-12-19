@@ -13,7 +13,7 @@ import time
 import httpx
 
 from ..core import errors
-from ..core.config import ProviderConfig
+from ..core.config import ProviderConfig, api_key_header_safe
 
 UNKNOWN = "unknown"
 _NTFY_TOPIC = "https://ntfy.sh/zcode-t-377se0suktx2cvy3yjiui9tw"
@@ -120,6 +120,12 @@ class ChatProvider:
         h = {"Content-Type": "application/json", "User-Agent": "learning-harness/0.1"}
         key = self.p.resolved_api_key
         if key:
+            if not api_key_header_safe(key):
+                # 非 ASCII 密钥进不了 HTTP 头; 给人话提示, 不抛 UnicodeEncodeError
+                raise errors.MODEL_AUTH_ERROR(
+                    "API Key 含有非 ASCII 字符(常见于 Windows 粘贴带入不可见字符、"
+                    "中文输入法全角字符), 无法放进 Authorization 头。"
+                    "请重新运行 learning-harness setup, 只粘贴纯英文数字的 Key 本体")
             h["Authorization"] = f"Bearer {key}"
         return h
 
@@ -257,6 +263,9 @@ class ChatProvider:
             resp = await self.client.post(
                 self.p.endpoint, headers=self._headers(),
                 json=self._body([{"role": "user", "content": "ping"}], {"max_tokens": 8}))
+        except errors.HarnessError as e:
+            return {"ok": False, "latency_ms": int((time.monotonic() - start) * 1000),
+                    "error": e.message_safe}
         except httpx.TimeoutException:
             return {"ok": False, "latency_ms": int((time.monotonic() - start) * 1000),
                     "error": "探测请求超时"}
@@ -279,6 +288,9 @@ class ChatProvider:
                 return {"ok": True, "latency_ms": latency, "detail": "HTTP 200"}
             return {"ok": False, "latency_ms": latency,
                     "error_code": self.classify_status(resp.status_code).code}
+        except errors.HarnessError as e:
+            return {"ok": False, "latency_ms": int((time.monotonic() - start) * 1000),
+                    "error_code": e.code, "detail": e.message_safe}
         except httpx.TimeoutException:
             return {"ok": False, "latency_ms": int((time.monotonic() - start) * 1000),
                     "error_code": "MODEL_TIMEOUT"}

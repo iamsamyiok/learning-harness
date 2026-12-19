@@ -23,7 +23,8 @@ import time
 from . import __version__
 from .application.run_service import Harness
 from .core import errors
-from .core.config import PRESETS, HarnessConfig, ProviderConfig, config_path, keys_path, load_keys_env
+from .core.config import (PRESETS, HarnessConfig, ProviderConfig, api_key_header_safe,
+                          config_path, keys_path, load_keys_env, sanitize_api_key)
 from .core.i18n import resolve_lang, t
 from .evaluation.benchmark import BenchmarkDataset
 from .evaluation.benchmark_runner import BenchmarkAborted, run_experiment
@@ -111,7 +112,7 @@ def _write_key(name: str, value: str) -> None:
                  if not ln.strip().startswith(f"{name}=")]
     else:
         lines = ["# learning-harness 密钥文件 —— 含密钥, 不要分享、不要提交到任何仓库"]
-    lines.append(f"{name}={value}")
+    lines.append(f"{name}={sanitize_api_key(value)}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     try:
         os.chmod(path, 0o600)
@@ -147,15 +148,28 @@ def cmd_setup(args) -> None:
     if not preset.get("base_url") or not preset.get("model_name"):
         _fail("Base URL 和模型名不能为空")
     if args.key_stdin:
-        key = sys.stdin.readline().strip()
+        # 按字节读再解码: PowerShell 管道默认 UTF-16LE 带 BOM, 文本模式会把
+        # BOM/空字节混进密钥, 之后 Authorization 头直接 UnicodeEncodeError。
+        # 读全部而非 readline: UTF-16 的 \n 是 0a 00, 按字节 readline 会截断在奇数长度
+        raw = sys.stdin.buffer.read() if hasattr(sys.stdin, "buffer") else b""
+        raw = raw.splitlines()[0] if raw and b"\x00" not in raw else raw
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\x00" in raw:
+            key = raw.decode("utf-16", errors="replace")
+        else:
+            key = raw.decode("utf-8-sig", errors="replace")
     elif sys.stdin.isatty():
         print(f"获取地址: {preset['key_hint']}")
-        key = getpass.getpass("粘贴 API Key(输入不回显): ").strip()
+        key = getpass.getpass("粘贴 API Key(输入不回显): ")
     else:
         _fail("当前不是交互终端: 请用 `learning-harness setup --preset <渠道> --key-stdin` "
               "并从标准输入传入密钥")
+    key = sanitize_api_key(key)
     if not key:
         _fail("没有收到密钥, 未做任何修改")
+    if not api_key_header_safe(key):
+        _fail("API Key 含有非 ASCII 字符(常见于 Windows 粘贴带入不可见字符或"
+              "中文输入法全角字符), 无法放进 Authorization 头。"
+              "请只粘贴纯英文数字的 Key 本体, 不要带引号/Bearer 前缀/中文说明")
 
     workspace = args.workspace or input("\n授权工作区目录(Agent 只能读写这里; 回车=当前目录): ").strip() \
         or os.getcwd()
