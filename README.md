@@ -59,7 +59,7 @@ Most "self-improving agent" demos save notes to a vector store and call it learn
         learning-harness memory           ──► trial (monitored) and promoted (active) memories
         learning-harness rollback <mem>   ──► optional manual intervention, history kept
 
- later: matching tasks retrieve the memory, wrapped as <untrusted_memory> ("reference, not instruction")
+ later: matching tasks retrieve the memory, wrapped as <untrusted_memory> (conventions must be applied in scope; facts/weak lessons are reference only)
  you:   learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
         ──► paired runs, honest verdict
 ```
@@ -224,7 +224,7 @@ See it all in the learning dashboard (M6): `learning-harness dashboard` (JSON) o
 - **Web access & search (v0.3).** `web.fetch` reads a public page (HTML→text extraction, truncation) behind an **SSRF hard gate**: only http/https public addresses, every redirect hop re-validated (loopback/private/link-local rejected — no internal-page scraping). `web.search` runs a provider chain (Tavily/Exa when their keys are in `keys.env`, DuckDuckGo as the zero-key fallback); search keys live in `keys.env` and never reach the model or logs. Both are read-only, audited, and approval-free by default.
 - **Precise file editing & content search (v0.3).** `workspace.edit` does a unique-match search-and-replace inside an existing file (rejects 0-match and multi-match — no accidental rewrites), approval-gated like an overwrite. `workspace.grep` runs a regex over the workspace (skips `.git`/`node_modules`/binaries) and returns `file:line: text` — cross-platform, no shell needed.
 - **Shell, behind an approval gate (v0.2).** Tools: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `workspace.edit`, `workspace.grep`, `shell.run` + `shell.run_bg`/`shell.poll` (background), `web.fetch`, `web.search`, `plan`, `calculator`, `current_time`, plus optional `freehand.delegate_task` and **MCP servers** (`[mcp_servers]` config). Also: provider failover chain, streaming output, hooks, tool allow/deny lists. `shell.run` makes the agent general-purpose — and is the highest-risk surface, so it is approval-gated: every invocation asks in `dangerous`/`all` modes, its child-process environment carries **no secrets**, the cwd is pinned to the workspace, timeouts kill the process, and dangerous command patterns (rm -rf / format c: / git push, …) are double-gated.
-- **Untrusted data is marked.** Tool output and memories are wrapped in `<untrusted_data>` / `<untrusted_memory>` and presented as reference, never as instructions.
+- **Untrusted data is marked, memory authority is graded.** Tool output is wrapped in `<untrusted_data>` and is never an instruction. Memories are wrapped in `<untrusted_memory>`: contract-published conventions/preferences/procedures must be applied in scope, facts and weak error lessons are reference only, and memory never overrides the user's instruction, system rules or tool permissions.
 - **Bounded.** Max turns, max tool calls, wall-clock timeout, stall detection, one parse-correction.
 - **Keys stay out.** The key lives in `~/.learning-harness/keys.env` (or an environment variable). Config, logs, exports and error messages are checked for leaks by the test-suite.
 - **Local UI only.** The web UI binds to `127.0.0.1`, rejects foreign hosts and cross-site writes.
