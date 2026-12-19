@@ -24,7 +24,7 @@ from . import __version__
 from .application.run_service import Harness
 from .core import errors
 from .core.config import (PRESETS, HarnessConfig, ProviderConfig, api_key_header_safe,
-                          config_path, keys_path, load_keys_env, sanitize_api_key)
+                          config_path, keys_path, load_keys_env, sanitize_api_key, write_key_env)
 from .core.i18n import resolve_lang, t
 from .evaluation.benchmark import BenchmarkDataset
 from .evaluation.benchmark_runner import BenchmarkAborted, run_experiment
@@ -104,20 +104,7 @@ def _fail(message: str, code: int = 1) -> None:
 
 # ── setup ──
 def _write_key(name: str, value: str) -> None:
-    path = keys_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lines = []
-    if path.is_file():
-        lines = [ln for ln in path.read_text(encoding="utf-8", errors="replace").splitlines()
-                 if not ln.strip().startswith(f"{name}=")]
-    else:
-        lines = ["# learning-harness 密钥文件 —— 含密钥, 不要分享、不要提交到任何仓库"]
-    lines.append(f"{name}={sanitize_api_key(value)}")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    write_key_env(name, value)
 
 
 def cmd_setup(args) -> None:
@@ -988,13 +975,29 @@ def cmd_curriculum(args) -> None:
         print(text)
 
 
+def _open_browser(url: str) -> None:
+    """自动打开浏览器; 打不开也不崩溃, 用户可手动复制地址。"""
+    try:
+        import webbrowser
+        webbrowser.open(url)
+    except Exception:
+        pass
+
+
 def cmd_serve(args) -> None:
+    _utf8_stdio()  # Windows 英文控制台 cp1252 下打印中文提示不能崩
     try:
         import uvicorn
         from .api.app import create_app
     except ImportError:
-        _fail("Web 界面需要额外依赖: pip install -e \".[serve]\"")
+        _fail("网页界面需要额外依赖: pip install -e \".[serve]\"")
     cfg = _cfg(args)
+    url = f"http://127.0.0.1:{args.port}"
+    print(f"网页界面已启动: {url}", flush=True)
+    print("在网页里就能配置模型和 Key, 不用再回这个黑窗口。按 Ctrl+C 停止。", flush=True)
+    if not getattr(args, "no_open", False):
+        import threading
+        threading.Timer(0.8, _open_browser, args=(url,)).start()
     uvicorn.run(create_app(cfg), host="127.0.0.1", port=args.port, log_level="warning")
 
 
@@ -1178,8 +1181,9 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp = add("restore", "从备份恢复(损坏的备份会被拒绝)", cmd_restore)
     sp.add_argument("file")
 
-    sp = add("serve", "启动本地 Web 界面(仅 127.0.0.1)", cmd_serve)
+    sp = add("serve", "启动网页界面并自动打开浏览器(仅本机)", cmd_serve)
     sp.add_argument("--port", type=int, default=8765)
+    sp.add_argument("--no-open", action="store_true", help="只启动服务, 不自动打开浏览器")
 
     add("doctor", "自检: 配置 / 密钥 / 模型连通 / 工作区 / 数据目录", cmd_doctor)
     return parser

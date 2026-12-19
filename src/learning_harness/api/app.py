@@ -20,7 +20,8 @@ from pydantic import BaseModel
 from .. import __version__
 from ..application.run_service import Harness
 from ..core import errors
-from ..core.config import HarnessConfig
+from ..core.config import (PRESETS, HarnessConfig, ProviderConfig,
+                           api_key_header_safe, sanitize_api_key, write_key_env)
 from ..evaluation.metrics import compute_all_metrics
 from ..providers.openai_compatible_chat import ChatProvider
 
@@ -46,6 +47,21 @@ class ReasonIn(BaseModel):
 
 class FeedbackIn(BaseModel):
     verdict: str = "ok"
+
+
+class SettingsIn(BaseModel):
+    """网页设置表单。api_key 只写本机 keys.env, 响应永不回显。"""
+    preset: str | None = None          # modelscope | openrouter | ark | custom
+    base_url: str | None = None
+    model_name: str | None = None
+    api_key: str | None = None         # 留空 = 不改已保存的 Key
+    thinking: str | None = None        # auto | disabled | enabled
+    memory_embedding: str | None = None
+    memory_embedding_model: str | None = None
+    memory_embedding_base_url: str | None = None
+    embedding_api_key: str | None = None
+    language: str | None = None
+    workspace_root: str | None = None
 
 
 class PromoteIn(BaseModel):
@@ -115,7 +131,70 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
 
     @app.get("/api/settings")
     def settings():
-        return cfg.redacted()
+        d = cfg.redacted()
+        ex = cfg.executor()
+        d["has_api_key"] = bool(ex and ex.resolved_api_key)
+        d["has_embedding_api_key"] = bool(os.environ.get("SILICONFLOW_API_KEY"))
+        d["presets"] = {k: {"label": v["label"], "base_url": v["base_url"],
+                            "model_name": v["model_name"], "key_hint": v.get("key_hint", "")}
+                        for k, v in PRESETS.items()}
+        return d
+
+    @app.post("/api/settings")
+    def save_settings(body: SettingsIn):
+        """网页里直接配置, 不用回黑窗口。Key 只进 keys.env, 不回显。"""
+        preset = PRESETS.get(body.preset or "", {})
+        ex = cfg.executor()
+        base_url = (body.base_url or preset.get("base_url")
+                    or (ex.base_url if ex else "")).strip()
+        model_name = (body.model_name or preset.get("model_name")
+                      or (ex.model_name if ex else "")).strip()
+        if not base_url or not model_name:
+            raise HTTPException(400, "请填写模型接口地址和模型名")
+        thinking = body.thinking or (ex.thinking if ex else preset.get("thinking", "auto"))
+        if thinking not in ("auto", "disabled", "enabled"):
+            raise HTTPException(400, "思考模式只能选: 自动 / 关闭 / 开启")
+        key_env = preset.get("key_env") or (ex.api_key_env if ex else "") or "LLM_API_KEY"
+        if body.api_key:
+            key = sanitize_api_key(body.api_key)
+            if not api_key_header_safe(key):
+                raise HTTPException(400, "Key 里有奇怪字符, 请只粘贴纯英文数字的 Key 本体")
+            write_key_env(key_env, key)
+        if body.embedding_api_key:
+            ekey = sanitize_api_key(body.embedding_api_key)
+            if not api_key_header_safe(ekey):
+                raise HTTPException(400, "嵌入 Key 里有奇怪字符, 请只粘贴纯 Key 本体")
+            write_key_env("SILICONFLOW_API_KEY", ekey)
+        provider = ProviderConfig(
+            id=body.preset or (ex.id if ex else "custom"), role="executor",
+            base_url=base_url, model_name=model_name, api_key_env=key_env,
+            proxy=preset.get("proxy", ex.proxy if ex else "auto"), thinking=thinking)
+        cfg.providers = [p for p in cfg.providers if p.role != "executor"] + [provider]
+        if body.memory_embedding:
+            if body.memory_embedding not in ("hash", "semantic", "siliconflow", "off"):
+                raise HTTPException(400, "记东西的方式选得不对")
+            cfg.memory_embedding = body.memory_embedding
+        if body.memory_embedding_model:
+            cfg.memory_embedding_model = body.memory_embedding_model.strip()
+        if body.memory_embedding_base_url:
+            cfg.memory_embedding_base_url = body.memory_embedding_base_url.strip().rstrip("/")
+        if body.language:
+            cfg.language = "en" if body.language.startswith("en") else "zh"
+        if body.workspace_root:
+            cfg.workspace_root = body.workspace_root.strip()
+            os.makedirs(cfg.workspace_root, exist_ok=True)
+        cfg.save(cfg.source_path)
+        # 让正在运行的服务立刻生效(检索器嵌入设置同步)
+        r = getattr(h, "retriever", None)
+        if r is not None:
+            for attr, val in (("embedding_mode", cfg.memory_embedding),
+                              ("embedding_model", cfg.memory_embedding_model),
+                              ("embedding_base_url", cfg.memory_embedding_base_url)):
+                if hasattr(r, attr):
+                    setattr(r, attr, val)
+        return {"saved": True, "model_name": model_name, "base_url": provider.base_url,
+                "thinking": thinking, "memory_embedding": cfg.memory_embedding,
+                "has_api_key": bool(provider.resolved_api_key)}
 
     @app.post("/api/models/test")
     async def test_model():

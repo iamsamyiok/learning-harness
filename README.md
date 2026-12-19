@@ -191,7 +191,7 @@ If the memory does not apply, the run says why instead of staying silent:
 ### 6. Optional: local web UI
 
 ```bash
-learning-harness serve              # http://127.0.0.1:8765  (127.0.0.1 only)
+learning-harness serve              # opens http://127.0.0.1:8765 in your browser (127.0.0.1 only; --no-open to skip)
 ```
 
 New task · run history with full event timeline · learning candidates (contract decisions + reason codes; manual revoke as emergency override) · memory (rollback / retire). HTTP API with interactive docs at `/api/docs`; a static copy of the OpenAPI spec is in [`docs/openapi.json`](docs/openapi.json).
@@ -293,7 +293,7 @@ Every command also accepts `--lang zh\|en` (core CLI language; config `language`
 | `benchmark --tasks FILE --runs N` | Paired with/without-memory experiment |
 | `longitudinal --tasks FILE --rounds N` | Longitudinal learning curve: baseline round → candidate rounds (learning on) → retention round; sample efficiency / forgetting / negative-transfer metrics (`--seed-tasks`, `--distractor-tasks`, `--input` to analyse a saved record) |
 | `export` · `backup` · `restore FILE` | Redacted export · verified backups |
-| `serve --port 8765` | Local web UI and HTTP API |
+| `serve --port 8765 [--no-open]` | Local web UI (auto-opens browser) and HTTP API; configure model/Key/thinking/embedding in the web Settings tab |
 
 Exit codes: `0` = task done; `1` = waiting for your answer, failed, over budget, stalled or error. `--json` prints the full result object.
 

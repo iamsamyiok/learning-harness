@@ -23,10 +23,10 @@ nav button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .stat b{display:block;font-size:22px;color:var(--accent)} .stat span{font-size:12px;color:var(--text2)}
 label{font-size:12.5px;color:var(--text2);display:block;margin:10px 0 4px}
-textarea,input[type=text]{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:14px;
+textarea,input[type=text],input[type=password],select{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:14px;
 font-family:inherit;outline:none;background:#fff;color:var(--text)}
 textarea{min-height:76px;resize:vertical}
-textarea:focus,input:focus{border-color:var(--accent)}
+textarea:focus,input:focus,select:focus{border-color:var(--accent)}
 .row{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .chk{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text)}
 .btn{background:var(--accent);color:#fff;border:none;border-radius:10px;padding:9px 18px;font-size:14px;cursor:pointer}
@@ -59,26 +59,27 @@ th{color:var(--text2);font-weight:600;font-size:12px}
 <div class="stats" id="stats"></div>
 
 <nav>
-  <button class="on" data-tab="run" onclick="tab('run')" data-zh="新建任务" data-en="New task">新建任务</button>
-  <button data-tab="runs" onclick="tab('runs')" data-zh="运行记录" data-en="Runs">运行记录</button>
-  <button data-tab="proposals" onclick="tab('proposals')">学习候选 <span id="pendingBadge"></span></button>
-  <button data-tab="memory" onclick="tab('memory')" data-zh="记忆库" data-en="Memory">记忆库</button>
-  <button data-tab="dashboard" onclick="tab('dashboard')" data-zh="学习仪表盘" data-en="Dashboard">学习仪表盘</button>
+  <button class="on" data-tab="run" onclick="tab('run')" data-zh="开始做事" data-en="Start">开始做事</button>
+  <button data-tab="runs" onclick="tab('runs')" data-zh="做过的任务" data-en="Past tasks">做过的任务</button>
+  <button data-tab="proposals" onclick="tab('proposals')">它学到的东西 <span id="pendingBadge"></span></button>
+  <button data-tab="memory" onclick="tab('memory')" data-zh="学到的本领" data-en="What it learned">学到的本领</button>
+  <button data-tab="dashboard" onclick="tab('dashboard')" data-zh="学习情况" data-en="Learning progress">学习情况</button>
+  <button data-tab="settings" onclick="tab('settings')" data-zh="设置" data-en="Settings">设置</button>
 </nav>
 
 <section id="tab-run">
   <div class="card">
-    <h2 data-zh="给 Agent 一个任务" data-en="Give the agent a task">给 Agent 一个任务</h2>
-    <label data-zh="任务目标" data-en="Goal">任务目标</label>
+    <h2 data-zh="你想让它做什么？" data-en="What should it do?">你想让它做什么？</h2>
+    <label data-zh="把要做的事写清楚" data-en="Describe the task">把要做的事写清楚</label>
     <textarea id="goal" placeholder="例如: 在工作区创建 notes/todo.md，写入 3 条待办，然后读出来确认"></textarea>
-    <label>验收标准(可选, JSON) —— 没有验收标准的任务只能算"模型自述完成"</label>
+    <label>怎么检查做对了？（可选）不填的话，只能听它自己说做完了，没法核实</label>
     <textarea id="acceptance" placeholder='{"file_exists": {"path": "notes/todo.md"}, "file_contains": {"path": "notes/todo.md", "text": "待办"}}'></textarea>
-    <label>任务类型(可选, 用于匹配经验的适用范围)</label>
-    <input type="text" id="taskType" placeholder="如 file_task">
+    <label>这是什么类型的事？（可选，帮它想起以前的经验）</label>
+    <input type="text" id="taskType" placeholder="比如：写文件、整理资料">
     <div class="row">
-      <label class="chk"><input type="checkbox" id="learn" checked> 任务后反思并提出学习候选</label>
-      <label class="chk"><input type="checkbox" id="useMemory" checked> 注入已发布的记忆</label>
-      <button class="btn" id="runBtn" onclick="runTask()">运行</button>
+      <label class="chk"><input type="checkbox" id="learn" checked> 做完后总结经验，学点东西</label>
+      <label class="chk"><input type="checkbox" id="useMemory" checked> 用上以前学到的本领</label>
+      <button class="btn" id="runBtn" onclick="runTask()">开始做</button>
       <span class="meta" id="runState"></span>
     </div>
   </div>
@@ -86,29 +87,71 @@ th{color:var(--text2);font-weight:600;font-size:12px}
 </section>
 
 <section id="tab-runs" class="hidden">
-  <div class="card"><h2 data-zh="最近的运行" data-en="Recent runs">最近的运行</h2><div id="runs"></div></div>
+  <div class="card"><h2 data-zh="最近做过的事" data-en="Recent tasks">最近做过的事</h2><div id="runs"></div></div>
   <div class="card hidden" id="trace"></div>
 </section>
 
 <section id="tab-proposals" class="hidden">
   <div class="card">
-    <h2 data-zh="学习候选" data-en="Learning candidates">学习候选</h2>
-    <div class="meta">候选来自对任务轨迹的反思, 证据等级最高 E1(单次运行)。默认由自动学习合同判定发布为试用记忆或自动拒绝, 无需人工审批; 发布 ≠ 证明有效, 有效性要看配对实验。</div>
+    <h2 data-zh="它学到的东西" data-en="What it learned">它学到的东西</h2>
+    <div class="meta">它做完事会总结经验。靠谱的经验会自动留下来试用，不靠谱的自动丢掉，不用你审批。留下来不等于一定有用，有没有用要看以后做事的效果。</div>
     <div id="proposals"></div>
   </div>
 </section>
 
 <section id="tab-dashboard" class="hidden">
-  <div class="card"><h2 data-zh="学习仪表盘" data-en="Learning dashboard">学习仪表盘</h2>
-  <div class="meta">学到什么 · 生效记忆 · 避免重复失败 · token 趋势(过程指标, 学习收益由配对 benchmark 判定)</div>
+  <div class="card"><h2 data-zh="学习情况" data-en="Learning progress">学习情况</h2>
+  <div class="meta">它最近学了什么、哪些本领在生效、有没有少犯同样的错</div>
   <div id="dashboard"></div></div>
 </section>
 
 <section id="tab-memory" class="hidden">
-  <div class="card"><h2 data-zh="记忆库" data-en="Memory">记忆库</h2><div id="memory"></div></div>
+  <div class="card"><h2 data-zh="学到的本领" data-en="What it learned">学到的本领</h2><div id="memory"></div></div>
 </section>
 
-<div class="footer">仅监听 127.0.0.1 · 数据保存在本机 · 密钥不会出现在这个页面的任何地方</div>
+<section id="tab-settings" class="hidden">
+  <div class="card">
+    <h2 data-zh="设置" data-en="Settings">设置</h2>
+    <div class="meta">在这里填好就能用，不用去黑窗口敲命令。Key 只保存在你电脑上，不会显示出来。</div>
+    <label>用哪家的模型？</label>
+    <select id="cfgPreset" onchange="presetChanged()">
+      <option value="modelscope">ModelScope 魔搭（有免费额度）</option>
+      <option value="openrouter">OpenRouter（免费模型池）</option>
+      <option value="ark">火山引擎（付费，质量好）</option>
+      <option value="custom">其他（自己填地址）</option>
+    </select>
+    <div class="meta" id="keyHint"></div>
+    <label>模型接口地址</label><input type="text" id="cfgBaseUrl">
+    <label>模型名字</label><input type="text" id="cfgModel">
+    <label>你的 Key（已经填过的话留空就行，不用重填）</label>
+    <input type="password" id="cfgKey" placeholder="把 Key 粘贴到这里" autocomplete="off">
+    <label>让它先想一会儿再回答吗？</label>
+    <select id="cfgThinking">
+      <option value="auto">自动（推荐）</option>
+      <option value="disabled">不用想，直接答（更快，生成大文件不容易超时）</option>
+      <option value="enabled">先想清楚再答（更慢）</option>
+    </select>
+    <label>它怎么记住学到的东西？</label>
+    <select id="cfgEmbedding">
+      <option value="hash">简单记住（不用联网，推荐先用这个）</option>
+      <option value="siliconflow">记得更准（用硅基流动免费服务，要填下面的 Key）</option>
+      <option value="semantic">记得更准（用本机模型，要另外安装）</option>
+      <option value="off">不记</option>
+    </select>
+    <label>硅基流动 Key（选了上面第二项才要填，填过留空）</label>
+    <input type="password" id="cfgEmbKey" placeholder="把硅基流动 Key 粘贴到这里" autocomplete="off">
+    <label>它可以在哪个文件夹里干活？</label><input type="text" id="cfgWorkspace">
+    <label>界面语言</label>
+    <select id="cfgLang"><option value="zh">中文</option><option value="en">English</option></select>
+    <div class="row">
+      <button class="btn" onclick="saveSettings()">保存设置</button>
+      <button class="btn ghost" onclick="testModel()">试一下能不能连上模型</button>
+      <span class="meta" id="cfgState"></span>
+    </div>
+  </div>
+</section>
+
+<div class="footer">这个页面只在你自己的电脑上打开 · 数据都保存在本机 · Key 不会显示出来</div>
 </div>
 
 <script>
@@ -117,14 +160,15 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const post = (url, body) => fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {})})
   .then(async r => r.ok ? r.json() : Promise.reject((await r.json().catch(() => ({}))).detail || r.statusText));
 const get = url => fetch(url).then(r => r.json());
-const OUTCOME = p => p === true ? '<span class="tag ok">verified_success</span>'
-  : p === false ? '<span class="tag bad">unverified · 验收未通过</span>'
-  : '<span class="tag gray">unverified · 无验收标准</span>';
+const OUTCOME = p => p === true ? '<span class="tag ok">✓ 检查通过，真的做对了</span>'
+  : p === false ? '<span class="tag bad">✗ 检查没通过</span>'
+  : '<span class="tag gray">没法核实（没填检查办法）</span>';
 
 function tab(name){
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
-  ['run','runs','proposals','memory','dashboard'].forEach(t => $('tab-' + t).classList.toggle('hidden', t !== name));
+  ['run','runs','proposals','memory','dashboard','settings'].forEach(t => $('tab-' + t).classList.toggle('hidden', t !== name));
   if(name === 'dashboard') loadDashboard();
+  if(name === 'settings') loadSettings();
 }
 
 async function runTask(){
@@ -133,30 +177,28 @@ async function runTask(){
   let acceptance = {};
   if($('acceptance').value.trim()){
     try { acceptance = JSON.parse($('acceptance').value); }
-    catch(e){ $('runState').textContent = '验收标准不是合法 JSON: ' + e.message; return; }
+    catch(e){ $('runState').textContent = '检查办法填得不对: ' + e.message; return; }
   }
-  $('runBtn').disabled = true; $('runState').textContent = '运行中…(可能需要几十秒)';
+  $('runBtn').disabled = true; $('runState').textContent = '正在做…可能需要几十秒';
   $('result').classList.add('hidden');
   try{
     const out = await post('/api/runs', {goal, acceptance, task_type: $('taskType').value.trim() || null,
       learn: $('learn').checked, use_memory: $('useMemory').checked});
     $('result').classList.remove('hidden');
-    let html = `<h2>运行结果 ${esc(out.run_id)}</h2>
-      <p>${OUTCOME(out.passed)} <span class="tag">状态 ${esc(out.status)}</span>
-      <span class="tag gray">${out.turns} 轮 · ${out.tool_calls} 次工具调用 · ${(out.latency_ms/1000).toFixed(1)}s · 注入记忆 ${out.memory_injected.length} 条</span></p>`;
+    let html = `<h2>做完了</h2>
+      <p>${OUTCOME(out.passed)} 
+      <span class="tag gray">用了 ${(out.latency_ms/1000).toFixed(1)} 秒 · 用上了以前学到的 ${out.memory_injected.length} 条经验</span></p>`;
     (out.checks || []).forEach(c => html += `<div class="meta">${c.passed ? '✓' : '✗'} ${esc(c.name)}: ${esc(c.detail)}</div>`);
     html += `<pre>${esc(out.reply || out.question || '')}</pre>`;
-    if(out.status === 'waiting_user') html += `<div class="meta">Agent 在等你的回答。在终端运行: <code>learning-harness resume ${esc(out.run_id)} --answer "…"</code></div>`;
+    if(out.status === 'waiting_user') html += `<div class="meta">它在等你回答。把答案写清楚，再发一个新任务给它。</div>`;
     const refl = out.reflection || {};
     if(refl.triggered){
       const props = refl.proposals || [];
       html += `<div class="meta">反思: learning_value=${esc(refl.learning_value)}` +
         (refl.error ? ` · 未完成: ${esc(refl.error)}` : '') + `</div>`;
-      const tag = {monitored:'试用中(合同自动发布)', rejected:'合同自动拒绝',
-                   validation_failed:'校验未通过', pending_review:'待审(review 模式)',
-                   merged_support:'已合并为支持'};
+      const tag = {monitored:'先试用看看', rejected:'不靠谱，已丢掉', validation_failed:'没通过检查', pending_review:'等你确认', merged_support:'和以前的经验合并了'};
       props.forEach(p => html += `<div class="item"><span class="tag">${esc(tag[p.status] || p.status)}</span> ${esc(p.title)} <span class="meta">${esc((p.reason_codes || []).join(','))}</span></div>`);
-      if(props.length) html += `<div class="meta">自动决定与原因码见"学习候选"页。</div>`;
+      if(props.length) html += `<div class="meta">详情看上面「它学到的东西」。</div>`;
     } else html += `<div class="meta">反思未触发: ${esc(refl.reason || '')}</div>`;
     $('result').innerHTML = html;
   }catch(e){ $('result').classList.remove('hidden'); $('result').innerHTML = `<pre>${esc(e)}</pre>`; }
@@ -166,7 +208,7 @@ async function runTask(){
 
 async function showRun(rid){
   const [run, events] = await Promise.all([get('/api/runs/' + rid), get('/api/runs/' + rid + '/events')]);
-  let html = `<h2>轨迹 ${esc(rid)}</h2><p class="meta">${esc(run.status)} · ${esc(run.end_reason || '')}</p><pre>`;
+  let html = `<h2>它是怎么做的</h2><p class="meta">${esc(run.status)} · ${esc(run.end_reason || '')}</p><pre>`;
   events.forEach(e => {
     const p = e.payload || {};
     const brief = p.tool || p.decision || p.status || p.reason || p.code || p.outcome || p.learning_value || '';
@@ -178,8 +220,8 @@ async function showRun(rid){
 
 async function loadRuns(){
   const runs = await get('/api/runs?limit=30');
-  if(!runs.length){ $('runs').innerHTML = '<div class="empty">还没有运行记录。</div>'; return; }
-  $('runs').innerHTML = '<table><tr><th>运行</th><th>状态</th><th>原因</th><th>开始时间</th></tr>' +
+  if(!runs.length){ $('runs').innerHTML = '<div class="empty">还没有做过任务。去「开始做事」发一个吧。</div>'; return; }
+  $('runs').innerHTML = '<table><tr><th>任务</th><th>结果</th><th>说明</th><th>开始时间</th></tr>' +
     runs.map(r => `<tr><td><a href="#" onclick="showRun('${r.id}');return false">${esc(r.id)}</a></td>
       <td>${esc(r.status)}</td><td>${esc(r.end_reason || '')}</td><td>${esc(String(r.started_at).slice(0,19))}</td></tr>`).join('') + '</table>';
 }
@@ -187,22 +229,22 @@ async function loadRuns(){
 async function loadProposals(){
   const items = await get('/api/proposals');
   const pending = items.filter(p => p.status === 'pending_review');
-  $('pendingBadge').textContent = pending.length ? `(待审 ${pending.length})` : '';
-  if(!items.length){ $('proposals').innerHTML = '<div class="empty">还没有学习候选。跑几个多步骤任务后再来看。</div>'; return; }
+  $('pendingBadge').textContent = pending.length ? `(等你确认 ${pending.length})` : '';
+  if(!items.length){ $('proposals').innerHTML = '<div class="empty">它还没学到东西。让它做几个稍复杂的任务后再来看。</div>'; return; }
   $('proposals').innerHTML = items.map(p => {
     const pl = p.payload, v = p.validation;
     const st = {pending_review:'warn', validated:'warn', approved:'ok', rejected:'gray', rolled_back:'bad',
                 validation_failed:'bad', draft:'gray'}[p.status] || 'gray';
     let actions = '';
-    if(p.status === 'pending_review') actions = `<button class="btn" onclick="decide('approve','${p.id}')">批准</button>
-      <button class="btn danger" onclick="decide('reject','${p.id}')">拒绝</button>`;
-    if(p.status === 'approved') actions = `<button class="btn danger" onclick="decide('revoke','${p.id}')">紧急撤销</button>`;
+    if(p.status === 'pending_review') actions = `<button class="btn" onclick="decide('approve','${p.id}')">留下</button>
+      <button class="btn danger" onclick="decide('reject','${p.id}')">不要</button>`;
+    if(p.status === 'approved') actions = `<button class="btn danger" onclick="decide('revoke','${p.id}')">马上忘掉</button>`;
     return `<div class="item"><span class="tag ${st}">${esc(p.status)}</span><span class="tag gray">${esc(p.proposal_type)}</span>
-      <span class="tag gray">证据 ${esc(pl.evidence_level || 'E1')}</span>
+      
       <div class="title">${esc(pl.title)}</div><div class="meta">${esc(pl.content)}</div>
-      <div class="meta">适用范围 ${esc(JSON.stringify(pl.scope || {}))} · 证据引用 ${esc((p.source_refs || []).join(', '))} · 来源 ${esc(pl.run_id || '')}</div>
-      ${(v.contract) ? `<div class="meta">合同决定 ${esc(v.contract.action || '')} · 原因码 ${esc((v.contract.reason_codes || []).join(','))} ${esc(v.contract.detail || '')}</div>` : ''}
-      ${(v.conflicts || []).length ? `<div class="meta" style="color:var(--bad)">! 与 ${esc(v.conflicts.join(', '))} 存在潜在冲突(合同已按证据强弱处置)</div>` : ''}
+      <div class="meta">什么时候用得上：${esc(JSON.stringify(pl.scope || {}))}</div>
+      ${(v.contract) ? `<div class="meta">它的决定：${esc(v.contract.action || '')} ${esc(v.contract.detail || '')}</div>` : ''}
+      ${(v.conflicts || []).length ? `<div class="meta" style="color:var(--bad)">! 和以前学的东西有点矛盾，它已经自己处理了</div>` : ''}
       ${(v.problems || []).length ? `<div class="meta" style="color:var(--bad)">${esc(v.problems.join('; '))}</div>` : ''}
       <div class="row">${actions}<span class="meta">${esc(p.id)}</span></div></div>`;
   }).join('');
@@ -215,17 +257,17 @@ async function decide(action, id){
 
 async function loadMemory(){
   h_memory = await get('/api/memory');
-  if(!h_memory.length){ $('memory').innerHTML = '<div class="empty">记忆库为空。任务候选通过自动学习合同后, 试用记忆会按相关性选择性注入相关任务。</div>'; return; }
+  if(!h_memory.length){ $('memory').innerHTML = '<div class="empty">它还没学到本领。做完任务总结出靠谱经验后，会出现在这里。</div>'; return; }
   $('memory').innerHTML = h_memory.map(m => {
     const c = m.content || {};
     const st = {active:'ok', deprecated:'gray', rolled_back:'bad', monitored:'ok'}[m.status] || 'gray';
     const actions = (m.status === 'active' || m.status === 'monitored')
-      ? `<button class="btn danger" onclick="memAction('rollback','${m.id}')">回滚</button>
-         <button class="btn ghost" onclick="memAction('retire','${m.id}')">退役</button>` : '';
+      ? `<button class="btn danger" onclick="memAction('rollback','${m.id}')">忘掉它</button>
+         <button class="btn ghost" onclick="memAction('retire','${m.id}')">先不用了</button>` : '';
     return `<div class="item"><span class="tag ${st}">${esc(m.status)}</span><span class="tag gray">${esc(m.item_type)}</span>
-      <span class="tag gray">证据 ${esc(c.evidence_level || '?')}</span>
+      
       <div class="title">${esc(m.title)}</div><div class="meta">${esc(c.content)}</div>
-      <div class="meta">注入 ${m.usage_count} 次 · 注入后验收通过 ${m.verified_outcomes} 次 · 独立支持运行 ${ (m.support_runs||[]).length } 个</div>
+      <div class="meta">用过 ${m.usage_count} 次 · 用了之后做对 ${m.verified_outcomes} 次</div>
       <div class="row">${actions}<span class="meta">${esc(m.id)}</span></div></div>`;
   }).join('');
 }
@@ -241,30 +283,70 @@ async function loadDashboard(){
     const d = await get('/api/dashboard');
     const item = m => `<div class="item"><span class="title">${esc(m.title)}</span>
       <span class="tag">${esc(m.memory_type)}</span><span class="tag gray">${esc(m.status)}</span>
-      <span class="meta">注入 ${m.injections} · 验证 ${m.verified} · 回归 ${m.regressions}</span></div>`;
+      <span class="meta">用过 ${m.injections} 次 · 做对 ${m.verified} 次 · 出错 ${m.regressions} 次</span></div>`;
     const a = d.avoided_repeat_failures || {};
     $('dashboard').innerHTML =
       `<h2>最近学到什么</h2>${(d.learned_recently||[]).map(item).join('') || '<div class="empty">(暂无)</div>'}
-       <h2>生效记忆</h2>${(d.effective_memories||[]).map(item).join('') || '<div class="empty">(暂无)</div>'}
-       <h2>避免重复失败</h2><div class="meta">错误教训 ${a.error_lessons_total||0} 条 · 已转正 ${a.error_lessons_promoted||0} · 弱注入中 ${a.error_lessons_weak||0} · 注入后验证 ${a.verified_after_lesson_injection||0} 次</div>
-       <h2>Token 趋势</h2><pre>${esc(JSON.stringify(d.token_trend||[], null, 1))}</pre>`;
-  }catch(e){ $('dashboard').innerHTML = '<div class="empty">仪表盘加载失败</div>'; }
+       <h2>正在生效的本领</h2>${(d.effective_memories||[]).map(item).join('') || '<div class="empty">(暂无)</div>'}
+       <h2>有没有少犯同样的错</h2><div class="meta">记下的教训 ${a.error_lessons_total||0} 条 · 已经学会避开 ${a.error_lessons_promoted||0} 条 · 还在提醒中 ${a.error_lessons_weak||0} 条</div>
+       <h2>用量变化</h2><pre>${esc(JSON.stringify(d.token_trend||[], null, 1))}</pre>`;
+  }catch(e){ $('dashboard').innerHTML = '<div class="empty">学习情况加载失败</div>'; }
+}
+
+
+let PRESETS = {};
+async function loadSettings(){
+  const s = await get('/api/settings'); PRESETS = s.presets || {};
+  const p = (s.providers || [])[0] || {};
+  $('cfgPreset').value = PRESETS[p.id] ? p.id : 'custom';
+  $('cfgBaseUrl').value = p.base_url || ''; $('cfgModel').value = p.model_name || '';
+  $('cfgThinking').value = p.thinking || 'auto';
+  $('cfgEmbedding').value = s.memory_embedding || 'hash';
+  $('cfgWorkspace').value = s.workspace_root || ''; $('cfgLang').value = s.language || 'zh';
+  $('cfgKey').placeholder = s.has_api_key ? '已经填过了，留空不用重填' : '把 Key 粘贴到这里';
+  $('cfgEmbKey').placeholder = s.has_embedding_api_key ? '已经填过了，留空不用重填' : '把硅基流动 Key 粘贴到这里';
+  presetChanged(false);
+}
+function presetChanged(fill = true){
+  const pr = PRESETS[$('cfgPreset').value];
+  $('keyHint').textContent = pr ? ('Key 在这里拿：' + pr.key_hint) : '自己填接口地址、模型名和 Key。';
+  if(fill && pr){ $('cfgBaseUrl').value = pr.base_url; $('cfgModel').value = pr.model_name; }
+}
+async function saveSettings(){
+  $('cfgState').textContent = '保存中…';
+  try{
+    const out = await post('/api/settings', {preset: $('cfgPreset').value,
+      base_url: $('cfgBaseUrl').value.trim(), model_name: $('cfgModel').value.trim(),
+      api_key: $('cfgKey').value.trim() || null, thinking: $('cfgThinking').value,
+      memory_embedding: $('cfgEmbedding').value,
+      embedding_api_key: $('cfgEmbKey').value.trim() || null,
+      workspace_root: $('cfgWorkspace').value.trim() || null, language: $('cfgLang').value});
+    $('cfgKey').value = ''; $('cfgEmbKey').value = '';
+    $('cfgState').textContent = out.has_api_key ? '✓ 保存好了，可以开始用了' : '保存好了，但还没填 Key，去上面填一下';
+    refreshAll();
+  }catch(e){ $('cfgState').textContent = '没保存上：' + e; }
+}
+async function testModel(){
+  $('cfgState').textContent = '正在试着连模型…';
+  try{ const out = await post('/api/models/test', {});
+    $('cfgState').textContent = out.ok === false ? '连不上，检查地址和 Key' : '✓ 能连上模型';
+  }catch(e){ $('cfgState').textContent = '连不上：' + e; }
 }
 
 async function loadStats(){
   const [s, m] = await Promise.all([get('/api/settings'), get('/api/metrics')]);
   const p = (s.providers || [])[0] || {};
-  $('meta').innerHTML = `模型 ${esc(p.model_name || '未配置')} · 学习模式 ${esc(s.learning_mode || 'contract')} · 工具审批 ${esc(s.approval_policy)} · 工作区 ${esc(s.workspace_root || '(当前目录)')}`;
+  $('meta').innerHTML = `正在用模型：${esc(p.model_name || '还没配置，去「设置」里填')} · 干活的文件夹：${esc(s.workspace_root || '当前文件夹')}`;
   $('stats').innerHTML = `
-    <div class="stat"><b>${m.total}</b><span>运行总数</span></div>
-    <div class="stat"><b>${m.verified_rate === null ? '—' : Math.round(m.verified_rate * 100) + '%'}</span><span>确定性验收通过率</span></div>
-    <div class="stat"><b>${m.avg_latency_ms === null ? '—' : (m.avg_latency_ms / 1000).toFixed(1) + 's'}</span><span>平均耗时</span></div>
-    <div class="stat"><b>${(m.repeat_errors && Object.keys(m.repeat_errors).length) || 0}</b><span>重复出现的错误类型</span></div>`;
+    <div class="stat"><b>${m.total}</b><span>一共做过多少任务</span></div>
+    <div class="stat"><b>${m.verified_rate === null ? '—' : Math.round(m.verified_rate * 100) + '%'}</span><span>检查通过的比例</span></div>
+    <div class="stat"><b>${m.avg_latency_ms === null ? '—' : (m.avg_latency_ms / 1000).toFixed(1) + 's'}</span><span>平均用时</span></div>
+    <div class="stat"><b>${(m.repeat_errors && Object.keys(m.repeat_errors).length) || 0}</b><span>重复犯的错</span></div>`;
 }
 
 async function refreshAll(){
   try{ await Promise.all([loadStats(), loadRuns(), loadProposals(), loadMemory()]); }
-  catch(e){ $('meta').textContent = '无法连接本地服务: ' + e; }
+  catch(e){ $('meta').textContent = '连不上本地服务: ' + e; }
 }
 let LANG = localStorage.getItem('lh-lang') || 'zh';
 function applyLang(){

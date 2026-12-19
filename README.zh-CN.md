@@ -177,7 +177,7 @@ learning-harness rollback <mem>     # 可选手动干预：停止注入某条记
 ### 6. 可选：本地网页界面
 
 ```bash
-learning-harness serve              # http://127.0.0.1:8765  (只监听本机)
+learning-harness serve              # 自动打开浏览器 http://127.0.0.1:8765(只监听本机; --no-open 不自动打开)
 ```
 
 新建任务 · 运行记录（完整事件时间线）· 学习候选（合同决定与原因码；撤销为紧急手动干预）· 记忆库（回滚 / 退役）。HTTP 接口的交互式文档在 `/api/docs`，OpenAPI 结构的静态副本见 [`docs/openapi.json`](docs/openapi.json)。
@@ -279,7 +279,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `benchmark --tasks 文件 --runs N` | 有 / 无记忆配对实验 |
 | `longitudinal --tasks 文件 --rounds N` | 纵向学习曲线：baseline 轮 → candidate 多轮（学习开启）→ retention 复测轮；sample efficiency / 遗忘率 / 负迁移率（`--seed-tasks`、`--distractor-tasks`、`--input` 分析已有记录） |
 | `export` · `backup` · `restore 文件` | 脱敏导出 · 校验过的备份与恢复 |
-| `serve --port 8765` | 本地网页界面与 HTTP 接口 |
+| `serve --port 8765 [--no-open]` | 本地网页界面(自动打开浏览器)与 HTTP 接口; 模型/Key/思考模式/记忆方式在网页「设置」里填 |
 
 退出码：`0` = 任务完成；`1` = 等待你回答 / 失败 / 预算耗尽 / 停滞 / 出错。`--json` 输出完整结果对象。
 
