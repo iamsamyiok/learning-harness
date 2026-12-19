@@ -985,6 +985,7 @@ def _open_browser(url: str) -> None:
 
 
 def cmd_serve(args) -> None:
+    _utf8_stdio()  # Windows 英文控制台 cp1252 下打印中文提示不能崩
     try:
         import uvicorn
         from .api.app import create_app

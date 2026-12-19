@@ -78,8 +78,8 @@ def test_web_settings_save_key_without_leaking(tmp_path, monkeypatch):
     assert "sk-secret-123" not in r.text and "sk-emb-456" not in r.text
     assert r.json()["has_api_key"] is True
     # 配置文件不含密钥, keys.env 含且权限收紧
-    assert "sk-secret" not in (tmp_path / "config.json").read_text()
-    keys = (tmp_path / "keys.env").read_text()
+    assert "sk-secret" not in (tmp_path / "config.json").read_text(encoding="utf-8")
+    keys = (tmp_path / "keys.env").read_text(encoding="utf-8")
     assert "LLM_API_KEY=sk-secret-123" in keys
     assert "SILICONFLOW_API_KEY=sk-emb-456" in keys
     # 正在运行的服务立刻生效

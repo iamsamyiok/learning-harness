@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-19
+
 ### Added
 
 - **Web UI you can actually configure in, in plain language** (2026-12-19 user feedback): `learning-harness serve` now prints the URL and auto-opens the browser (`--no-open` to skip; failure to open never crashes). New Settings tab + `POST /api/settings`: pick a provider preset or custom endpoint, model name, API key (written only to local `keys.env`, never echoed in responses/`config.json`), thinking mode, memory/embedding mode + SiliconFlow key, workspace and language — saved settings take effect in the running server immediately, no terminal config needed. UI wording rewritten in plain language (开始做事 / 它学到的东西 / 学到的本领 / 学习情况 / 设置; no `verified_success`/候选/注入 jargon), zh/en synced.
