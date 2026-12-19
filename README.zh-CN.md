@@ -60,6 +60,7 @@ learning-harness 建立在一个更严格的主张上：**Agent 学到的每一�
 
  之后: 匹配的任务会检索到这条记忆, 以 <untrusted_memory> 包裹 (惯例在适用范围内必须照做; 事实/弱教训仅供参考)
  你:   learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
+learning-harness exam from-run <run_id>  # 失败运行一键转考题; 下一轮改进前 exam gate --results r.json 必须全过
         ──► 配对实验 + 不夸大结论的报告
 ```
 

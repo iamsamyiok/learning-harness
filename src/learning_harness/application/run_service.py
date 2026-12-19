@@ -192,6 +192,21 @@ class Harness:
                 except Exception as e:
                     print(f"[mcp] {name} 连接失败(跳过): {str(e)[:120]}")
 
+    def make_run_bundle(self, run_id: str):
+        """把一次运行封成不可变 Run Bundle(失败转考题的原料)。"""
+        from ..evaluation.exam import RunBundle
+        run = self.runs.get(run_id)
+        if run is None:
+            raise errors.HarnessError(f"运行不存在: {run_id}")
+        task = self.tasks.get(run.get("task_id", "")) or {}
+        return RunBundle.create(run_id, task, run, self.events.timeline(run_id),
+                                self.tool_calls.list_for_run(run_id),
+                                self.evaluations.for_run(run_id))
+
+    def exam_store(self):
+        from ..evaluation.exam import ExamStore
+        return ExamStore(os.path.join(self.data_dir, "exams"))
+
     def close(self) -> None:
         for conn in self._mcp_conns.values():
             try:

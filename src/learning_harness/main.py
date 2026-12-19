@@ -848,6 +848,40 @@ def _print_experiment(result: dict) -> None:
     print(f"  明细: {result['path']}")
 
 
+def cmd_exam(args) -> None:
+    """失败转考题: from-run 一键转 / list 看考题 / gate 改进门禁。"""
+    h = _harness(args)
+    try:
+        store = h.exam_store()
+        if args.exam_cmd == "from-run":
+            try:
+                exam = store.add_failure(h.make_run_bundle(args.run_id))
+            except ValueError as e:
+                _fail(str(e))
+            print(f"{OK} 已转成考题 {exam['task_id']}(来源运行 {args.run_id})")
+            print("下一轮改进必须先过这道考题: learning-harness exam gate --results <结果JSON>")
+        elif args.exam_cmd == "list":
+            exams = store.list_exams()
+            if getattr(args, "json", False):
+                print(json.dumps(exams, ensure_ascii=False, indent=2))
+            elif not exams:
+                print("考题库为空。失败运行可用 exam from-run <run_id> 转成考题。")
+            else:
+                for e in exams:
+                    print(f"{e['task_id']}  来源 {e.get('source_run_id')}  {e['goal'][:60]}")
+        elif args.exam_cmd == "gate":
+            results = json.load(open(args.results, encoding="utf-8"))
+            if isinstance(results, list):
+                results = {r["task_id"]: bool(r.get("passed")) for r in results}
+            verdict = store.gate(results)
+            print(json.dumps(verdict, ensure_ascii=False, indent=2))
+            if not verdict["passed"]:
+                _fail("考题门禁未过: 缺考或未通过的考题必须先解决, 才能继续改进")
+            print(f"{OK} 考题门禁通过({verdict['total']} 道全过), 可以继续改进")
+    finally:
+        h.close()
+
+
 def cmd_benchmark(args) -> None:
     cfg = _cfg(args)
     dataset = BenchmarkDataset(json.load(open(args.tasks, encoding="utf-8")))
@@ -1154,6 +1188,15 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp = add("feedback", "记录你对一次运行结果的评价(ok / bad)", cmd_feedback)
     sp.add_argument("run_id")
     sp.add_argument("verdict", choices=["ok", "bad"])
+
+    sp = add("exam", "失败转考题: 失败运行一键转评估用例, 改进前先过考题门禁", cmd_exam)
+    exam_sub = sp.add_subparsers(dest="exam_cmd", required=True)
+    esp = exam_sub.add_parser("from-run", help="把一次失败运行转成考题(不可变 Run Bundle)")
+    esp.add_argument("run_id")
+    esp = exam_sub.add_parser("list", help="列出考题库")
+    esp.add_argument("--json", action="store_true", help="以 JSON 输出")
+    esp = exam_sub.add_parser("gate", help="改进门禁: 全部考题通过才放行")
+    esp.add_argument("--results", required=True, help="评估结果 JSON: {task_id: passed} 或 [{task_id, passed}]")
 
     sp = add("benchmark", "在有/无记忆两组条件下跑基准任务集(配对实验)", cmd_benchmark)
     sp.add_argument("--tasks", required=True, help="基准任务 JSON 文件")
