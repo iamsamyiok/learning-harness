@@ -110,3 +110,5 @@ standalone build workflow is unchanged; the executable remains unsigned.
 - Understanding layer (`learning/understanding.py`, `understand` command, SDK `understand()`): causal rule/reason/boundary, self-exam loop, concept restructuring, three-group prediction verdict, uncertainty exploration; Ark experiment no-memory 8/16, rule-only 8/16, causal-model 14/16 (small sample, preliminary).
 - Mid/far transfer (`learning/transfer.py`, `transfer` command, SDK `transfer()`): analogy retrieval + concept-graph bonus in ranking v7, cross-field validation, cross-domain exam variants, counterfactual practice, meta-learning schema; Ark experiment mid 0/8→8/8, far 0/8→7/8, counterfactual 2/4→4/4 (small sample, preliminary).
 - Failure-to-exam (`exam from-run/list/gate`): immutable Run Bundle + exam bank + improvement gate, implemented and unit-tested locally.
+
+- 通用学习 `learning/general.py` + `general` 命令/SDK `general()`: 五类学习域统一记忆类型与检索(ranking v8 同域加成)、共同原则跨类型迁移任务、间隔重复长期保留(成功延展半衰期上限4倍)。Ark 多类型对照五类全胜出(见 CHANGELOG 0.11.0), 小样本初步, 不证明通用推理/长期保留。

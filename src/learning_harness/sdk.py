@@ -331,6 +331,11 @@ class LearningHarness:
         from .learning.understanding import understand_report
         return understand_report(rule_text, self.memory.list_items())
 
+    def general(self, rule_text: str = "") -> dict:
+        """通用学习: 五类学习域覆盖/跨类型迁移任务/长期保留计划。"""
+        from .learning.general import general_report
+        return general_report(rule_text, self.memory.list_items())
+
     def curriculum(self, max_tasks: int = 8) -> dict:
         """从失败模式自动生成带确定性验收的练习课程(不证明收益)。"""
         runs = []

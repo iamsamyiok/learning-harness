@@ -1043,6 +1043,19 @@ def cmd_understand(args) -> None:
                      ensure_ascii=False, indent=2))
 
 
+def cmd_general(args) -> None:
+    """通用学习: 五类学习域(代码风格/写作/排查/流程/数据格式)覆盖、
+    跨类型迁移任务、长期保留复习计划(JSON)。"""
+    from .learning.general import general_report
+    h = _harness(args)
+    try:
+        items = h.memory.list_items()
+    finally:
+        h.close()
+    print(json.dumps(general_report(args.rule or "", items),
+                     ensure_ascii=False, indent=2))
+
+
 def _open_browser(url: str) -> None:
     """自动打开浏览器; 打不开也不崩溃, 用户可手动复制地址。"""
     try:
@@ -1215,6 +1228,8 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp.add_argument("--rule", default="", help="要分析迁移的规则文本")
     sp = add("understand", "理解层: 因果结构/自考题/概念重构/主动求知探索(JSON)", cmd_understand)
     sp.add_argument("--rule", default="", help="要分析理解层结构的规则文本")
+    sp = add("general", "通用学习: 五类学习域覆盖/跨类型迁移/长期保留(JSON)", cmd_general)
+    sp.add_argument("--rule", default="", help="要分析跨类型迁移的规则文本")
     sp = add("runs", "查看运行记录", cmd_runs)
     sp.add_argument("--status")
     sp.add_argument("--limit", type=int, default=20)

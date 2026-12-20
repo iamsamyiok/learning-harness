@@ -328,8 +328,20 @@ def is_expired(item: dict, now: datetime.datetime | None = None) -> bool:
     return exp_dt < now
 
 
+def _domain_bonus(item: dict, goal_text: str) -> float:
+    """通用学习检索: 同学习域小加成; 跨域靠共同原则类比救回, 不硬加。"""
+    try:
+        from ..learning.general import classify_domain, domain_of
+        dom = domain_of(item)
+        if dom and dom == classify_domain(goal_text)["domain"]:
+            return 0.04
+    except Exception:
+        pass
+    return 0.0
+
+
 class Retriever:
-    RANKING_VERSION = "v7-2026-12-transfer-analogy-graph"
+    RANKING_VERSION = "v8-2026-12-general-domain"
 
     def __init__(self, repo, log_repo=None, min_relevance: float = 0.45,
                  top_k: int = 5, namespace: str = "default",
@@ -390,6 +402,7 @@ class Retriever:
                 "support": 1.0 if len(it.get("support_runs", [])) >= 3 else 0.3,
                 "risk_penalty": 0.25 if (it.get("regression_count", 0) or 0) > 0 else 0.0,
                 "analogy": it.get("analogy", 0.0),
+                "domain": _domain_bonus(it, goal_text),
                 "graph_bonus": it.get("graph_bonus", 0.0),
             }
             # M2: 相关性主导排序。旧权重下证据(0.18)+效用(0.12)+支持(0.15)
@@ -402,6 +415,7 @@ class Retriever:
                      + tool_bonus + parts["type_priority"]
                      + 0.06 * parts["utility"] + 0.05 * parts["support"]
                      + 0.03 * parts["analogy"] + parts["graph_bonus"]
+                     + parts["domain"]
                      - parts["risk_penalty"])
             ranked.append({**it, "score": round(score, 3), "score_parts": parts})
         ranked.sort(key=lambda x: (-x["score"], x.get("created_at", "")))
