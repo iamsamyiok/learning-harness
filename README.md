@@ -332,6 +332,8 @@ Add a numbered suffix (`file_exists_2`) to use a kind more than once. All checks
 |---|---|---|
 | `approval_policy` | `dangerous` | `dangerous` · `all` · `yolo` |
 | `max_turns` / `max_tool_calls` | 50 / 100 | Budgets per run |
+| `max_run_tokens` | 80000 | Per-run token budget (cumulative across repair retries; 0 = unlimited) |
+| `repair_retry` | true | Retry once with the failed acceptance checks as a lesson when a run claims done but fails verification |
 | `run_timeout_s` / `tool_timeout_s` | 1800 / 120 | Wall-clock limits |
 | `reflection_enabled` / `reflection_max_calls` | true / 3 | Reflection after runs |
 | `memory_budget_chars` | 3000 | Max memory text injected per run |

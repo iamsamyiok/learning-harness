@@ -274,6 +274,9 @@ class HarnessConfig(BaseModel):
     freehand_exe: str = ""  # 可选: 委托编码任务给 freehand-rs
     disabled_tools: list[str] = Field(default_factory=list)  # 用户禁用的工具
     zero_tool_retry: bool = True  # R6(2026-12-14): 有文件级验收却零工具调用宣称完成 → 注入纠正重试一次
+    max_run_tokens: int = 80_000  # 单次运行 token 总上限(prompt+completion 累计, 0=不限);
+    # 2026-12-20 库存任务退化刷屏单轮烧 35k/47k token, 无上限会一直烧到轮数耗尽
+    repair_retry: bool = True  # 验收未过但模型宣称完成(解析退化/文件没写出) → 带失败教训修复重试一次
     # C2(2026-12-16): MCP 服务器接入 — {名字: {command, args?, env?, cwd?, timeout_s?}}
     # 工具以 mcp.<server>.<tool> 注册, approval=always(外部工具最高风险对待)
     mcp_servers: dict = Field(default_factory=dict)

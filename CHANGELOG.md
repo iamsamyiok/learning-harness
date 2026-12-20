@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-20
+
+### Fixed
+
+- **Tool-call degeneration no longer kills the run** (2026-12-20 Ark deepseek-v4-flash real-work test: the inventory boundary task reasoned correctly but emitted the same `workspace.write_file` JSON mixed into explanatory prose a dozen times; strict single-object parsing rejected the whole reply, one correction also degenerated, the run degraded to a text reply, no file was written, and ~35k/47k tokens burned across two attempts). Fixes: (1) repetition circuit breaker — a reply containing one embedded tool call, or the same tool call repeated, executes only the first (`action.repetition_circuit_breaker` event + explicit warning; multiple *different* actions still rejected as ambiguous); (2) degenerate replies are stored truncated in context instead of being re-fed whole every turn; (3) per-run token budget `max_run_tokens` (default 80000, cumulative across repair retries); (4) action-format correction retries raised to two, the second with a concrete example; (5) error-lesson repair loop — a run that claims done but fails deterministic acceptance (or parse-degrades) is retried once with the failed checks as a lesson (disabled under benchmark memory freeze so paired verdicts stay clean; `repair_recovered` only when the retry actually passes); (6) executor prompt now tells the model not to read unrelated files or re-verify conventions from old outputs. Ark retest of the inventory task: passed with quantity -12 / temperature -5 keeping their minus signs (repair retry recovered), ~53k tokens vs ~88k before.
+
 ## [0.10.0] - 2026-12-20
 
 ### Added

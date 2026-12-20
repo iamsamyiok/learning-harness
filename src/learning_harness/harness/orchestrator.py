@@ -32,6 +32,7 @@ RULES
 3. Use only the tools listed below, with exactly the argument names and types given.
 4. If a tool is refused or fails, do not repeat the same call; change approach or finish.
 5. When the task is done, reply with {"type":"final", ...} stating what was done and where.
+6. Be economical: do not read files unrelated to the task or re-verify conventions from old outputs when the task/memory already states them. Once you have the needed data, write the artifact directly.
 
 TOOLS
 """
@@ -62,10 +63,13 @@ def _truncate(text: str, cap: int = OUTPUT_CAP) -> str:
 class Budget:
     """RUN-004/005: 轮数、工具调用数、墙钟时间三重上限。"""
 
-    def __init__(self, max_turns: int, max_tool_calls: int, run_timeout_s: int):
+    def __init__(self, max_turns: int, max_tool_calls: int, run_timeout_s: int,
+                 max_run_tokens: int = 0):
         self.max_turns = max_turns
         self.max_tool_calls = max_tool_calls
         self.run_timeout_s = run_timeout_s
+        self.max_run_tokens = max_run_tokens
+        self.tokens_used = 0
         self.started = time.monotonic()
         self.turns = 0
         self.tool_calls = 0        # 真正开始执行的调用(对外汇报的数字)
@@ -77,6 +81,8 @@ class Budget:
             return f"max_turns={self.max_turns}"
         if time.monotonic() - self.started > self.run_timeout_s:
             return f"run_timeout_s={self.run_timeout_s}"
+        if self.max_run_tokens and self.tokens_used >= self.max_run_tokens:
+            return f"max_run_tokens={self.max_run_tokens} (used={self.tokens_used})"
         return ""
 
     def tool_budget_exceeded(self) -> str:
@@ -169,7 +175,10 @@ class Orchestrator:
 
     async def run(self, goal: str, initial_messages: list[dict] | None = None,
                   cancel_check=None, confirm_fn=None) -> dict:
-        self.budget = Budget(self.cfg.max_turns, self.cfg.max_tool_calls, self.cfg.run_timeout_s)
+        carried = self.budget.tokens_used if self.budget else 0  # 修复重试不重置 token 预算
+        self.budget = Budget(self.cfg.max_turns, self.cfg.max_tool_calls, self.cfg.run_timeout_s,
+                             getattr(self.cfg, "max_run_tokens", 0))
+        self.budget.tokens_used = carried
         self.on_event("run.started", {"goal": goal[:300]})
         return await self._loop(self.build_messages(goal, initial_messages),
                                 cancel_check, confirm_fn)
@@ -178,7 +187,8 @@ class Orchestrator:
                      cancel_check=None, confirm_fn=None) -> dict:
         """RUN-007: 用户回答后从暂停点继续(消息快照由调用方持久化并提供)。"""
         if not self.budget:
-            self.budget = Budget(self.cfg.max_turns, self.cfg.max_tool_calls, self.cfg.run_timeout_s)
+            self.budget = Budget(self.cfg.max_turns, self.cfg.max_tool_calls, self.cfg.run_timeout_s,
+                                 getattr(self.cfg, "max_run_tokens", 0))
         messages.append({"role": "user", "content": f"[user answer] {answer}"})
         self.on_event("run.resumed", {})
         return await self._loop(messages, cancel_check, confirm_fn)
@@ -203,6 +213,8 @@ class Orchestrator:
         confirm = confirm_fn or self.confirm_fn
         parse_corrections = 0
         stall_streak, last_call_sig = 0, None
+        repeat_streak, last_content_sig = 0, None
+        pending_warning = ""
         uncertain_calls: set[str] = set()
         artifacts: list[str] = []
         tools_used: list[str] = []  # R6: 实际发起过的工具名(含被 hook/审批拦的), 供 tool_used 验收与零工具防御
@@ -232,19 +244,49 @@ class Orchestrator:
             except errors.HarnessError as e:
                 self.on_event("run.failed", {"code": e.code, "message_safe": e.message_safe})
                 return result("error", f"模型调用失败: {e.message_safe}", e.code)
-            messages.append({"role": "assistant", "content": resp["content"]})
-            snapshot()
-
+            usage = resp.get("usage") or {}
+            self.budget.tokens_used += int(usage.get("total_tokens") or
+                                           (usage.get("prompt_tokens") or 0)
+                                           + (usage.get("completion_tokens") or 0))
             action, note = parse_action(resp["content"])
+            # 退化回复截断入上下文: 刷屏原文若整段回喂, 每轮 prompt 都爆炸(库存实测主因之一)
+            stored = resp["content"]
+            if action is not None and getattr(action, "salvaged", False):
+                stored = json.dumps({"type": action.kind, "name": action.name,
+                                     "arguments": action.arguments}, ensure_ascii=False)
+                if action.repeats >= 3:  # 重复检测熔断: 只执行第一个, 并明确警告
+                    self.on_event("action.repetition_circuit_breaker",
+                                  {"tool": action.name, "repeats": action.repeats})
+                    pending_warning = (f"\n[framework] 你上一条回复把同一工具调用重复了 "
+                                       f"{action.repeats} 次, 已只执行第一个。之后每条回复"
+                                       "只输出一个 JSON 行动对象, 不要解释文字, 不要重复。")
+                else:
+                    self.on_event("action.salvaged", {"tool": action.name})
+            elif len(stored) > OUTPUT_CAP:
+                stored = _truncate(stored)
+            messages.append({"role": "assistant", "content": stored})
+            snapshot()
+            # 跨轮完全相同回复熔断
+            sig_c = hashlib.sha256(stored.encode()).hexdigest()[:16]
+            repeat_streak = repeat_streak + 1 if sig_c == last_content_sig else 1
+            last_content_sig = sig_c
+            if repeat_streak >= 4:
+                self.on_event("run.stalled", {"streak": repeat_streak, "kind": "identical_reply"})
+                return result("stalled", "连续 4 次完全相同的模型回复, 判定退化停滞, 已终止。",
+                              "RUN_STALLED")
             if action is None:
-                if parse_corrections < 1:  # §23.1: 最多一次纠正请求
+                if parse_corrections < 2:  # 格式校验重试: 最多两次纠正(第二次带具体示例要求)
                     parse_corrections += 1
                     self.on_event("action.rejected", {"note": note, "correction": parse_corrections})
-                    messages.append({"role": "user", "content": f"[framework] {note}"})
+                    extra = ("只输出一个 JSON 对象, 例如 "
+                             '{"type":"tool_call","name":"workspace.write_file",'
+                             '"arguments":{"path":"out.txt","content":"..."}}'
+                             if parse_corrections == 2 else "")
+                    messages.append({"role": "user", "content": f"[framework] {note} {extra}"})
                     continue
-                # W2(2026-12-13): 连续解析失败 → 优雅降级(不炸, 把模型原文当最终回复, 标 unverified)
+                # W2: 连续解析失败 → 降级交差但打 parse_degraded 标记, 上层带教训修复重试
                 self.on_event("action.parse_degraded", {"note": note[:120]})
-                return result("done", resp["content"])
+                return result("done", resp["content"][:2000], parse_degraded=True)
 
             self.on_event("action.parsed", {"kind": action.kind,
                                             "tool": action.name if action.kind == "tool_call" else ""})
@@ -357,5 +399,6 @@ class Orchestrator:
 
             messages.append({"role": "user", "content":
                              f"[tool result] [step_{self.budget.tool_calls}] {name} ({status})\n"
-                             f"<untrusted_data>\n{_truncate(out)}\n</untrusted_data>"})
+                             f"<untrusted_data>\n{_truncate(out)}\n</untrusted_data>{pending_warning}"})
+            pending_warning = ""
             snapshot()

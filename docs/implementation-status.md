@@ -27,7 +27,8 @@ behaviour breaks · **○ untested** — code exists but no test exercises it ·
 | Area | Behaviour | Verified by |
 |---|---|---|
 | Execution loop | one JSON action per turn, tool then final, observations as `<untrusted_data>` | `test_loop_runs_tools_then_final` |
-| Budgets | turn limit stops an endless loop; refused calls still consume the proposal budget | `test_turn_budget_stops_an_endless_loop` |
+| Budgets | turn limit stops an endless loop; refused calls still consume the proposal budget; per-run token budget `max_run_tokens` cumulative across retries | `test_turn_budget_stops_an_endless_loop`, `test_run_token_budget_stops_run` |
+| Degeneration guard | repeated/embedded tool-call JSON executes only the first (circuit breaker), degenerate reply truncated in context, format correction x2, acceptance-failure repair retry with lesson (off under benchmark freeze) | `test_tool_degeneration_fix.py` |
 | Parse handling | one correction request, then fail/degrade closed | `test_bad_output_is_corrected_once_then_fails_closed` |
 | Ask user | `waiting_user` pause, resume with the answer, nothing executed while waiting | `test_ask_user_pauses_and_resume_continues`, CLI ask-user test |
 | Tool approval gate | overwrite/shell require approval in `dangerous` mode; refusal leaves files untouched; `all` / `yolo` modes; `autonomy=auto` auto-approves tools only | `test_overwrite_needs_approval_and_refusal_keeps_file`, `test_policy_modes`, `test_auto_approval` |
