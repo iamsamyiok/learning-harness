@@ -283,7 +283,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `benchmark --tasks 文件 --runs N` | 有 / 无记忆配对实验 |
 | `longitudinal --tasks 文件 --rounds N` | 纵向学习曲线：baseline 轮 → candidate 多轮（学习开启）→ retention 复测轮；sample efficiency / 遗忘率 / 负迁移率（`--seed-tasks`、`--distractor-tasks`、`--input` 分析已有记录） |
 | `export` · `backup` · `restore 文件` | 脱敏导出 · 校验过的备份与恢复 |
-| `serve --port 8765 [--no-open]` | 本地网页界面(自动打开浏览器)与 HTTP 接口; 模型/Key/思考模式/记忆方式在网页「设置」里填 |
+| `serve --port 8765 [--no-open]` | ChatGPT 风格聊天界面(自动打开浏览器, 端口被占自动换); 打字发任务, 检查标准直接用自己的话写, 模型/Key 在网页「设置」里填, 出错看「日志/排查」页可导出脱敏日志 |
 
 退出码：`0` = 任务完成；`1` = 等待你回答 / 失败 / 预算耗尽 / 停滞 / 出错。`--json` 输出完整结果对象。
 

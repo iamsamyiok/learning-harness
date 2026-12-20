@@ -323,6 +323,22 @@ def cmd_doctor(args) -> None:
     except Exception as e:
         healthy = False
         print(f"  {BAD} 数据目录不可用: {type(e).__name__}: {e}")
+    try:
+        from .core.logsys import logs_dir, recent_errors
+        print(f"  日志位置: {logs_dir()} (出错时把日志发给 Muse 排查; "
+              "网页「日志」页可一键导出)")
+        errs = recent_errors(3)
+        if errs:
+            print(f"  {WARN} 最近出错 {len(errs)} 条:")
+            for e in errs:
+                print(f"    · {e.get('time','')} [{e.get('stage_label','')}] "
+                      f"{e.get('message','')}")
+        else:
+            print(f"  {OK} 最近没有出错记录")
+        if cfg.load_warning:
+            print(f"  {WARN} {cfg.load_warning}")
+    except Exception:
+        pass
     print("═══", t("doctor_ok" if healthy else "doctor_bad", _lang(args)), "═══")
     sys.exit(0 if healthy else 1)
 
@@ -391,8 +407,8 @@ def _print_run(out: dict) -> None:
             print("下一步: learning-harness proposals 查看自动决定 · learning-harness memory 查看试用记忆")
         elif pending:
             print("下一步: learning-harness proposals  →  learning-harness approve <id>")
-    elif refl.get("reason"):
-        print(f"反思: 未触发 ({refl['reason']})")
+    elif refl.get("reason_label") or refl.get("reason"):
+        print(f"这次没学到东西: {refl.get('reason_label') or '这次没有总结经验'}")
     if out["status"] == "waiting_user":
         print(f'下一步: learning-harness resume {out["run_id"]} --answer "你的回答"')
     print("─" * 56)
@@ -1070,6 +1086,19 @@ def _open_browser(url: str) -> None:
         pass
 
 
+def _free_port(start: int) -> int:
+    """端口被占自动往后找(0.13.0), 不让用户对着报错发呆。"""
+    import socket
+    for port in range(start, start + 20):
+        with socket.socket() as sock:
+            try:
+                sock.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                continue
+    return start
+
+
 def cmd_serve(args) -> None:
     _utf8_stdio()  # Windows 英文控制台 cp1252 下打印中文提示不能崩
     try:
@@ -1078,13 +1107,33 @@ def cmd_serve(args) -> None:
     except ImportError:
         _fail("网页界面需要额外依赖: pip install -e \".[serve]\"")
     cfg = _cfg(args)
-    url = f"http://127.0.0.1:{args.port}"
+    port = _free_port(args.port)
+    url = f"http://127.0.0.1:{port}"
+    if port != args.port:
+        print(f"端口 {args.port} 被占用, 自动改用 {port}", flush=True)
     print(f"网页界面已启动: {url}", flush=True)
     print("在网页里就能配置模型和 Key, 不用再回这个黑窗口。按 Ctrl+C 停止。", flush=True)
+    if cfg.load_warning:
+        print(cfg.load_warning, flush=True)
+    try:
+        from .core.logsys import log_event, logs_dir
+        log_event("startup", "INFO", f"网页界面启动 {url}",
+                  context={"version": __version__, "logs": str(logs_dir())})
+    except Exception:
+        pass
     if not getattr(args, "no_open", False):
         import threading
         threading.Timer(0.8, _open_browser, args=(url,)).start()
-    uvicorn.run(create_app(cfg), host="127.0.0.1", port=args.port, log_level="warning")
+    try:
+        uvicorn.run(create_app(cfg), host="127.0.0.1", port=port, log_level="warning")
+    except OSError as exc:
+        try:
+            from .core.logsys import log_event
+            log_event("startup", "ERROR", f"启动失败: {exc}", code="SERVE_FAILED")
+        except Exception:
+            pass
+        _fail(f"网页界面启动失败: {exc}。日志在 ~/.learning-harness/logs/, "
+              "可以发给 Muse 排查。")
 
 
 # ── 解析器 ──

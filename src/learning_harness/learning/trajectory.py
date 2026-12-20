@@ -40,6 +40,21 @@ def build_trajectory(timeline: list[dict], tool_calls: list[dict], goal: str,
     return "\n".join(lines), valid
 
 
+# 反思未触发的人话说明: 界面只显示人话, 内部 reason code 进日志/事件
+REFLECTION_REASON_LABELS = {
+    "no_model_response": "模型这次没有回答, 没有可总结的经验",
+    "reflection_disabled": "已关掉自动总结经验",
+    "reflection_budget_exhausted": "这次总结经验的次数用完了",
+    "low_value_single_step": "这次任务很简单, 没有什么可学的",
+    "status=waiting_user": "还在等你回答, 先不总结",
+    "status=cancelled": "任务已取消, 不总结",
+}
+
+
+def reflection_reason_label(reason: str) -> str:
+    return REFLECTION_REASON_LABELS.get(reason, "这次没有总结经验")
+
+
 def should_reflect(result: dict, evaluation: dict | None, reflection_enabled: bool,
                    budget_left: int) -> tuple[bool, str]:
     """LRN-001 价值门槛: 纯文本一问一答没有可学内容; 失败/验收未过/多步工具

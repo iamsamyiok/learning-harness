@@ -108,8 +108,8 @@ def test_web_settings_rejects_dirty_key(tmp_path, monkeypatch):
 def test_ui_plain_language_and_settings_form(tmp_path, monkeypatch):
     c, _ = _client(tmp_path, monkeypatch)
     page = c.get("/").text
-    for text in ("开始做事", "它学到的东西", "学到的本领", "设置",
-                 "用哪家的模型", "保存设置", "不用去黑窗口"):
+    for text in ("新对话", "想让它做什么", "它学到的东西", "学习情况", "设置",
+                 "日志 / 排查", "用哪家的模型", "保存设置", "不用去黑窗口"):
         assert text in page
     for jargon in ("verified_success", "学习候选", "记忆库", "学习仪表盘",
                    "注入已发布的记忆", "确定性验收通过率"):

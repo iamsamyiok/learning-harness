@@ -297,7 +297,7 @@ Every command also accepts `--lang zh\|en` (core CLI language; config `language`
 | `benchmark --tasks FILE --runs N` | Paired with/without-memory experiment |
 | `longitudinal --tasks FILE --rounds N` | Longitudinal learning curve: baseline round → candidate rounds (learning on) → retention round; sample efficiency / forgetting / negative-transfer metrics (`--seed-tasks`, `--distractor-tasks`, `--input` to analyse a saved record) |
 | `export` · `backup` · `restore FILE` | Redacted export · verified backups |
-| `serve --port 8765 [--no-open]` | Local web UI (auto-opens browser) and HTTP API; configure model/Key/thinking/embedding in the web Settings tab |
+| `serve --port 8765 [--no-open]` | ChatGPT-style local web UI (auto-opens browser; auto-picks a free port if taken) and HTTP API; chat to run tasks, write the check standard in plain words, configure model/Key in Settings, view/export redacted logs in the Logs page |
 
 Exit codes: `0` = task done; `1` = waiting for your answer, failed, over budget, stalled or error. `--json` prints the full result object.
 

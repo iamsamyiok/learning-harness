@@ -345,16 +345,45 @@ class HarnessConfig(BaseModel):
     # ── 读写 ──
     @classmethod
     def load(cls, path: str | None = None) -> "HarnessConfig":
+        """配置损坏不崩溃(0.13.0): 坏文件备份为 .bak, 回退默认配置并记录警告,
+        用户在网页设置里重新填即可, 不用去黑窗口修 JSON。"""
         candidates = [path] if path else [
             os.environ.get("LEARNING_HARNESS_CONFIG"), str(config_path())]
         for c in candidates:
             if c and os.path.isfile(c):
-                raw = json.load(open(c, encoding="utf-8"))
-                cfg = cls(**raw)
-                cfg._source_path = c
-                return cfg
+                try:
+                    with open(c, encoding="utf-8-sig") as fh:
+                        raw = json.load(fh)
+                    if not isinstance(raw, dict):
+                        raise ValueError("配置不是对象")
+                    cfg = cls(**raw)
+                    cfg._source_path = c
+                    cfg._load_warning = ""
+                    return cfg
+                except Exception as e:
+                    backup = ""
+                    try:
+                        from datetime import datetime
+                        backup = f"{c}.bak-{datetime.now():%Y%m%d%H%M%S}"
+                        Path(c).replace(backup)
+                    except OSError:
+                        backup = ""
+                    cfg = cls()
+                    cfg._source_path = c
+                    cfg._load_warning = (
+                        f"原来的配置坏了({type(e).__name__}), 已备份"
+                        f"{'到 ' + backup if backup else ''}, 先用默认设置, "
+                        "请在网页「设置」里重新填模型和 Key")
+                    try:
+                        from .logsys import log_event
+                        log_event("config", "ERROR", cfg._load_warning,
+                                  code="CONFIG_BROKEN")
+                    except Exception:
+                        pass
+                    return cfg
         cfg = cls()
         cfg._source_path = None
+        cfg._load_warning = ""
         return cfg
 
     def save(self, path: str | None = None) -> str:
@@ -365,8 +394,11 @@ class HarnessConfig(BaseModel):
             p["api_key"] = ""
         target_path = Path(target)
         target_path.parent.mkdir(parents=True, exist_ok=True)
-        target_path.write_text(
-            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        # 原子写: 先写临时文件再替换, 中途断电/崩溃不留半截坏配置
+        tmp = target_path.with_suffix(target_path.suffix + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2),
+                       encoding="utf-8")
+        tmp.replace(target_path)
         self._source_path = target
         return target
 
@@ -400,3 +432,7 @@ class HarnessConfig(BaseModel):
     @property
     def source_path(self):
         return getattr(self, "_source_path", None)
+
+    @property
+    def load_warning(self) -> str:
+        return getattr(self, "_load_warning", "")

@@ -25,7 +25,7 @@ from ..harness.orchestrator import Orchestrator
 from ..harness.policy_engine import PolicyEngine
 from ..learning.proposals import ProposalService, valid_ref_set
 from ..learning.reflector import Reflector
-from ..learning.trajectory import build_trajectory, should_reflect
+from ..learning.trajectory import build_trajectory, reflection_reason_label, should_reflect
 from ..memory.retriever import Retriever
 from ..persistence.backup import BackupManager
 from ..persistence.database import Database
@@ -445,7 +445,8 @@ class Harness:
              json.dumps({"status": result["status"]}, ensure_ascii=False), utc_now()))
         recorder("evaluation.completed", {"outcome": evaluation["outcome"],
                                           "checks": evaluation["checks"], "latency_ms": latency})
-        reflection = {"triggered": False, "reason": "reflection_disabled"}
+        reflection = {"triggered": False, "reason": "reflection_disabled",
+                      "reason_label": reflection_reason_label("reflection_disabled")}
         if learn and result["status"] != "waiting_user":
             reflection = await self.reflect_run(rid, goal, result, evaluation, recorder, workspace,
                                                 task_type)
@@ -479,7 +480,15 @@ class Harness:
         should, reason = should_reflect(result, evaluation, True, self.cfg.reflection_max_calls)
         if not should:
             recorder("reflection.skipped", {"reason": reason})
-            return {"triggered": False, "reason": reason}
+            try:
+                from ..core.logsys import log_event
+                log_event("learning", "INFO",
+                          f"反思未触发: {reflection_reason_label(reason)}",
+                          code=reason)
+            except Exception:
+                pass
+            return {"triggered": False, "reason": reason,
+                    "reason_label": reflection_reason_label(reason)}
         recorder("reflection.queued", {"reason": reason})
         trajectory, _refs = build_trajectory(self.events.timeline(rid, limit=2000),
                                              self.tool_calls.list_for_run(rid), goal, result,
@@ -489,6 +498,7 @@ class Harness:
                               max_calls=self.cfg.reflection_max_calls, valid_refs=refs)
         reflection = await reflector.reflect(trajectory)
         summary = {"triggered": True, "reason": reason,
+                   "reason_label": reflection_reason_label(reason),
                    "learning_value": reflection.get("learning_value", "none"),
                    "error": reflection.get("error", ""), "proposals": []}
         if reflection.get("error"):
