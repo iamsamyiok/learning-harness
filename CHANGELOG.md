@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-20
+
+### Fixed
+
+- **Connection test false negative on Ark plan endpoints** (2026-12-20 real Ark deepseek-v4-flash test): `GET /models` returns 401 on some providers while chat works, so `doctor` and the web "test connection" reported `MODEL_AUTH_ERROR` for a working setup. `test_connection` now falls back to a minimal chat probe when `/models` is unavailable.
+- **Near-duplicate memories all injected**: the same convention reflected repeatedly produced several near-identical memories that were all injected (prompt grew 4239→7315 tokens in the real test). Retrieval now deduplicates by token overlap coefficient ≥0.5, keeping the highest-ranked one and recording `duplicate` skip reasons.
+
 ## [0.8.2] - 2026-12-19
 
 ### Added

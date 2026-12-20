@@ -541,10 +541,23 @@ class Retriever:
                     used += len(block); core_used += len(block)
                 else:
                     skipped.append({"id": it["id"], "reason": "core_budget"})
+            injected_token_sets: list[set] = []
             for rank_i, it in enumerate(ranked):
-                if rank_i >= self.top_k:
+                if len(injected_token_sets) >= self.top_k:
                     skipped.append({"id": it["id"], "reason": "top_k"})
                     continue
+                # 近重复去重: 同一惯例被反思多次会形成多条措辞略异的记忆,
+                # 全部注入只涨 token 不增信息(2026-12-20 Ark 真机: 同一惯例
+                # 3 条全注入, prompt 4239→7315)。与已注入条目 token 重叠系数
+                # >=0.5 视为重复, 只保留排名最高的一条。
+                doc_tokens = tokens(
+                    f"{it.get('title','')} {(it.get('content') or {}).get('content','')}")
+                if any(doc_tokens and prev and
+                       len(doc_tokens & prev) / min(len(doc_tokens), len(prev)) >= 0.5
+                       for prev in injected_token_sets):
+                    skipped.append({"id": it["id"], "reason": "duplicate"})
+                    continue
+                injected_token_sets.append(doc_tokens)
                 remaining = budget_chars - used
                 block, detail = self.format_item(it, max_chars=remaining)
                 if block and len(block) <= remaining:
