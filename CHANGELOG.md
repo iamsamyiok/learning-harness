@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-20
+
+### Added
+
+- **Multi-turn chat kernel (learning x real agent)**: persistent sessions in SQLite (`sessions`/`session_messages`) with create/switch/rename/delete in the sidebar, refresh/restart-safe history, follow-up and course-correction inside one conversation, and context compression (old turns summarized with conventions kept, recent turns verbatim). Inspired by mini-SWE-agent's minimal loop and OpenHands' tool design; implemented in-house, no external code embedded.
+- **File/tool kernel in chat**: read/write/patch-edit/list/grep/find-by-name (`workspace.find_files` new) and `shell.run`, all sandboxed to the configured workspace (path traversal blocked, command cwd pinned, child env secret-scrubbed). Writes back up the previous version under the data dir (`file-versions/`, last 20 kept) for rollback. Approval tiers: reads auto; workspace writes auto with backup + trajectory; `shell.run` stays approval-always (repo rule not loosened) — in chat it pops a plain-language confirm card instead of failing; dangerous patterns double-gated.
+- **SSE chat endpoint** `POST /api/sessions/{id}/messages`: real-time steps (thinking/tool/memory), confirm cards (`POST /api/sessions/{id}/confirm`), stop button (`POST /api/sessions/{id}/stop`), reply delivered in segments. Session CRUD: `POST/GET /api/sessions`, `GET/PATCH/DELETE /api/sessions/{id}`.
+- **Learning fused into chat**: every turn auto-injects relevant memories and shows a collapsible "它用到了学到的东西" list; trajectories enter the learning contract (verified only when the plain-language check passes deterministically); failures auto-convert to exams; corrections learned in one session apply in new sessions (scope keyword strong-match now applies across inferred task types).
+
+### Fixed
+
+- **Internal codes no longer exposed in API/UI responses**: reflection reason and error codes stay in events/logs; responses carry plain-language labels only, and memory-skip reasons are human-readable.
+- **Provider errors are plain Chinese**: server English technical details are no longer spliced into user-facing messages (kept in log details); auth/quota/rate-limit/5xx/404 each explain what to do next.
+
 ## [0.13.0] - 2026-12-20
 
 ### Changed

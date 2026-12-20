@@ -436,3 +436,75 @@ class ApprovalRepo:
     def latest_for(self, target_id: str) -> dict | None:
         rows = self.all_for(target_id)
         return rows[-1] if rows else None
+
+
+class SessionRepo:
+    """0.14.0 会话内核: 多轮聊天会话持久化(SQLite), 刷新/重启不丢。"""
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def create(self, title: str = "") -> dict:
+        sid = new_id("session")
+        now = utc_now()
+        self.db.execute(
+            "INSERT INTO sessions(id, title, summary, created_at, updated_at) VALUES(?,?,?,?,?)",
+            (sid, title[:80], "", now, now))
+        return self.get(sid)
+
+    def get(self, sid: str) -> dict | None:
+        rows = self.db.query("SELECT * FROM sessions WHERE id=?", (sid,))
+        return dict(rows[0]) if rows else None
+
+    def list(self, limit: int = 50) -> list[dict]:
+        rows = self.db.query(
+            "SELECT s.*, (SELECT COUNT(*) FROM session_messages m WHERE m.session_id=s.id) "
+            "AS message_count FROM sessions s ORDER BY s.updated_at DESC LIMIT ?", (limit,))
+        return [dict(r) for r in rows]
+
+    def rename(self, sid: str, title: str) -> dict | None:
+        self.db.execute("UPDATE sessions SET title=?, updated_at=? WHERE id=?",
+                        (title[:80], utc_now(), sid))
+        return self.get(sid)
+
+    def delete(self, sid: str) -> bool:
+        with self.db.transaction() as cur:
+            cur.execute("DELETE FROM session_messages WHERE session_id=?", (sid,))
+            cur.execute("DELETE FROM sessions WHERE id=?", (sid,))
+            return cur.rowcount > 0
+
+    def set_summary(self, sid: str, summary: str) -> None:
+        self.db.execute("UPDATE sessions SET summary=?, updated_at=? WHERE id=?",
+                        (summary[:8000], utc_now(), sid))
+
+    def add_message(self, sid: str, role: str, content: str,
+                    meta: dict | None = None, run_id: str = "") -> dict:
+        rows = self.db.query(
+            "SELECT COALESCE(MAX(seq),0)+1 AS n FROM session_messages WHERE session_id=?", (sid,))
+        seq = rows[0]["n"]
+        mid = new_id("msg")
+        now = utc_now()
+        self.db.execute(
+            "INSERT INTO session_messages(id, session_id, seq, role, content, meta_json, run_id, created_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (mid, sid, seq, role, content, _dumps(meta or {}), run_id, now))
+        # 首条用户消息自动作标题
+        sess = self.get(sid)
+        if sess and not sess.get("title") and role == "user":
+            self.db.execute("UPDATE sessions SET title=?, updated_at=? WHERE id=?",
+                            (content.strip()[:40], now, sid))
+        else:
+            self.db.execute("UPDATE sessions SET updated_at=? WHERE id=?", (now, sid))
+        return {"id": mid, "session_id": sid, "seq": seq, "role": role,
+                "content": content, "meta": meta or {}, "run_id": run_id, "created_at": now}
+
+    def messages(self, sid: str, limit: int = 200) -> list[dict]:
+        rows = self.db.query(
+            "SELECT * FROM session_messages WHERE session_id=? ORDER BY seq DESC LIMIT ?",
+            (sid, limit))
+        out = []
+        for r in reversed(rows):
+            d = dict(r)
+            d["meta"] = _loads(d.pop("meta_json"), {})
+            out.append(d)
+        return out

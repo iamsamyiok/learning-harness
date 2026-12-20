@@ -216,7 +216,7 @@ learning-harness serve              # 自动打开浏览器 http://127.0.0.1:876
 - **覆盖需审批。** 新建文件不需要审批，覆盖已有文件需要。在非交互环境（管道、CI）里问不到你，就等于拒绝——工具不会执行。
 - **网页访问与搜索（v0.3 新增）。** `web.fetch` 抓取公网页面并提取正文（HTML→文本，截断），外面套 **SSRF 硬闸**：只允许 http/https 公网地址，重定向逐跳重新校验（回环/内网/链路本地一律拒绝——抓不到内网管理页）。`web.search` 走 provider 降级链（`keys.env` 里有 Tavily/Exa key 时优先，DuckDuckGo 零 key 兜底）；搜索 key 只在工具内部使用，不会出现在模型可见内容或日志里。两者只读、全量入审计时间线、默认免审批。
 - **精确编辑与内容搜索（v0.3 新增）。** `workspace.edit` 在已存在文件里做唯一匹配替换（0 个或多个匹配都拒绝——不会误伤），审批语义与覆盖一致。`workspace.grep` 在工作区内正则搜索（跳过 .git/node_modules/二进制），返回 文件:行号:内容——跨平台一致，不依赖 shell。
-- **shell 工具，带审批闸（v0.2 新增）。** 工具：`workspace.list_files`、`workspace.read_file`、`workspace.write_file`、`workspace.edit`、`workspace.grep`、`shell.run` + `shell.run_bg`/`shell.poll`（后台）、`web.fetch`、`web.search`、`plan`、`calculator`、`current_time`，以及可选的 `freehand.delegate_task` 和 **MCP 服务器**（`[mcp_servers]` 配置）。另有：多渠道故障转移、流式输出、hooks、工具 allow/deny。`shell.run` 让它成为通用 Agent——也是风险最高的面，所以整闸：`dangerous`/`all` 策略下每次执行都要你确认；子进程环境**不含任何密钥**；工作目录钉在工作区；超时自动终止；rm -rf、format c:、git push 等危险模式双重拦截。
+- **shell 工具，带审批闸（v0.2 新增）。** 工具：`workspace.list_files`、`workspace.read_file`、`workspace.write_file`、`workspace.edit`、`workspace.grep`、`workspace.find_files`、`shell.run` + `shell.run_bg`/`shell.poll`（后台）、`web.fetch`、`web.search`、`plan`、`calculator`、`current_time`，以及可选的 `freehand.delegate_task` 和 **MCP 服务器**（`[mcp_servers]` 配置）。另有：多渠道故障转移、流式输出、hooks、工具 allow/deny。`shell.run` 让它成为通用 Agent——也是风险最高的面，所以整闸：`dangerous`/`all` 策略下每次执行都要你确认；子进程环境**不含任何密钥**；工作目录钉在工作区；超时自动终止；rm -rf、format c:、git push 等危险模式双重拦截。
 - **不可信数据有标记，记忆权威分级。** 工具输出用 `<untrusted_data>` 包裹，绝不当指令。记忆用 `<untrusted_memory>` 包裹：合同发布的惯例/偏好/流程在适用范围内必须照做，事实与弱错误教训仅供参考；记忆永不覆盖用户指令、系统规则与工具权限。
 - **有界。** 最大轮数、最大工具调用数、墙钟超时、停滞检测、仅一次格式纠正。
 - **密钥不落地。** Key 存在 `~/.learning-harness/keys.env`（或环境变量）里；配置、日志、导出物、报错信息中的泄漏检查写进了测试。
@@ -283,7 +283,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `benchmark --tasks 文件 --runs N` | 有 / 无记忆配对实验 |
 | `longitudinal --tasks 文件 --rounds N` | 纵向学习曲线：baseline 轮 → candidate 多轮（学习开启）→ retention 复测轮；sample efficiency / 遗忘率 / 负迁移率（`--seed-tasks`、`--distractor-tasks`、`--input` 分析已有记录） |
 | `export` · `backup` · `restore 文件` | 脱敏导出 · 校验过的备份与恢复 |
-| `serve --port 8765 [--no-open]` | ChatGPT 风格聊天界面(自动打开浏览器, 端口被占自动换); 打字发任务, 检查标准直接用自己的话写, 模型/Key 在网页「设置」里填, 出错看「日志/排查」页可导出脱敏日志 |
+| `serve --port 8765 [--no-open]` | ChatGPT 风格多轮聊天界面(自动打开浏览器, 端口被占自动换); 对话可连续追问改方向、刷新不丢, 能看/改文件跑命令(危险命令弹确认卡, 改文件自动备份旧版本), 检查标准直接用自己的话写, 模型/Key 在网页「设置」里填, 出错看「日志/排查」页可导出脱敏日志; 会话接口 POST/GET /api/sessions、POST /api/sessions/{id}/messages(SSE) |
 
 退出码：`0` = 任务完成；`1` = 等待你回答 / 失败 / 预算耗尽 / 停滞 / 出错。`--json` 输出完整结果对象。
 

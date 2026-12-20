@@ -189,15 +189,17 @@ def test_free_tier_429_distinguishes_quota_from_rate_limit():
     """实测: ModelScope 额度用完时返回 429 + 'insufficient balance' —— 一律报成"限速"会让人白等。"""
     quota = _chat_error(429, {"error": {"message": "insufficient balance"}})
     assert quota.code == "MODEL_QUOTA_EXHAUSTED" and quota.retryable is False
-    assert "insufficient balance" in quota.message_safe and "重试没有用" in quota.message_safe
+    assert "insufficient balance" not in quota.message_safe and "重试也没用" in quota.message_safe  # 英文细节不进人话报错
     rate = _chat_error(429, {"error": {"message": "rate limit exceeded, retry later"}})
     assert rate.code == "MODEL_RATE_LIMIT" and rate.retryable is True
     assert _chat_error(429, "Too Many Requests").code == "MODEL_RATE_LIMIT"
 
 
 def test_server_message_is_shown_but_never_the_key():
+    # 0.14.0: 服务端英文技术细节不再拼进报错, 只给人话中文; key 更不能出现
     e = _chat_error(401, {"error": {"message": "bad key sk-test for this account"}})
-    assert e.code == "MODEL_AUTH_ERROR" and "bad key" in e.message_safe
+    assert e.code == "MODEL_AUTH_ERROR" and "bad key" not in e.message_safe
+    assert "Key" in e.message_safe
     assert "sk-test" not in e.message_safe and "sk-test" not in json.dumps(e.to_dict())
 
 
