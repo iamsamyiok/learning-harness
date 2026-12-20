@@ -27,7 +27,14 @@ def fake_dns(monkeypatch):
             ip = "93.184.216.34"
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 0))]
 
-    monkeypatch.setattr(web.socket, "getaddrinfo", fake_getaddrinfo)
+    # 只换 web 模块里的 socket 引用, 不动全局 socket 模块:
+    # 直接改 web.socket.getaddrinfo 会污染同进程所有 DNS(含本地服务器/
+    # 其他测试), Windows 上更容易串扰出偶发失败
+    import types
+    fake_socket = types.SimpleNamespace(
+        getaddrinfo=fake_getaddrinfo, gaierror=socket.gaierror,
+        AF_INET=socket.AF_INET, SOCK_STREAM=socket.SOCK_STREAM)
+    monkeypatch.setattr(web, "socket", fake_socket)
 
 
 @pytest.fixture

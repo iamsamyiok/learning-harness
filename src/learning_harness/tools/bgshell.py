@@ -52,6 +52,38 @@ def run_bg(workspace_root: str, args: dict) -> str:
     return f"[shell.run_bg] job={jid} pid={proc.pid} 已提交(输出在 .lh-jobs/{jid}/)"
 
 
+def _pid_alive(pid) -> bool:
+    """进程是否还活着。Windows 上 os.kill(pid, 0) 不是探活(0=CTRL_C_EVENT,
+    会误发控制台事件或直接报错), 必须用 OpenProcess+GetExitCodeProcess。"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED
+            if not handle:
+                return False
+            try:
+                code = ctypes.c_ulong(0)
+                if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                    return False
+                return code.value == 259  # STILL_ACTIVE
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:
+            return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
 def resolve_in_workspace_stub():  # 占位: 下方真实引用
     pass
 
@@ -73,11 +105,7 @@ def _load(workspace_root: str, jid: str) -> tuple[str, dict]:
 def poll(workspace_root: str, args: dict) -> str:
     jid = str(args["job"])
     d, meta = _load(workspace_root, jid)
-    running = True
-    try:
-        os.kill(meta["pid"], 0)
-    except OSError:
-        running = False
+    running = _pid_alive(meta["pid"])
     tail = max(200, min(int(args.get("tail", MAX_TAIL)), MAX_TAIL))
 
     def _tail(name):

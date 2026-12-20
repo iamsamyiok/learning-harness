@@ -164,6 +164,10 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     h.recover()
     app = FastAPI(title="learning-harness", version=__version__, docs_url="/api/docs")
     app.state.harness = h
+    def _schedule_path():
+        # 定时任务存本实例 data_dir, 不用全局默认目录: 多实例/测试隔离,
+        # 后台线程也不会去读用户主目录的任务文件(Windows 文件锁/串扰)
+        return os.path.join(h.data_dir, "schedules.json")
     # 定时任务后台线程: 每分钟检查到期任务, 到点自动跑(轨迹照常进学习)
     def _scheduler_loop():
         from ..scheduler import Scheduler
@@ -173,7 +177,7 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                 def _run(task):
                     out = asyncio.run(h.execute(task.get("prompt") or task.get("name") or ""))
                     return str(out.get("reply") or out.get("status") or "完成")[:500]
-                Scheduler().run_due(_run)
+                Scheduler(_schedule_path()).run_due(_run)
             except Exception:
                 pass
     if os.environ.get("LEARNING_HARNESS_NO_SCHEDULER") != "1":
@@ -434,13 +438,13 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     @app.get("/api/schedules")
     def list_schedules():
         from ..scheduler import Scheduler
-        return Scheduler().list_tasks()
+        return Scheduler(_schedule_path()).list_tasks()
 
     @app.post("/api/schedules")
     def create_schedule(body: ScheduleIn):
         from ..scheduler import Scheduler, SchedulerError
         try:
-            return Scheduler().add_task(body.name, body.prompt,
+            return Scheduler(_schedule_path()).add_task(body.name, body.prompt,
                                         daily_at=body.daily_at,
                                         interval_minutes=body.interval_minutes)
         except SchedulerError as e:
@@ -449,7 +453,7 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     @app.delete("/api/schedules/{tid}")
     def delete_schedule(tid: str):
         from ..scheduler import Scheduler
-        return {"deleted": Scheduler().remove_task(tid)}
+        return {"deleted": Scheduler(_schedule_path()).remove_task(tid)}
 
     @app.post("/api/preferences/learn")
     def learn_preference(body: ChatIn):

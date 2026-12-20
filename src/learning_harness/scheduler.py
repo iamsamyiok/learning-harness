@@ -24,6 +24,7 @@ import json
 import os
 import re
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -112,11 +113,20 @@ class Scheduler:
     def _load(self) -> list[dict]:
         if not self.path.exists():
             return []
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
-            raise SchedulerError(
-                f"定时任务文件读不了({self.path}): {e}。原文件没动, 修好或移走它再重试。")
+        raw = None
+        for attempt in range(10):  # Windows: replace 瞬间读文件可能被锁
+            try:
+                raw = json.loads(self.path.read_text(encoding="utf-8"))
+                break
+            except PermissionError:
+                if attempt == 9:
+                    raise SchedulerError(
+                        f"定时任务文件被占用, 读不了({self.path})。"
+                        "关掉占用它的程序再重试。")
+                time.sleep(0.05 * (attempt + 1))
+            except (OSError, ValueError) as e:
+                raise SchedulerError(
+                    f"定时任务文件读不了({self.path}): {e}。原文件没动, 修好或移走它再重试。")
         tasks = raw.get("tasks") if isinstance(raw, dict) else raw
         if not isinstance(tasks, list) or not all(isinstance(t, dict) for t in tasks):
             raise SchedulerError(
@@ -125,10 +135,32 @@ class Scheduler:
 
     def _save(self, tasks: list[dict]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-        tmp.write_text(json.dumps({"version": 1, "tasks": tasks},
-                                  ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, self.path)            # 原子替换, 崩溃不留半截文件
+        # Windows: 多个 Scheduler 实例(API 每请求新建 + 后台线程)共用同一
+        # tmp 名会互相覆盖/抢锁, os.replace 目标被占用时抛 PermissionError
+        # (杀毒/索引短暂占用也一样)。tmp 名带 pid+uuid 唯一化, replace
+        # 遇 PermissionError 短暂重试, 失败清理 tmp 不留垃圾。
+        tmp = self.path.with_name(
+            f"{self.path.name}.{os.getpid()}-{uuid.uuid4().hex[:8]}.tmp")
+        try:
+            tmp.write_text(json.dumps({"version": 1, "tasks": tasks},
+                                      ensure_ascii=False, indent=1),
+                           encoding="utf-8", newline="\n")
+            last: OSError | None = None
+            for attempt in range(10):
+                try:
+                    os.replace(tmp, self.path)  # 原子替换, 崩溃不留半截文件
+                    return
+                except PermissionError as e:    # Windows 文件锁, 等一等再试
+                    last = e
+                    time.sleep(0.05 * (attempt + 1))
+            raise SchedulerError(
+                f"定时任务文件被占用, 写不进去({self.path}): {last}。"
+                "关掉占用它的程序再重试。")
+        finally:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     # ── 增删查 ──────────────────────────────────────────────────
     def add_task(self, name: str, prompt: str = "", *, daily_at: str | None = None,

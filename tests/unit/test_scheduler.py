@@ -157,3 +157,46 @@ def test_default_path_in_data_dir(monkeypatch, tmp_path):
     s = Scheduler()                                            # 默认路径可直接用
     s.add_task("默认位置", interval_minutes=5, now=T0)
     assert (tmp_path / "data" / "schedules.json").exists()
+
+
+def test_concurrent_instances_save_without_tmp_collision(tmp_path):
+    """Windows 回归: API 每请求新建 Scheduler + 后台线程并发保存,
+    共用 tmp 名会抢锁/覆盖。唯一 tmp 名后并发保存不报错、文件可读。"""
+    import threading
+    path = tmp_path / "schedules.json"
+    errors = []
+
+    def worker(n):
+        try:
+            Scheduler(path).add_task(f"任务{n}", interval_minutes=10, now=T0)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=worker, args=(n,)) for n in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert Scheduler(path).list_tasks()  # 文件没写坏
+    assert not list(tmp_path.glob("*.tmp"))  # tmp 清理干净
+
+
+def test_save_retries_when_target_locked(tmp_path, monkeypatch):
+    """Windows 回归: 目标文件被占用时 os.replace 抛 PermissionError,
+    应短暂重试而不是直接失败(杀毒/索引短暂占用)。"""
+    import learning_harness.scheduler as sched_mod
+    real_replace = sched_mod.os.replace
+    calls = {"n": 0}
+
+    def flaky_replace(src, dst):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise PermissionError("file in use")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(sched_mod.os, "replace", flaky_replace)
+    s = Scheduler(tmp_path / "schedules.json")
+    s.add_task("晨报", daily_at="09:30", now=T0)
+    assert calls["n"] == 3
+    assert s.list_tasks()[0]["name"] == "晨报"
