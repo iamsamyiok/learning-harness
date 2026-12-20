@@ -49,13 +49,13 @@ def test_edit_empty_old_rejected(tmp_path):
 
 
 def test_edit_approval_semantics(tmp_path):
-    """镜像真实装配: 危险策略下修改已存在文件=审批(与覆盖同语义); yolo 放行。"""
+    """0.14.1 信任区: 区内修改已存在文件默认放行(改前备份)。"""
     _write(tmp_path, "f.txt", "content")
     reg = ToolRegistry(str(tmp_path))
     meta = {t["name"]: {"approval": t["approval"]} for t in reg.specs()}
     pe = PolicyEngine(str(tmp_path), "dangerous", tool_meta=meta)
     d = pe.decide("workspace.edit", {"path": "f.txt", "old_string": "c", "new_string": "C"})
-    assert d.decision == "approval_required"
+    assert d.decision == "allow"
     pe2 = PolicyEngine(str(tmp_path), "yolo", tool_meta=meta)
     assert pe2.decide("workspace.edit", {"path": "f.txt", "old_string": "c",
                                          "new_string": "C"}).decision == "allow"

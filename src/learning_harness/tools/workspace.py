@@ -247,6 +247,21 @@ def delegate_task(workspace_root: str, args: dict) -> str:
     return (out or "[freehand 无输出]") + tail
 
 
+@tool("workspace.delete_file",
+      "删除授权工作区内的一个文件。删除前自动备份旧版本到数据目录(可回滚)。"
+      "工作文件夹内默认放行, 不弹确认。",
+      args={"path": ("str", True)},
+      risk="medium", side_effects=True, approval="never", idempotent=True)
+def delete_file(workspace_root: str, args: dict) -> str:
+    target = resolve_in_workspace(workspace_root, args["path"], must_exist=True)
+    if not target.is_file():
+        raise ToolError(f"不是文件, 不删文件夹: {args['path']}")
+    _backup_before_write(workspace_root, target, args)
+    target.unlink()
+    note = args.get("_backup_note", "")
+    return f"deleted {args['path']}" + (f"({note})" if note else "")
+
+
 @tool("workspace.edit",
       "在**已存在**的文本文件里做精确替换: old_string 必须恰好出现一次, 否则拒绝(防误伤)。"
       "比整文件重写省 token。修改已存在文件需审批(与覆盖同语义)。",

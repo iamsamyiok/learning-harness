@@ -107,12 +107,13 @@ async def test_chat_failure_becomes_exam(cfg):
 async def test_chat_dangerous_command_needs_confirm(cfg):
     seen = []
     queue = [tool_call("shell.run", command="echo hi"), final("命令跑完了")]
+    # 0.14.1: 区内普通命令不弹确认
     h, _ = make_harness(cfg, queue)
     sess = h.sessions.create()
     out = await h.chat_turn(
         sess["id"], "跑一下 echo", learn=False,
         confirm_fn=lambda kind, detail: seen.append((kind, detail)) or True)
-    assert seen and seen[0][0] == "approval"
+    assert seen == []
     assert "命令跑完了" in out["reply"]
 
 
@@ -164,7 +165,7 @@ def test_public_out_strips_internal_codes():
 
 # ── API: 会话 + SSE ──
 def test_api_sessions_sse_and_confirm_card(cfg):
-    queue = [tool_call("shell.run", command="echo hello-from-shell"),
+    queue = [tool_call("shell.run", command="git push origin main"),  # 对外发布仍弹确认
              final("命令执行完了")]
     calls = []
 

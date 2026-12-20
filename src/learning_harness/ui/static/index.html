@@ -173,7 +173,9 @@ white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
       </select>
       <label>硅基流动 Key（选了上面第二项才要填）</label>
       <input type="password" id="cfgEmbKey" placeholder="把硅基流动 Key 粘贴到这里" autocomplete="off">
-      <label>它可以在哪个文件夹里干活？</label><input type="text" id="cfgWorkspace">
+      <label>工作文件夹（它干活的地方）</label>
+      <input type="text" id="cfgWorkspace" placeholder="例如 D:\\我的文件 或 /home/你/项目">
+      <div class="meta" id="cfgWorkspaceState">在这个文件夹里，它读写删文件、运行命令都直接做，不用你一次次确认（改动有备份、能回滚，都有记录）。文件夹外它碰不了；系统级危险命令会被拦下。填的路径不存在会自动创建。</div>
       <label>界面语言</label>
       <select id="cfgLang"><option value="zh">中文</option><option value="en">English</option></select>
       <div class="row">
@@ -369,6 +371,13 @@ async function send(retryPayload){
   loadHistory(); loadMeta();
 }
 
+function zhTitle(t){
+  t = String(t || '');
+  return /[\u4e00-\u9fff]/.test(t) ? t : '一条经验（原文是英文，已不直接展示）';
+}
+const STATUS_ZH = {active:'正在用', monitored:'先试用看看', rejected:'不靠谱，已丢掉',
+  validation_failed:'没通过检查', pending_review:'等你确认', retired:'已不用了',
+  merged_support:'和以前的经验合并了', approved:'已确认', superseded:'已被新经验替代'};
 function resultHtml(out){
   const outcome = out.passed === true ? '<span class="tag ok">✓ 检查通过，真的做对了</span>'
     : out.passed === false ? '<span class="tag bad">✗ 检查没通过</span>'
@@ -387,7 +396,15 @@ function resultHtml(out){
     html += '<div class="check-line">这条没法自动检查，就不算数了：「' + esc(c) + '」</div>');
   (out.checks || []).forEach(c =>
     html += '<div class="check-line">' + (c.passed ? '✓' : '✗') + ' ' + esc(c.detail) + '</div>');
-  html += '<div style="margin-top:8px">' + esc(out.reply || out.question || '做完了。') + '</div>';
+  html += '<div style="margin-top:8px;white-space:pre-wrap">' + esc(out.reply || out.question || '做完了。') + '</div>';
+  const files = out.files || (out.artifacts || []).map(p => ({path: p,
+    preview_url: '/preview/' + p.split('/').map(encodeURIComponent).join('/')}));
+  files.forEach(fl => {
+    const isHtml = /\.html?$/i.test(fl.path);
+    html += '<div class="check-line">📄 <a href="' + esc(fl.preview_url) +
+      '" target="_blank" rel="noopener">' + esc(fl.path) + '</a> ' +
+      (isHtml ? '← 点开就能看这个网页' : '← 点开预览/下载') + '</div>';
+  });
   if(out.status === 'waiting_user')
     html += '<div class="check-line">它在等你回答，直接在下面回复就行。</div>';
   const refl = out.reflection || {};
@@ -399,7 +416,7 @@ function resultHtml(out){
       validation_failed:'没通过检查', pending_review:'等你确认',
       merged_support:'和以前的经验合并了'};
     html += '<div class="check-line" style="margin-top:8px">这次它学到：</div>';
-    props.forEach(p => html += '<div class="check-line">· ' + esc(p.title) +
+    props.forEach(p => html += '<div class="check-line">· ' + esc(zhTitle(p.title)) +
       '（' + esc(tag[p.status] || p.status) + '）</div>');
   }
   return html;
@@ -430,6 +447,7 @@ async function openSession(sid){
       if(m.role === 'user') addMsg('user', esc(m.content));
       else addMsg('assistant', resultHtml({passed: (m.meta || {}).passed,
         reply: m.content,
+        artifacts: (m.meta || {}).artifacts || [],
         memory_used: ((m.meta || {}).memory_used || []).map(t => ({title: t}))}));
     });
     if(!(sess.messages || []).length) newChat();
@@ -441,16 +459,16 @@ async function loadLearned(){
     const [props, mem] = await Promise.all([get('/api/proposals'), get('/api/memory')]);
     let html = '';
     if(mem.length) html += mem.map(m =>
-      '<div class="item"><span class="tag">' + esc(m.status) + '</span>' +
-      '<div class="title">' + esc(m.title) + '</div>' +
+      '<div class="item"><span class="tag">' + esc(STATUS_ZH[m.status] || m.status) + '</span>' +
+      '<div class="title">' + esc(zhTitle(m.title)) + '</div>' +
       '<div class="meta">' + esc((m.content || {}).content || '') + '</div>' +
       '<div class="meta">用过 ' + m.usage_count + ' 次 · 做对 ' + m.verified_outcomes + ' 次</div>' +
       ((m.status === 'active' || m.status === 'monitored')
         ? '<div class="row"><button class="btn danger" onclick="memAction(\'rollback\',\'' + m.id + '\')">忘掉它</button></div>' : '') +
       '</div>').join('');
     if(props.length) html += '<h2 style="margin-top:20px">学习记录</h2>' + props.map(p =>
-      '<div class="item"><span class="tag">' + esc(p.status) + '</span>' +
-      '<div class="title">' + esc((p.payload || {}).title || '') + '</div>' +
+      '<div class="item"><span class="tag">' + esc(STATUS_ZH[p.status] || p.status) + '</span>' +
+      '<div class="title">' + esc(zhTitle((p.payload || {}).title || '')) + '</div>' +
       '<div class="meta">' + esc((p.payload || {}).content || '') + '</div></div>').join('');
     $('learned').innerHTML = html || '<div class="meta">它还没学到东西。让它做几个任务后再来看。</div>';
   }catch(e){ $('learned').innerHTML = '<div class="meta">加载失败：' + esc(e.message) + '</div>'; }
@@ -514,6 +532,8 @@ async function loadSettings(){
     $('cfgThinking').value = p.thinking || 'auto';
     $('cfgEmbedding').value = s.memory_embedding || 'hash';
     $('cfgWorkspace').value = s.workspace_root || ''; $('cfgLang').value = s.language || 'zh';
+    if(s.workspace_effective) $('cfgWorkspaceState').textContent =
+      '现在生效的工作文件夹：' + s.workspace_effective + '。在这个文件夹里它直接干活不用你确认（有备份能回滚）；文件夹外碰不了，系统级危险命令会被拦。改路径后保存即可，不存在会自动创建。';
     $('cfgKey').placeholder = s.has_api_key ? '已经填过了，留空不用重填' : '把 Key 粘贴到这里';
     $('cfgEmbKey').placeholder = s.has_embedding_api_key ? '已经填过了，留空不用重填' : '把硅基流动 Key 粘贴到这里';
     presetChanged(false);
@@ -536,6 +556,8 @@ async function saveSettings(){
       embedding_api_key: $('cfgEmbKey').value.trim() || null,
       workspace_root: $('cfgWorkspace').value.trim() || null, language: $('cfgLang').value});
     $('cfgKey').value = ''; $('cfgEmbKey').value = '';
+    if(out.workspace_effective) $('cfgWorkspaceState').textContent =
+      '现在生效的工作文件夹：' + out.workspace_effective + '。在这个文件夹里它直接干活不用你确认（有备份能回滚）；文件夹外碰不了。';
     $('cfgState').textContent = out.has_api_key ? '✓ 保存好了，可以开始用了'
       : '保存好了，但还没填 Key';
     loadMeta();

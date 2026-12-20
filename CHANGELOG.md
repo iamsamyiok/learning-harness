@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-20
+
+### Fixed
+
+- **Generated HTML/files can actually be opened**: chat replies now show clickable preview links for every file written or edited; `GET /preview/{path}` serves workspace files (sandbox-checked, correct content-type, CSP-sandboxed so generated pages cannot reach the local API, non-previewable types download). History restore keeps the links.
+- **Agent no longer hangs starting a web server to "open" a page**: long-running commands (`http.server`, `uvicorn`, `npm run dev`, `tail -f`, ...) are blocked in `shell.run` with plain-language guidance to use the preview link; the system prompt says the same and forbids claiming there is no browser. Shell timeouts now kill the whole process group (no orphan processes) and report in plain language; preview and shell-timeout events are logged.
+- **Workspace folder trust zone**: settings clearly show the effective work folder (created automatically if missing); inside it, file read/write/delete (new `workspace.delete_file`, backed up before delete) and commands run without per-action confirmation — trajectory, backup/rollback, long-running-command blocking and timeouts still apply. System-destructive commands (`mkfs`, `shutdown`, registry edits, ...) are always denied; outside-workspace paths are denied and publish actions still ask.
+- **Learned items in plain Chinese**: the reflector must write proposal titles/content in the user's language; the UI hides leftover English titles and translates memory/proposal status labels.
+
+
 ## [0.14.0] - 2026-12-20
 
 ### Added

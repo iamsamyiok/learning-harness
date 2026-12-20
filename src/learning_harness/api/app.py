@@ -14,7 +14,8 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
+                               PlainTextResponse, StreamingResponse)
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
@@ -99,6 +100,18 @@ _SKIPPED_LABELS = {"low_relevance": "和这次任务关系不大", "duplicate": 
                    "expired": "已经过期", "trial_exhausted": "试用次数用完了"}
 
 
+def _files_out(out: dict) -> list[dict]:
+    """生成/修改的文件 → 可点击预览链接(0.14.1)。"""
+    from urllib.parse import quote
+    files = []
+    for p in out.get("artifacts") or []:
+        rel = str(p).replace("\\", "/").lstrip("/")
+        if rel:
+            files.append({"path": rel,
+                          "preview_url": "/preview/" + quote(rel, safe="/")})
+    return files
+
+
 def _public_out(out: dict) -> dict:
     """界面/接口不暴露内部代码: 反思原因只给人话, 错误只给人话说明,
     没用上经验的原因换成人话。内部代码只进日志。"""
@@ -108,6 +121,7 @@ def _public_out(out: dict) -> dict:
     if refl:
         out["reflection"] = refl
     out.pop("error_code", None)
+    out["files"] = _files_out(out)
     skipped = out.get("memory_skipped") or {}
     if isinstance(skipped, dict):
         out["memory_skipped"] = {_SKIPPED_LABELS.get(k, "这次没用上"): v
@@ -226,6 +240,7 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         d = cfg.redacted()
         ex = cfg.executor()
         d["load_warning"] = cfg.load_warning
+        d["workspace_effective"] = cfg.resolved_workspace()
         d["has_api_key"] = bool(ex and ex.resolved_api_key)
         d["has_embedding_api_key"] = bool(os.environ.get("SILICONFLOW_API_KEY"))
         d["presets"] = {k: {"label": v["label"], "base_url": v["base_url"],
@@ -297,9 +312,44 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                               ("embedding_base_url", cfg.memory_embedding_base_url)):
                 if hasattr(r, attr):
                     setattr(r, attr, val)
-        return {"saved": True, "model_name": model_name, "base_url": provider.base_url,
+        return {"saved": True, "workspace_effective": cfg.resolved_workspace(),
+                "model_name": model_name, "base_url": provider.base_url,
                 "thinking": thinking, "memory_embedding": cfg.memory_embedding,
                 "has_api_key": bool(provider.resolved_api_key)}
+
+    # ── 文件预览(0.14.1): 生成的 HTML/图片/文本点开就能看, 不用起服务器 ──
+    @app.get("/preview/{path:path}")
+    def preview_file(path: str):
+        import mimetypes
+        from ..tools.workspace import ToolError, resolve_in_workspace
+        try:
+            target = resolve_in_workspace(cfg.resolved_workspace(), path,
+                                          must_exist=True)
+        except ToolError:
+            log_event("ui", "WARN", f"预览被拦截(路径不合法): {path[:120]}",
+                      code="PREVIEW_BLOCKED")
+            raise HTTPException(404, "这个文件找不到, 可能已被移动或删除。")
+        if not target.is_file():
+            raise HTTPException(404, "这不是一个文件。")
+        media, _ = mimetypes.guess_type(target.name)
+        media = media or "application/octet-stream"
+        if media.startswith("text/") or media in ("application/json",
+                                                  "image/svg+xml"):
+            media += "; charset=utf-8"
+        previewable = media.split(";")[0] in (
+            "text/html", "text/plain", "text/css", "text/javascript",
+            "application/javascript", "application/json", "text/markdown",
+            "image/png", "image/jpeg", "image/gif", "image/webp",
+            "image/svg+xml", "application/pdf")
+        log_event("ui", "INFO", f"预览文件: {path[:120]}",
+                  context={"media": media})
+        # CSP sandbox: 用户生成的 HTML 在隔离源里跑, 脚本可用但碰不到本机 API
+        return FileResponse(
+            target, media_type=media,
+            filename=target.name,
+            content_disposition_type="inline" if previewable else "attachment",
+            headers={"Content-Security-Policy":
+                     "sandbox allow-scripts allow-modals allow-popups"})
 
     # ── 日志/排查(0.13.0) ──
     @app.get("/api/logs")
@@ -623,6 +673,7 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         _TOOL_LABELS = {"workspace.read_file": "正在看文件", "workspace.write_file": "正在写文件",
                         "workspace.edit": "正在改文件", "workspace.list_files": "正在看文件夹",
                         "workspace.grep": "正在搜索内容", "workspace.find_files": "正在找文件",
+                        "workspace.delete_file": "正在删文件",
                         "shell.run": "正在运行命令", "calculator": "正在计算"}
 
         def stream():

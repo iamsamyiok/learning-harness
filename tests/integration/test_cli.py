@@ -273,7 +273,9 @@ def test_cli_quota_exhausted_tells_a_beginner_what_to_do(lh):
     srv.script += [(429, {"error": {"message": "insufficient balance"}})]   # 真实渠道额度用完时的响应
     p = run("run", "hello", check=False)
     assert p.returncode != 0 and "MODEL_QUOTA_EXHAUSTED" in p.stdout
-    assert "insufficient balance" in p.stdout and "重试没有用" in p.stdout and "--preset" in p.stdout
+    # 0.14.0 人话报错: 英文技术细节只进日志, 界面只给中文下一步
+    assert "insufficient balance" not in p.stdout
+    assert "额度用完了" in p.stdout and "重试也没用" in p.stdout and "换一个免费渠道" in p.stdout
     assert "模型这次没有回答" in p.stdout and "no_model_response" not in p.stdout
     task_calls = [r for r in srv.requests if r.get("max_tokens", 999) > 16]   # 不算 setup/doctor 的探测
     assert len(task_calls) == 1                  # 不重试、不反思: 不白白消耗时间

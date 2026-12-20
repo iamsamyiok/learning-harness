@@ -30,12 +30,11 @@ def test_default_policy_reads_free_writes_to_new_file_free():
 
 
 def test_overwriting_existing_file_needs_approval(tmp_path):
+    # 0.14.1 信任区: 区内覆盖默认放行(改前备份), 标记 needs_overwrite
     (tmp_path / "a.txt").write_text("x")
     pol = PolicyEngine(str(tmp_path), "dangerous", tool_meta=META)
     d = pol.decide("workspace.write_file", {"path": "a.txt", "content": "y"})
-    assert d.decision == "approval_required" and d.needs_overwrite
-    assert pol.decide("workspace.write_file", {"path": "a.txt", "overwrite": True}).decision \
-        == "approval_required"
+    assert d.decision == "allow" and d.needs_overwrite
 
 
 @pytest.mark.parametrize("policy,expected", [("all", "approval_required"), ("yolo", "allow")])

@@ -22,7 +22,8 @@ STRICT RULES
    scope.keywords must list the SUBJECT terms of the task (e.g. ["money", "金额"] or ["csv", "delimiter"]) in both the goal's language and English when they differ — retrieval matches future goals by subject, and a memory whose subject words exist in only one language may never be retrieved for a goal written in the other.
 6. Choose the memory type honestly: "fact" (verified fact), "convention" (project convention/rule), "procedure" (repeatable process), "error_lesson" (pitfall learned from a failure — write it as an avoidance rule), "preference" (user preference), "skill" (procedure with concrete steps). Error lessons may come from failed runs; other types need a verified success.
 7. Every proposal SHOULD carry causal structure: "reason" (why the rule holds) and "boundary" (when it does NOT apply). A rule without reason/boundary is memorization, not understanding; if you truly cannot tell, leave them empty rather than inventing.
-8. type "skill" REQUIRES "steps": a non-empty list of {"tool": "<exact tool name from the trajectory>", "args": {...}}. If you cannot write concrete steps, use type "rule" instead.
+8. Write every proposal "title" and "content" in the SAME language as the user's goal in the trajectory (Chinese goal -> Simplified Chinese title and content). Never output English titles for a Chinese user.
+9. type "skill" REQUIRES "steps": a non-empty list of {"tool": "<exact tool name from the trajectory>", "args": {...}}. If you cannot write concrete steps, use type "rule" instead.
 
 Reply with ONE JSON object only:
 {"summary": "...", "learning_value": "none|low|medium|high",
