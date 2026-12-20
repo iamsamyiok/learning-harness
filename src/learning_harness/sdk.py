@@ -315,6 +315,17 @@ class LearningHarness:
     def skills(self) -> list[dict]:
         return skill_stats(self.memory.list_items())
 
+    def transfer(self, rule_text: str = "") -> dict:
+        """中/远迁移工具箱: 概念图/跨字段验证/反事实/元学习模式。"""
+        from .learning.transfer import (build_concept_graph,
+                                        counterfactual_tasks,
+                                        cross_field_validation, rule_schema)
+        items = self.memory.list_items()
+        return {"concept_graph": build_concept_graph(items),
+                "cross_field": cross_field_validation(rule_text, []) if rule_text else None,
+                "counterfactual": counterfactual_tasks(rule_text) if rule_text else [],
+                "rule_schema": rule_schema(rule_text) if rule_text else None}
+
     def curriculum(self, max_tasks: int = 8) -> dict:
         """从失败模式自动生成带确定性验收的练习课程(不证明收益)。"""
         runs = []

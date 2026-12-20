@@ -329,7 +329,7 @@ def is_expired(item: dict, now: datetime.datetime | None = None) -> bool:
 
 
 class Retriever:
-    RANKING_VERSION = "v6-2026-12-topical-idf"
+    RANKING_VERSION = "v7-2026-12-transfer-analogy-graph"
 
     def __init__(self, repo, log_repo=None, min_relevance: float = 0.45,
                  top_k: int = 5, namespace: str = "default",
@@ -389,6 +389,8 @@ class Retriever:
                                          len(it.get("support_runs", []) or [])),
                 "support": 1.0 if len(it.get("support_runs", [])) >= 3 else 0.3,
                 "risk_penalty": 0.25 if (it.get("regression_count", 0) or 0) > 0 else 0.0,
+                "analogy": it.get("analogy", 0.0),
+                "graph_bonus": it.get("graph_bonus", 0.0),
             }
             # M2: 相关性主导排序。旧权重下证据(0.18)+效用(0.12)+支持(0.15)
             # 合计压过相关性差异, 高频记忆靠"资历"挤出真正相关的记忆
@@ -399,6 +401,7 @@ class Retriever:
                      + 0.08 * parts["evidence"]
                      + tool_bonus + parts["type_priority"]
                      + 0.06 * parts["utility"] + 0.05 * parts["support"]
+                     + 0.03 * parts["analogy"] + parts["graph_bonus"]
                      - parts["risk_penalty"])
             ranked.append({**it, "score": round(score, 3), "score_parts": parts})
         ranked.sort(key=lambda x: (-x["score"], x.get("created_at", "")))
@@ -454,6 +457,17 @@ class Retriever:
                     skipped.append({"id": it["id"], "reason": "scope_mismatch"})
                 else:
                     rel = relevance(it, goal_text, task_type)
+                    # 中迁移类比救回: 措辞不同但结构同构(值类型/操作)时,
+                    # 相关性为 0 也保留进候选, 后续融合再判(上限见下)。
+                    if rel < self.min_relevance:
+                        try:
+                            from ..learning.transfer import analogy_score
+                            doc = f"{it.get('title','')} {(it.get('content') or {}).get('content','')}"
+                            if analogy_score(goal_text, doc) >= 0.6:
+                                candidates.append({**it, "relevance": rel})
+                                continue
+                        except Exception:
+                            pass
                     if rel < self.min_relevance:
                         skipped.append({"id": it["id"], "reason": "low_relevance",
                                         "relevance": rel})
@@ -484,6 +498,24 @@ class Retriever:
                 if top is not None:
                     cand["relevance"] = round(
                         min(1.0, 0.40 * cand["relevance"] + 0.60 * top), 3)
+            # 中/远迁移: 类比(结构同构)+概念图一跳扩展。措辞不同但值类型/
+            # 操作同构的经验, 融合分被主题词压低时由类比分抬回(上限 0.75,
+            # 不压过真相关); 图邻居小额加成。两者都进 score_parts 可审计。
+            try:
+                from ..learning.transfer import (analogy_score,
+                                                 build_concept_graph,
+                                                 graph_bonus)
+                graph = build_concept_graph(candidates)
+                bonuses = graph_bonus(goal_text, graph)
+                for cand, doc in zip(candidates, docs):
+                    cand["analogy"] = analogy_score(goal_text, doc)
+                    cand["graph_bonus"] = bonuses.get(cand["id"], 0.0)
+                    if cand["analogy"] >= 0.6:
+                        cand["relevance"] = round(min(
+                            0.75, max(cand["relevance"],
+                                      0.45 + 0.10 * cand["analogy"])), 3)
+            except Exception:
+                pass  # 迁移信号失败不阻断检索(fail closed 到原排序)
             # 阈值对融合后的相关分再判一次(2026-12-17 起的纪律, M2 保留):
             # 通用记忆融合后低于阈值, 不得填满 top_k。
             # 例外: 相关性最高的一条即使略低于阈值也保留 —— 它是当前最相关的
