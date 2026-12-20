@@ -138,7 +138,15 @@ def read_file(workspace_root: str, args: dict) -> str:
     if not target.is_file():
         raise ToolError(f"不是文件: {args['path']}")
     limit = max(1, min(int(args.get("limit", 20_000)), 200_000))
-    text = target.read_text(encoding="utf-8", errors="replace")
+    raw = target.read_bytes()
+    # Windows 常见 GBK/cp936 文件: UTF-8 严格解码失败时回退 GBK, 避免乱码
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        try:
+            text = raw.decode("gbk")
+        except UnicodeDecodeError:
+            text = raw.decode("utf-8", errors="replace")
     if len(text) > limit:
         return text[:limit] + f"\n[…已截断, 共 {len(text)} 字符…]"
     return text

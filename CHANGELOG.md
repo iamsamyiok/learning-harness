@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-20
+
+### Added
+- Gap-closing round: real-task success measured 8/10 (Ark deepseek-v4-flash, deterministic file checks; record in benchmarks/records/2026-12-20-real-tasks-ark.json); Windows simulation tests (cp936/GBK read fallback fixed, space/# paths, CRLF).
+- Synonym paraphrase recall: concept table expanded, hash recall@5 0.30 -> 1.0 / recall@1 0.175 -> 0.95 on the 40-item hand-built set (proves covered synonyms only, not general semantics; true semantic still via semantic/siliconflow channels).
+- Chat preference auto-learning: preferences/corrections in plain chat become candidates admitted through the learning contract, no acceptance form needed.
+- Browser tool `web.open_page` (read-only: title/summary/body/links, login/form refused in plain language, SSRF guards kept) and scheduled tasks (daily/interval, UI panel, background runner, trajectory still enters learning).
+- Progress visualization (learned-by-day curve, uses, helpful rate, review-due hint) and first-run onboarding status (channel/Key/workspace three steps, plain-language next hint).
+
 ## [0.14.1] - 2026-12-20
 
 ### Fixed

@@ -384,3 +384,5 @@ python -m pytest tests -q
 ## 许可证
 
 [MIT](LICENSE) © 2026 iamsamyiok
+
+<!-- 0.15.0: scheduled tasks, web.open_page, chat preference learning, progress dashboard, onboarding -->

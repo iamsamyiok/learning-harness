@@ -188,3 +188,94 @@ def test_search_provider_error_falls_back(monkeypatch):
     monkeypatch.setattr(httpx.Client, "post", post)
     out = web.search(".", {"query": "test"})
     assert "provider=duckduckgo" in out and "B" in out
+
+
+# ── web.open_page: 只读打开(标题/摘要/链接列表), 不填表不登录 ──
+
+def _patch_get(monkeypatch, html, url="https://example.com/page", status=200,
+               ctype="text/html; charset=utf-8"):
+    import httpx
+
+    class FakeResp:
+        status_code = status
+        text = html
+        headers = {"content-type": ctype}
+
+        def __init__(self):
+            self.url = url
+
+    monkeypatch.setattr(httpx.Client, "get", lambda self, u, **kw: FakeResp())
+
+
+def test_open_page_title_summary_links(monkeypatch):
+    html = ('<html><head><title>示例页</title>'
+            '<meta name="description" content="这是页面简介"></head><body>'
+            '<p>第一段正文内容足够长。</p><p>第二段。</p>'
+            '<a href="/about">关于我们</a>'
+            '<a href="https://other.example/x">外部链接</a>'
+            '<a href="/about#team">关于(锚点重复)</a>'
+            '<a href="mailto:a@example.com">写信</a>'
+            '<a href="http://192.168.1.1/admin">内网管理</a>'
+            '<a href="#top">回顶部</a>'
+            '</body></html>')
+    _patch_get(monkeypatch, html)
+    out = web.open_page(".", {"url": "https://example.com/page"})
+    assert "标题: 示例页" in out
+    assert "正文摘要: 这是页面简介" in out
+    assert "第一段正文内容足够长" in out
+    assert "关于我们 — https://example.com/about" in out      # 相对链接补全
+    assert "外部链接 — https://other.example/x" in out
+    assert out.count("https://example.com/about") == 1          # 锚点去重
+    assert "mailto:" not in out and "已省略" in out
+    assert "内网地址, 不会打开" in out
+    assert "只读打开" in out and "不会点击、填表、登录" in out
+
+
+def test_open_page_summary_from_body_without_meta(monkeypatch):
+    _patch_get(monkeypatch, "<html><head><title>T</title></head>"
+                            "<body><p>没有简介时用正文开头做摘要。</p></body></html>")
+    out = web.open_page(".", {"url": "https://example.com/page"})
+    assert "正文摘要: 没有简介时用正文开头做摘要。" in out
+    assert "页面链接: 无" in out
+
+
+def test_open_page_login_form_explained_not_attempted(monkeypatch):
+    html = ('<html><head><title>登录</title></head><body>'
+            '<form action="/login" method="post">'
+            '<input name="u"><input type="password" name="p">'
+            '<button>登录</button></form></body></html>')
+    _patch_get(monkeypatch, html, url="https://example.com/login")
+    out = web.open_page(".", {"url": "https://example.com/login"})
+    assert "需要登录或要填表" in out and "不会替你登录" in out
+
+
+def test_open_page_rejects_non_readonly_action():
+    with pytest.raises(ToolError, match="只支持只读"):
+        web.open_page(".", {"url": "https://example.com/", "action": "submit"})
+
+
+def test_open_page_ssrf_still_blocked():
+    for url in ("http://127.0.0.1/admin", "http://10.0.0.1/", "file:///etc/passwd"):
+        with pytest.raises(ToolError):
+            web.open_page(".", {"url": url})
+
+
+def test_open_page_403_human_note(monkeypatch):
+    _patch_get(monkeypatch, "forbidden", status=403, ctype="text/plain")
+    out = web.open_page(".", {"url": "https://example.com/page"})
+    assert "HTTP 403" in out and "要登录" in out and "不会替你登录" in out
+
+
+def test_open_page_max_links(monkeypatch):
+    links = "".join(f'<a href="/p{i}">页{i}</a>' for i in range(10))
+    _patch_get(monkeypatch, f"<html><body>{links}</body></html>")
+    out = web.open_page(".", {"url": "https://example.com/page", "max_links": 3})
+    assert "页面链接(3 条" in out and "/p2" in out and "/p3" not in out
+
+
+def test_open_page_registered_in_registry():
+    from learning_harness.tools.registry import ToolRegistry
+    names = ToolRegistry(".").names()
+    assert "web.open_page" in names and "web.fetch" in names and "web.search" in names
+    spec = next(s for s in ToolRegistry(".").specs() if s["name"] == "web.open_page")
+    assert spec["side_effects"] is False and "只读" in spec["description"]
