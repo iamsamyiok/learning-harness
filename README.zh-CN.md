@@ -265,7 +265,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `quickstart [--write DIR] [--force] [--json]` | 5 分钟跑通第一个 `verified_success` 任务的路径；`--write` 写出示例任务包 |
 | `mcp-server [--data-dir DIR] [--namespace NAME]` | MCP stdio 服务器：`memory_search` / `learning_health` / `learning_decisions` / `learn_candidate`（仍受学习合同治理） |
 | `conventions export [--out FILE]` · `conventions import --file FILE [--confirm]` | 团队惯例库导出/导入（导入默认 dry-run；`--confirm` 后仍过合同进 E1 试用） |
-| `doctor` | 自检：配置、密钥、模型连通、真实对话探测、工作区、数据目录 |
+| `doctor` | 自检：配置、密钥、模型连通、真实对话探测、记忆检索方式、工作区、数据目录（Windows 安装见 [docs/windows.md](docs/windows.md)） |
 | `run 任务` · `-p 任务` | 执行任务。参数：`--acceptance` / `--acceptance-file`、`--task-type`、`--[no-]learn`、`--no-memory`、`--skills 目录`、`--yolo`、`--json`、`--workspace` |
 | `resume 运行ID --answer "…"` | 回答 Agent 的提问并继续 |
 | `proposals` · `--all` | 查看学习候选的合同决定与原因码 |

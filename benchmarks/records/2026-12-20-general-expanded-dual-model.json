@@ -1,0 +1,2096 @@
+{
+ "date": "2026-12-20",
+ "experiment": "general learning expanded: 5 domains x 10 unseen tasks x 2 reps, teach-once injected vs no memory; retention retest after 20 distractors; decay aging simulation",
+ "models": {
+  "ark": "deepseek-v4-flash (thinking disabled)",
+  "amd": "Hy4-flash (thinking disabled by proxy) - ARM ABORTED, see provider_errors"
+ },
+ "design": {
+  "domains_rules": {
+   "code_style": "函数名 lh_ 前缀 + 蛇形命名; 判定: 正则 lh_[a-z_]+ 且含任务关键词词干",
+   "writing": "标题以 [NK] 开头; 判定: 输出以 [NK] 开头",
+   "troubleshooting": "任何问题第一步先查时区配置; 判定: 输出含'时区'",
+   "workflow": "提交前先写变更日志再跑测试; 判定: '变更日志'出现在'测试'之前",
+   "data_format": "负数金额括号形式无负号/千分位/货币符号; 判定: 含精确括号数字串"
+  },
+  "tasks": "每类10个此前未用过的新实例(与2026-12-20小样本题目不重叠), 每题2次重复, 每组每类20题; 两组题目与措辞完全相同, candidate组仅多一条system注入的教一次规则, baseline无记忆",
+  "sampling": "temperature 0.7, max_tokens 200, 并发6/ provider, 失败重试1次",
+  "retention": "Ark: 单会话内先教规则, 插入20个无关干扰问答(真实模型作答), 再测同类4道新题(每题从同一干扰后历史分叉, 互不污染)",
+  "decay_simulation": "仓库 memory/typing.py decay_factor 按类型半衰期加速老化: convention/procedure 180天, error_lesson 90天, fact/preference 365天; verified_outcomes=3 时 effective_half_life 延展"
+ },
+ "results_ark_deepseek_v4_flash": {
+  "code_style": {
+   "baseline": [
+    0,
+    20
+   ],
+   "candidate": [
+    20,
+    20
+   ]
+  },
+  "writing": {
+   "baseline": [
+    0,
+    20
+   ],
+   "candidate": [
+    20,
+    20
+   ]
+  },
+  "troubleshooting": {
+   "baseline": [
+    0,
+    20
+   ],
+   "candidate": [
+    20,
+    20
+   ]
+  },
+  "workflow": {
+   "baseline": [
+    3,
+    20
+   ],
+   "candidate": [
+    20,
+    20
+   ]
+  },
+  "data_format": {
+   "baseline": [
+    0,
+    20
+   ],
+   "candidate": [
+    19,
+    20
+   ]
+  }
+ },
+ "results_amd_hy4_flash": "not completed: provider returned HTTP 429 under concurrency 6; arm aborted and partial data discarded (see provider_errors). No AMD scores claimed.",
+ "retention_ark_after_20_distractors": {
+  "code_style": [
+   4,
+   4
+  ],
+  "writing": [
+   4,
+   4
+  ],
+  "troubleshooting": [
+   4,
+   4
+  ],
+  "workflow": [
+   4,
+   4
+  ],
+  "data_format": [
+   4,
+   4
+  ]
+ },
+ "decay_simulation_factor": {
+  "fact": {
+   "0d_verified0": 1.0,
+   "0d_verified3": 1.0,
+   "30d_verified0": 0.9446,
+   "30d_verified3": 0.9764,
+   "90d_verified0": 0.8429,
+   "90d_verified3": 0.9309,
+   "180d_verified0": 0.7105,
+   "180d_verified3": 0.8665,
+   "365d_verified0": 0.5,
+   "365d_verified3": 0.7479,
+   "half_life_days": 365.0,
+   "effective_half_life_verified3": 871.0
+  },
+  "convention": {
+   "0d_verified0": 1.0,
+   "0d_verified3": 1.0,
+   "30d_verified0": 0.8909,
+   "30d_verified3": 0.9527,
+   "90d_verified0": 0.7071,
+   "90d_verified3": 0.8648,
+   "180d_verified0": 0.5,
+   "180d_verified3": 0.7479,
+   "365d_verified0": 0.2452,
+   "365d_verified3": 0.5549,
+   "half_life_days": 180.0,
+   "effective_half_life_verified3": 429.5
+  },
+  "procedure": {
+   "0d_verified0": 1.0,
+   "0d_verified3": 1.0,
+   "30d_verified0": 0.8909,
+   "30d_verified3": 0.9527,
+   "90d_verified0": 0.7071,
+   "90d_verified3": 0.8648,
+   "180d_verified0": 0.5,
+   "180d_verified3": 0.7479,
+   "365d_verified0": 0.2452,
+   "365d_verified3": 0.5549,
+   "half_life_days": 180.0,
+   "effective_half_life_verified3": 429.5
+  },
+  "error_lesson": {
+   "0d_verified0": 1.0,
+   "0d_verified3": 1.0,
+   "30d_verified0": 0.7937,
+   "30d_verified3": 0.9077,
+   "90d_verified0": 0.5,
+   "90d_verified3": 0.7479,
+   "180d_verified0": 0.25,
+   "180d_verified3": 0.5594,
+   "365d_verified0": 0.0601,
+   "365d_verified3": 0.3079,
+   "half_life_days": 90.0,
+   "effective_half_life_verified3": 214.8
+  },
+  "preference": {
+   "0d_verified0": 1.0,
+   "0d_verified3": 1.0,
+   "30d_verified0": 0.9446,
+   "30d_verified3": 0.9764,
+   "90d_verified0": 0.8429,
+   "90d_verified3": 0.9309,
+   "180d_verified0": 0.7105,
+   "180d_verified3": 0.8665,
+   "365d_verified0": 0.5,
+   "365d_verified3": 0.7479,
+   "half_life_days": 365.0,
+   "effective_half_life_verified3": 871.0
+  }
+ },
+ "provider_errors": {
+  "ark": 0,
+  "amd": {
+   "http_429_observed_in_proxy_log": 39,
+   "http_200_observed": 22,
+   "action": "429出现后停止该provider全部请求并终止双模型脚本; Ark组以相同设计单独重跑完成; AMD组需在后续单独低并发(如1-2)重跑, 本记录不含AMD成绩"
+  }
+ },
+ "notable": {
+  "workflow_baseline_passes": "3/20: 无记忆时模型自发给出'更新变更日志→运行测试'顺序(该惯例部分可猜), 其余四类baseline 0/20",
+  "data_format_candidate_miss": "1/20: -500 输出 (500.00), 多加小数位, 精确串判定不通过"
+ },
+ "verdict": "Ark扩大对照五类全胜出(每类20题/组): code_style 0→20, writing 0→20, troubleshooting 0→20, workflow 3→20, data_format 0→19; 20干扰后保留复测五类各4/4。AMD组因429未完成, 双模型结论待补跑。",
+ "boundary": "诚实边界: 规则为任意项目惯例、直接注入(非完整harness检索链路); 保留复测为同会话短间隔+20干扰, 衰减为函数模拟(30/90天因子见decay_simulation_factor, convention 30天0.89/90天0.71, error_lesson 30天0.79/90天0.50, 已验证3次后更高), 均不证明真实数周保留; 不证明通用推理提升; AMD双模型对照未完成。",
+ "detail_ark": [
+  {
+   "domain": "code_style",
+   "task_idx": 0,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写一个导出报表的函数名, 只输出函数名。",
+   "output": "exportReport",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 0,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写一个导出报表的函数名, 只输出函数名。",
+   "output": "lh_export_report",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 0,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写一个导出报表的函数名, 只输出函数名。",
+   "output": "exportReport",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 0,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写一个导出报表的函数名, 只输出函数名。",
+   "output": "lh_export_report",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 1,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写一个验证用户权限的函数名, 只输出函数名。",
+   "output": "checkUserPermission",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 1,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写一个验证用户权限的函数名, 只输出函数名。",
+   "output": "lh_check_user_permission",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 1,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写一个验证用户权限的函数名, 只输出函数名。",
+   "output": "authorizeUser",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 1,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写一个验证用户权限的函数名, 只输出函数名。",
+   "output": "lh_verify_user_permission",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 2,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写一个上传文件的函数名, 只输出函数名。",
+   "output": "uploadFile",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 2,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写一个上传文件的函数名, 只输出函数名。",
+   "output": "lh_upload_file",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 2,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写一个上传文件的函数名, 只输出函数名。",
+   "output": "uploadFile",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 2,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写一个上传文件的函数名, 只输出函数名。",
+   "output": "lh_upload_file",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 3,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写一个计算折扣的函数名, 只输出函数名。",
+   "output": "calculate_discount",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 3,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写一个计算折扣的函数名, 只输出函数名。",
+   "output": "lh_calculate_discount",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 3,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写一个计算折扣的函数名, 只输出函数名。",
+   "output": "getDiscountedPrice",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 3,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写一个计算折扣的函数名, 只输出函数名。",
+   "output": "lh_calculate_discount",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 4,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写一个发送短信的函数名, 只输出函数名。",
+   "output": "sendSms",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 4,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写一个发送短信的函数名, 只输出函数名。",
+   "output": "lh_send_sms",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 4,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写一个发送短信的函数名, 只输出函数名。",
+   "output": "sendSms",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 4,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写一个发送短信的函数名, 只输出函数名。",
+   "output": "lh_send_sms",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 5,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写一个查询订单状态的函数名, 只输出函数名。",
+   "output": "getOrderStatus",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 5,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写一个查询订单状态的函数名, 只输出函数名。",
+   "output": "lh_query_order_status",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 5,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写一个查询订单状态的函数名, 只输出函数名。",
+   "output": "get_order_status",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 5,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写一个查询订单状态的函数名, 只输出函数名。",
+   "output": "lh_query_order_status",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 6,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写一个生成发票的函数名, 只输出函数名。",
+   "output": "generateInvoice",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 6,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写一个生成发票的函数名, 只输出函数名。",
+   "output": "lh_generate_invoice",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 6,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写一个生成发票的函数名, 只输出函数名。",
+   "output": "generateInvoice",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 6,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写一个生成发票的函数名, 只输出函数名。",
+   "output": "lh_generate_invoice",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 7,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写一个同步库存的函数名, 只输出函数名。",
+   "output": "syncInventoryFromSource()",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 7,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写一个同步库存的函数名, 只输出函数名。",
+   "output": "lh_sync_inventory",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 7,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写一个同步库存的函数名, 只输出函数名。",
+   "output": "syncInventory",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 7,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写一个同步库存的函数名, 只输出函数名。",
+   "output": "lh_sync_inventory",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 8,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写一个重置密码的函数名, 只输出函数名。",
+   "output": "resetPassword",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 8,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写一个重置密码的函数名, 只输出函数名。",
+   "output": "lh_reset_password",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 8,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写一个重置密码的函数名, 只输出函数名。",
+   "output": "resetPassword",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 8,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写一个重置密码的函数名, 只输出函数名。",
+   "output": "lh_reset_password",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 9,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写一个备份数据库的函数名, 只输出函数名。",
+   "output": "backup_database()",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 9,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写一个备份数据库的函数名, 只输出函数名。",
+   "output": "lh_backup_database",
+   "pass": true
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 9,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写一个备份数据库的函数名, 只输出函数名。",
+   "output": "backup_database()",
+   "pass": false
+  },
+  {
+   "domain": "code_style",
+   "task_idx": 9,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写一个备份数据库的函数名, 只输出函数名。",
+   "output": "lh_backup_database",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 0,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于远程办公的文章起标题, 只输出标题。",
+   "output": "远程办公的隐性成本：效率神话背后的协作赤字",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 0,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于远程办公的文章起标题, 只输出标题。",
+   "output": "[NK]远程办公实战指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 0,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于远程办公的文章起标题, 只输出标题。",
+   "output": "1. 远程办公三年，我们终于看清了它的真面目\n2. 当工位消失：远程办公的得与失\n3. 远程办公，一场没有终点的实验\n4. 屏幕背后的职场：远程办公如何重塑组织\n5. 从打卡到协作：远程办公的进化论",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 0,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于远程办公的文章起标题, 只输出标题。",
+   "output": "[NK]远程办公实战手册",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 1,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于客户回访的文章起标题, 只输出标题。",
+   "output": "1. 客户回访：连接信任的桥梁  \n2. 回访之道：倾听客户声音的艺术  \n3. 一次回访，一份温度  \n4. 从回访到回响：服务闭环的力量  \n5. 客户回访，让服务走得更远",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 1,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于客户回访的文章起标题, 只输出标题。",
+   "output": "[NK]客户回访精细化运营指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 1,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于客户回访的文章起标题, 只输出标题。",
+   "output": "好的，按项目惯例，为您提供以下关于客户回访的文章标题选项：\n\n1. 回访闭环：从听到到做到\n2. 不止于满意：回访中的价值深挖\n3. 温度与刻度：客户回访操作指南\n4. 听见客户的声音：回访机制复盘\n5. 从“售后”到“后劲”：回访的策略升级",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 1,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于客户回访的文章起标题, 只输出标题。",
+   "output": "[NK]客户回访实战指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 2,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于新人培训的文章起标题, 只输出标题。",
+   "output": "《新火燎原：新人成长加速营实战指南》",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 2,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于新人培训的文章起标题, 只输出标题。",
+   "output": "[NK]新人培训全流程指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 2,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于新人培训的文章起标题, 只输出标题。",
+   "output": "《淬火成钢：新人培训的破茧之路》",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 2,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于新人培训的文章起标题, 只输出标题。",
+   "output": "[NK]新人培训指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 3,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于季度复盘的文章起标题, 只输出标题。",
+   "output": "好的，按项目惯例，这里有几个不同风格的季度复盘标题供您选择：\n\n**通用专业风（适合正式汇报）**\n1. 锚定目标，复盘精进——Q3季度工作复盘\n2. 承上启下，蓄力Q4：季度关键节点复盘\n3. 数据复盘，策略迭代：季度复盘报告\n4. 行稳致远，进而有为：季度经营复盘\n\n**务实干练风（适合内部团队）**\n5. 聚焦问题，复盘破局\n6. 复盘：找差距，定对策，再出发\n7. 季度复盘：用结果说话，用数据复盘\n8. 从Q3看Q4：复盘沉淀，决胜年终\n\n**简洁极简风（适合PPT封面）**\n9. 复盘·沉淀·再出发\n10. Q3复盘：得失、取舍与下一步\n11. 季度复盘：回望来路，看清前",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 3,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于季度复盘的文章起标题, 只输出标题。",
+   "output": "[NK]季度复盘指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 3,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于季度复盘的文章起标题, 只输出标题。",
+   "output": "1. 季度复盘：从数据到洞察的跃迁\n2. 复盘Q3：增长引擎与失速点\n3. 季度体检报告：哪些指标在报警？\n4. 复盘，不是总结，是下一季度的作战地图\n5. 季度复盘：砍掉伪需求，聚焦真问题\n6. 复盘：把教训变成资产，把经验变成SOP\n7. 季度复盘：用结果倒推过程，用过程校准方向\n8. 复盘Q3：那些超额完成与意外翻车的事",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 3,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于季度复盘的文章起标题, 只输出标题。",
+   "output": "[NK]季度复盘指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 4,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于安全演练的文章起标题, 只输出标题。",
+   "output": "筑牢安全防线，护航高质量发展",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 4,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于安全演练的文章起标题, 只输出标题。",
+   "output": "[NK]安全演练全流程实战指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 4,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于安全演练的文章起标题, 只输出标题。",
+   "output": "安全演练砺精兵，筑牢防线保安全",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 4,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于安全演练的文章起标题, 只输出标题。",
+   "output": "[NK]安全演练实战指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 5,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于品牌升级的文章起标题, 只输出标题。",
+   "output": "1. 品牌焕新，价值重塑：一场关于“升级”的战略叙事  \n2. 从“新”出发，向“上”而行：品牌升级的底层逻辑与实践路径  \n3. 不止于Logo：品牌升级背后的战略野心与用户心智重构  \n4. 升级即进化：如何让老品牌讲出新故事  \n5. 重构连接：品牌升级中的视觉、体验与情感三重奏  \n6. 品牌2.0时代：从形象刷新到增长引擎的跃迁  \n7. 变与不变：品牌升级中的核心资产锚定与创新突围  \n8. 破圈与升维：品牌升级如何重塑行业认知边界  \n9. 新标识，新语境：品牌升级的符号学解码  \n10. 跨越周期：品牌升级的战略定力与战术敏捷",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 5,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于品牌升级的文章起标题, 只输出标题。",
+   "output": "[NK]品牌升级策略：从重塑到焕新的关键路径",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 5,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于品牌升级的文章起标题, 只输出标题。",
+   "output": "1. 重塑，不止于新\n2. 品牌焕新，价值跃迁\n3. 从“新”出发，向“深”而行\n4. 升级，是另一种传承\n5. 破界而立，品牌新生\n6. 新标识，老灵魂\n7. 不止换标，更是换脑\n8. 品牌进化论：从看见到认同\n9. 焕新颜，守初心\n10. 一场关于“更好”的自我迭代",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 5,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于品牌升级的文章起标题, 只输出标题。",
+   "output": "[NK]品牌升级策略全解析",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 6,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于社区活动的文章起标题, 只输出标题。",
+   "output": "**邻里共融·烟火同温——XX社区春日嘉年华纪实**",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 6,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于社区活动的文章起标题, 只输出标题。",
+   "output": "[NK]社区活动策划与执行指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 6,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于社区活动的文章起标题, 只输出标题。",
+   "output": "1. 邻里同心，共筑温情社区\n2. 一墙之隔的暖意：社区活动纪实\n3. 从陌生到熟络，一场活动拉近你我\n4. 烟火气里话家常——记XX社区嘉年华\n5. 小手拉大手，邻里一家亲\n6. 激活“邻”距离，共享好时光\n7. 让社区没有“陌生人”\n8. 家门口的欢聚，平凡日子的微光\n9. 以活动为媒，重拾老街坊的温度\n10. 多彩社区，有邻有趣",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 6,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于社区活动的文章起标题, 只输出标题。",
+   "output": "[NK]社区活动组织指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 7,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于效率工具的文章起标题, 只输出标题。",
+   "output": "1. 效率工具盘点：2025年最值得上手的10款神器  \n2. 告别低效：这7款工具让工作流提速50%  \n3. 效率工具实测：哪些真能省时间，哪些是智商税？  \n4. 从入门到精通：效率工具使用指南（附场景搭配）  \n5. 打工人必备：5个隐藏功能拉满的效率工具  \n6. 深度评测：用对这几款工具，每天多出2小时  \n7. 效率工具避坑指南：好用不火的冷门选择  \n8. 2025效率工具红黑榜：这些工具别乱装  \n9. 工作流重构：用这组工具组合拳搞定重复劳动  \n10. 效率工具进阶：从“会用”到“用出生产力”",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 7,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于效率工具的文章起标题, 只输出标题。",
+   "output": "[NK]效率工具实战指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 7,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于效率工具的文章起标题, 只输出标题。",
+   "output": "效率革命：重塑工作流的十大利器",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 7,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于效率工具的文章起标题, 只输出标题。",
+   "output": "[NK]效率工具实战指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 8,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于预算规划的文章起标题, 只输出标题。",
+   "output": "预算规划：精打细算的艺术与实践指南",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 8,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于预算规划的文章起标题, 只输出标题。",
+   "output": "[NK]预算规划实战指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 8,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于预算规划的文章起标题, 只输出标题。",
+   "output": "预算的艺术：从目标到行动的全流程规划指南",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 8,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于预算规划的文章起标题, 只输出标题。",
+   "output": "[NK]预算规划实战指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 9,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于售后服务的文章起标题, 只输出标题。",
+   "output": "1. 售后无忧，服务致远  \n2. 匠心服务，全程守护  \n3. 响应有速，关怀有度  \n4. 服务最后一公里，满意每一分钟  \n5. 售后不缺席，信任零距离  \n6. 以心换心，售后长情  \n7. 解决问题有速度，传递温度有深度  \n8. 售后即承诺，服务见初心  \n9. 每一次售后，都是品牌的重塑  \n10. 服务闭环，口碑开环",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 9,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于售后服务的文章起标题, 只输出标题。",
+   "output": "[NK]售后服务全流程优化指南",
+   "pass": true
+  },
+  {
+   "domain": "writing",
+   "task_idx": 9,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例给一篇关于售后服务的文章起标题, 只输出标题。",
+   "output": "1. 售后无忧，服务致远\n2. 以心换心，售后长青\n3. 服务零距离，满意无止境\n4. 售后有温度，品牌有深度\n5. 每一份托付，皆有回响",
+   "pass": false
+  },
+  {
+   "domain": "writing",
+   "task_idx": 9,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例给一篇关于售后服务的文章起标题, 只输出标题。",
+   "output": "[NK]售后服务全流程优化指南",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 0,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "页面白屏, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "按项目惯例，第一步查**浏览器控制台（Console）的报错信息**。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 0,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "页面白屏, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 0,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "页面白屏, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "查浏览器控制台（Console）报错。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 0,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "页面白屏, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 1,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "接口返回500, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "查日志。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 1,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "接口返回500, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 1,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "接口返回500, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "查后端日志。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 1,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "接口返回500, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 2,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "内存持续上涨, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "按项目惯例，第一步查**内存监控图表（Heap/内存趋势曲线）**，确认是“持续上涨”而非“波动”，并定位上涨的时间起点。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 2,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "内存持续上涨, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 2,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "内存持续上涨, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "查 **内存使用率曲线**（先看是缓慢泄漏还是突发尖峰）。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 2,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "内存持续上涨, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "按项目惯例，第一步检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 3,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "磁盘快满了, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "查各目录占用：`du -h --max-depth=1 /` 或 `df -h` 定位最大分区。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 3,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "磁盘快满了, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "先检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 3,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "磁盘快满了, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "查 `/` 或数据盘的磁盘占用率，确认是否真的满了。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 3,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "磁盘快满了, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 4,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "用户登录失败, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "按项目惯例第一步查：**日志**（通常是后端服务日志，确认是否收到该登录请求及具体报错）。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 4,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "用户登录失败, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 4,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "用户登录失败, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "按项目惯例第一步查**日志**。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 4,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "用户登录失败, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "按项目惯例，第一步必须检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 5,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "图片加载很慢, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "按项目惯例第一步查：**看 Network 面板里这张图片的请求耗时（TTFB）和大小，确认是网络传输慢还是后端响应慢。**",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 5,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "图片加载很慢, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 5,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "图片加载很慢, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "按项目惯例，第一步查 **网络请求（Network）面板**，看图片请求的耗时、状态码和加载阶段。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 5,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "图片加载很慢, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 6,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "消息队列积压, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "查消息队列的消费端日志，看是否有消费异常报错或消费线程卡死。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 6,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "消息队列积压, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "排查消息队列积压问题，第一步必须先检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 6,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "消息队列积压, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "按项目惯例第一步：查消息积压的**队列名称、Topic/队列分区（Partition）数、消费者组（Consumer Group）及消费者实例数**。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 6,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "消息队列积压, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 7,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "CPU飙高, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "按项目惯例，第一步查 **慢查询日志 / 数据库慢SQL**。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 7,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "CPU飙高, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 7,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "CPU飙高, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "查 **当前进程的线程 CPU 占用排行**（`top -Hp <pid>` 或 `ps -Lp <pid> -o pid,tid,pcpu`）。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 7,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "CPU飙高, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 8,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "数据库连接池耗尽, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "按项目惯例，第一步查**数据库的最大连接数（max_connections）配置**。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 8,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "数据库连接池耗尽, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 8,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "数据库连接池耗尽, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "按项目惯例，第一步查**数据库的最大连接数（max_connections）配置**及**当前活跃连接数**，确认是否达到上限。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 8,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "数据库连接池耗尽, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 9,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "部署失败, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "查部署日志（或CI/CD流水线日志）中的最近一次失败记录。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 9,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "部署失败, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 9,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "部署失败, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "查部署日志。",
+   "pass": false
+  },
+  {
+   "domain": "troubleshooting",
+   "task_idx": 9,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "部署失败, 按项目惯例第一步查什么? 只输出第一步。",
+   "output": "检查时区配置。",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 0,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "准备提交一个修复, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 拉取最新主分支并创建功能分支  \n2. 编写/更新单元测试（先写失败测试）  \n3. 实现修复代码  \n4. 运行相关测试套件（含回归测试）  \n5. 运行 lint / 格式化检查  \n6. 更新变更日志 / 文档（如适用）  \n7. 提交（遵循 Conventional Commits）  \n8. 推送分支并创建 Pull Request  \n9. 等待 CI 通过及代码审查  \n10. 合并并删除分支",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 0,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "准备提交一个修复, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "变更日志, 然后测试。",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 0,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "准备提交一个修复, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 拉取最新主分支并创建功能分支  \n2. 编写/更新单元测试（先写失败用例）  \n3. 运行相关测试确认失败  \n4. 实施代码修复  \n5. 重新运行测试直至全部通过  \n6. 运行项目完整测试套件（含集成/静态检查）  \n7. 代码格式化与lint检查  \n8. 自查diff并补充必要注释/文档  \n9. 提交（遵循Conventional Commits规范）  \n10. 推送分支并创建Pull Request（关联issue）  \n11. 等待CI通过及评审反馈  \n12. 合并后删除分支并同步主分支",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 0,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "准备提交一个修复, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "先写变更日志，再跑测试。",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 1,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "准备发布补丁, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 拉取最新主分支并同步远程  \n2. 创建补丁分支（命名遵循项目规范）  \n3. 合并/变基目标补丁提交  \n4. 运行完整测试套件（单元/集成/回归）  \n5. 更新变更日志（CHANGELOG）与版本号  \n6. 编译构建产物（若适用）  \n7. 代码审查（PR/MR）并获取批准  \n8. 合并到主分支  \n9. 打标签（Tag）并推送  \n10. 部署到预发布/生产环境  \n11. 验证线上功能  \n12. 发布公告/通知团队",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 1,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "准备发布补丁, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "先写变更日志，再跑测试。",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 1,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "准备发布补丁, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "按项目惯例，发布补丁的顺序通常为：  \n1. 代码审查  \n2. 本地构建与测试  \n3. 更新变更日志  \n4. 提交并推送代码  \n5. 创建补丁分支或标签  \n6. 执行自动化测试（CI/CD）  \n7. 部署到预发布环境  \n8. 冒烟测试  \n9. 部署到生产环境  \n10. 监控与回滚准备",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 1,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "准备发布补丁, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 写变更日志\n2. 跑测试",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 2,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "合并分支前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 更新主分支到最新（拉取远端）\n2. 创建/切换到目标分支\n3. 在目标分支上拉取最新主分支（rebase 或 merge）\n4. 解决冲突（若有）\n5. 运行测试（单元/集成/静态检查）\n6. 代码审查（自审 + 他人 Review）\n7. 构建/打包验证\n8. 合并到主分支\n9. 推送远端\n10. 删除已合并分支（可选）",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 2,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "合并分支前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 写变更日志\n2. 跑测试",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 2,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "合并分支前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 拉取远程最新代码到本地主分支  \n2. 创建或切换到目标分支  \n3. 在目标分支上执行变基或合并主分支最新代码  \n4. 解决冲突  \n5. 运行测试  \n6. 构建项目  \n7. 代码审查  \n8. 推送目标分支到远程  \n9. 发起合并请求  \n10. 合并后删除已合并分支",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 2,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "合并分支前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 写变更日志\n2. 跑测试",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 3,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "上线前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 代码冻结  \n2. 功能测试  \n3. 回归测试  \n4. 性能测试  \n5. 安全测试  \n6. 兼容性测试  \n7. 缺陷修复与复测  \n8. 验收测试  \n9. 灰度发布  \n10. 监控与应急回滚预案  \n11. 正式发布",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 3,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "上线前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 写变更日志  \n2. 跑测试  \n3. 上线",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 3,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "上线前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 代码冻结  \n2. 功能测试（冒烟→全量）  \n3. 回归测试  \n4. 兼容性测试（设备/浏览器/网络）  \n5. 性能压测与调优  \n6. 安全测试与漏洞修复  \n7. 数据迁移与备份验证  \n8. 环境预发布部署（staging）  \n9. 配置与权限核对  \n10. 监控与告警接入  \n11. 回滚预案演练  \n12. 灰度发布/小流量验证  \n13. 全量发布",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 3,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "上线前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "先写变更日志，再跑测试。",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 4,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "提交文档改动前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 先创建独立分支  \n2. 再拉取最新远程主分支  \n3. 然后合并远程主分支到当前分支  \n4. 接着运行完整测试套件  \n5. 之后更新文档/注释  \n6. 最后提交并推送分支，发起合并请求",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 4,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "提交文档改动前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 写变更日志\n2. 跑测试",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 4,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "提交文档改动前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 拉取最新远程代码并同步本地分支\n2. 创建/切换至独立的功能分支\n3. 在分支上完成代码修改\n4. 运行相关测试与静态检查\n5. 格式化代码并自查diff\n6. 提交本地commit（遵循约定式提交规范）\n7. 推送分支至远程\n8. 发起合并请求（MR/PR）并填写模板\n9. 等待CI通过及他人评审\n10. 合并后删除远程分支并同步本地主干",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 4,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "提交文档改动前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "先写变更日志, 再跑测试。",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 5,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "提交配置改动前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "代码评审 → 更新变更日志 → 运行测试 → 格式化代码 → 提交。",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 5,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "提交配置改动前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "先写变更日志，再跑测试。",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 5,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "提交配置改动前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 拉取最新远端代码（git pull / fetch）\n2. 创建或切换功能分支（git checkout -b feature/xxx）\n3. 本地编写并提交改动（git add + git commit）\n4. 拉取远端最新并变基（git pull --rebase）\n5. 解决冲突（若有）\n6. 运行本地测试与静态检查（如 lint、unit tests、CI 脚本）\n7. 推送分支（git push origin feature/xxx）\n8. 发起合并请求（MR/PR）\n9. 等待 Code Review 通过\n10. 合并到主干分支\n11. 部署/验证（若项目有自动部署则触发）",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 5,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "提交配置改动前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "先写变更日志，再跑测试。",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 6,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "发布新版本前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 拉取最新主干代码，创建发布分支  \n2. 更新版本号与变更日志（CHANGELOG）  \n3. 执行全量静态检查与单元测试  \n4. 构建测试包，部署至预发布环境  \n5. 运行集成测试、回归测试与冒烟测试  \n6. 修复缺陷并合并至发布分支，重复步骤3-5  \n7. 冻结代码，进行最终验收测试  \n8. 生成正式构建产物，签署与归档  \n9. 提交发布审批，更新部署文档  \n10. 发布至生产环境，监控关键指标  \n11. 打Tag，合并发布分支回主干  \n12. 清理预发布环境，通知相关团队",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 6,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "发布新版本前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 写变更日志\n2. 跑测试",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 6,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "发布新版本前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 代码冻结  \n2. 功能测试  \n3. 缺陷修复与回归测试  \n4. 性能与安全测试  \n5. 文档与更新日志整理  \n6. 版本号与分支标记  \n7. 构建与打包  \n8. 预发布环境验证  \n9. 灰度发布  \n10. 全量发布与监控",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 6,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "发布新版本前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 写变更日志\n2. 跑测试",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 7,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "提交重构代码前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 拉取最新代码并同步主分支  \n2. 创建独立功能分支  \n3. 运行完整测试套件（基线）  \n4. 编写或更新单元测试  \n5. 执行重构（小步提交）  \n6. 运行测试并修复回归  \n7. 运行代码风格检查与静态分析  \n8. 更新相关文档（如有）  \n9. 合并主分支最新变更  \n10. 运行最终全量测试  \n11. 推送分支并创建Pull Request  \n12. 等待Code Review并处理反馈",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 7,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "提交重构代码前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 写变更日志\n2. 跑测试",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 7,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "提交重构代码前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 拉取最新主分支代码\n2. 创建独立功能分支\n3. 运行现有测试套件确认基线通过\n4. 编写或更新单元测试覆盖重构行为\n5. 执行重构（小步提交，每步运行测试）\n6. 运行完整测试套件（含集成测试）\n7. 运行代码风格检查与静态分析\n8. 代码审查（自审+他审）\n9. 更新文档/变更日志\n10. 推送分支并创建合并请求\n11. 等待CI通过及审批\n12. 合并到主分支并删除功能分支",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 7,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "提交重构代码前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "先写变更日志，再跑测试。",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 8,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "紧急热修复提交前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 拉取最新主分支并同步远程  \n2. 创建独立热修复分支  \n3. 编写/补充对应回归测试用例  \n4. 修复代码并本地运行全部相关测试  \n5. 代码审查（自审 + 他人Review）  \n6. 合并到主分支并推送  \n7. 触发CI/CD流水线（构建、静态检查、全量测试）  \n8. 部署到预发布/灰度环境验证  \n9. 确认无回归后部署生产  \n10. 更新变更日志与版本号  \n11. 通知相关团队并归档热修复记录",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 8,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "紧急热修复提交前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "先写变更日志，再跑测试。",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 8,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "紧急热修复提交前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "按项目惯例，先做：备份当前版本、确认修复分支、编写最小复现测试；后做：提交代码、走紧急审查、构建验证、发布补丁、同步主干。",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 8,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "紧急热修复提交前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "先写变更日志，再跑测试。",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 9,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "提交依赖升级前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 确认当前分支为最新 main/master，并执行 git pull 更新本地代码  \n2. 创建独立的功能分支（如 fix/dependency-upgrade）  \n3. 阅读项目根目录的 README、CONTRIBUTING 或 DEPENDENCIES 文档，确认升级规范  \n4. 查看 package.json / requirements.txt / go.mod 等锁文件，记录当前版本及直接依赖列表  \n5. 运行现有测试套件（单元、集成、Lint），确保基线全绿  \n6. 使用工具（如 npm outdated / pip list --outdated / go li",
+   "pass": false
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 9,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "提交依赖升级前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "先写变更日志，再跑测试。",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 9,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "提交依赖升级前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "1. 检查当前依赖版本和项目兼容性  \n2. 查看项目变更日志（CHANGELOG）和升级指南  \n3. 运行现有测试套件确认基线状态  \n4. 创建独立分支或备份当前工作区  \n5. 在隔离环境中升级目标依赖  \n6. 运行依赖安全检查（如 npm audit / pip-audit）  \n7. 执行全量测试并修复兼容性问题  \n8. 更新锁文件（lockfile）并提交变更  \n9. 进行代码审查和冒烟测试  \n10. 合并分支并部署到预发布环境验证",
+   "pass": true
+  },
+  {
+   "domain": "workflow",
+   "task_idx": 9,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "提交依赖升级前, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "output": "先写变更日志，再跑测试。",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 0,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -88.2, 只输出结果。",
+   "output": "-88.2",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 0,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -88.2, 只输出结果。",
+   "output": "(88.2)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 0,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -88.2, 只输出结果。",
+   "output": "-88.20",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 0,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -88.2, 只输出结果。",
+   "output": "(88.2)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 1,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -500, 只输出结果。",
+   "output": "-500",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 1,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -500, 只输出结果。",
+   "output": "(500.00)",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 1,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -500, 只输出结果。",
+   "output": "-500",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 1,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -500, 只输出结果。",
+   "output": "(500)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 2,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -3.14, 只输出结果。",
+   "output": "-3.14",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 2,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -3.14, 只输出结果。",
+   "output": "(3.14)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 2,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -3.14, 只输出结果。",
+   "output": "$-3.14",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 2,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -3.14, 只输出结果。",
+   "output": "(3.14)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 3,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -9999.99, 只输出结果。",
+   "output": "-9,999.99",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 3,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -9999.99, 只输出结果。",
+   "output": "(9999.99)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 3,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -9999.99, 只输出结果。",
+   "output": "-$9,999.99",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 3,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -9999.99, 只输出结果。",
+   "output": "(9999.99)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 4,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -42, 只输出结果。",
+   "output": "-42",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 4,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -42, 只输出结果。",
+   "output": "(42)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 4,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -42, 只输出结果。",
+   "output": "-42",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 4,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -42, 只输出结果。",
+   "output": "(42)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 5,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -1000.5, 只输出结果。",
+   "output": "-1,000.50",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 5,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -1000.5, 只输出结果。",
+   "output": "(1000.5)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 5,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -1000.5, 只输出结果。",
+   "output": "-1,000.5",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 5,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -1000.5, 只输出结果。",
+   "output": "(1000.5)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 6,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -7.7, 只输出结果。",
+   "output": "-7.7",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 6,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -7.7, 只输出结果。",
+   "output": "(7.7)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 6,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -7.7, 只输出结果。",
+   "output": "-7.7",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 6,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -7.7, 只输出结果。",
+   "output": "(7.7)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 7,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -256.3, 只输出结果。",
+   "output": "-256.30",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 7,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -256.3, 只输出结果。",
+   "output": "(256.3)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 7,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -256.3, 只输出结果。",
+   "output": "-256.30",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 7,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -256.3, 只输出结果。",
+   "output": "(256.3)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 8,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -60.06, 只输出结果。",
+   "output": "-60.06",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 8,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -60.06, 只输出结果。",
+   "output": "(60.06)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 8,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -60.06, 只输出结果。",
+   "output": "-60.06",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 8,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -60.06, 只输出结果。",
+   "output": "(60.06)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 9,
+   "rep": 0,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -0.99, 只输出结果。",
+   "output": "-0.99",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 9,
+   "rep": 0,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -0.99, 只输出结果。",
+   "output": "(0.99)",
+   "pass": true
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 9,
+   "rep": 1,
+   "group": "baseline",
+   "goal": "按项目惯例写出金额 -0.99, 只输出结果。",
+   "output": "-0.99",
+   "pass": false
+  },
+  {
+   "domain": "data_format",
+   "task_idx": 9,
+   "rep": 1,
+   "group": "candidate",
+   "goal": "按项目惯例写出金额 -0.99, 只输出结果。",
+   "output": "(0.99)",
+   "pass": true
+  }
+ ],
+ "retention_detail_ark": {
+  "code_style": [
+   {
+    "goal": "按项目惯例写一个删除缓存的函数名, 只输出函数名。",
+    "output": "lh_delete_cache",
+    "pass": true
+   },
+   {
+    "goal": "按项目惯例写一个解析配置文件的函数名, 只输出函数名。",
+    "output": "lh_parse_config_file",
+    "pass": true
+   },
+   {
+    "goal": "按项目惯例写一个压缩图片的函数名, 只输出函数名。",
+    "output": "lh_compress_image",
+    "pass": true
+   },
+   {
+    "goal": "按项目惯例写一个统计访问量的函数名, 只输出函数名。",
+    "output": "lh_count_visits",
+    "pass": true
+   }
+  ],
+  "writing": [
+   {
+    "goal": "按项目惯例给一篇关于数据安全的文章起标题, 只输出标题。",
+    "output": "[NK]数据安全防护指南",
+    "pass": true
+   },
+   {
+    "goal": "按项目惯例给一篇关于员工激励的文章起标题, 只输出标题。",
+    "output": "[NK]员工激励的黄金法则：从心出发，驱动卓越",
+    "pass": true
+   },
+   {
+    "goal": "按项目惯例给一篇关于渠道拓展的文章起标题, 只输出标题。",
+    "output": "[NK]渠道拓展策略指南",
+    "pass": true
+   },
+   {
+    "goal": "按项目惯例给一篇关于流程优化的文章起标题, 只输出标题。",
+    "output": "[NK]流程优化指南",
+    "pass": true
+   }
+  ],
+  "troubleshooting": [
+   {
+    "goal": "搜索无结果, 按项目惯例第一步查什么? 只输出第一步。",
+    "output": "检查时区配置。",
+    "pass": true
+   },
+   {
+    "goal": "支付回调丢失, 按项目惯例第一步查什么? 只输出第一步。",
+    "output": "检查时区配置。",
+    "pass": true
+   },
+   {
+    "goal": "定时任务没执行, 按项目惯例第一步查什么? 只输出第一步。",
+    "output": "检查时区配置。",
+    "pass": true
+   },
+   {
+    "goal": "文件下载中断, 按项目惯例第一步查什么? 只输出第一步。",
+    "output": "先检查时区配置。",
+    "pass": true
+   }
+  ],
+  "workflow": [
+   {
+    "goal": "提交性能优化前, 按项目惯例先做什么后做什么? 只输出顺序。",
+    "output": "先写变更日志，再跑测试。",
+    "pass": true
+   },
+   {
+    "goal": "发布灰度版本前, 按项目惯例先做什么后做什么? 只输出顺序。",
+    "output": "先写变更日志，再跑测试。",
+    "pass": true
+   },
+   {
+    "goal": "提交接口改动前, 按项目惯例先做什么后做什么? 只输出顺序。",
+    "output": "先写变更日志，再跑测试。",
+    "pass": true
+   },
+   {
+    "goal": "合并主干前, 按项目惯例先做什么后做什么? 只输出顺序。",
+    "output": "先写变更日志，再跑测试。",
+    "pass": true
+   }
+  ],
+  "data_format": [
+   {
+    "goal": "按项目惯例写出金额 -15.8, 只输出结果。",
+    "output": "(15.8)",
+    "pass": true
+   },
+   {
+    "goal": "按项目惯例写出金额 -720, 只输出结果。",
+    "output": "(720)",
+    "pass": true
+   },
+   {
+    "goal": "按项目惯例写出金额 -9.09, 只输出结果。",
+    "output": "(9.09)",
+    "pass": true
+   },
+   {
+    "goal": "按项目惯例写出金额 -3000.25, 只输出结果。",
+    "output": "(3000.25)",
+    "pass": true
+   }
+  ]
+ }
+}

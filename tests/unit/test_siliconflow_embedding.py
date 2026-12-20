@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from learning_harness.core.config import HarnessConfig
+from learning_harness.memory import embedding as _emb
 from learning_harness.memory.embedding import (
     SiliconFlowEmbeddingProvider, embedding_scores, siliconflow_endpoint,
     siliconflow_scores)
@@ -19,6 +20,13 @@ from learning_harness.memory.retriever import Retriever
 from learning_harness.sdk import LearningHarness
 
 FAKE_KEY = "test-fake-key-not-real"
+
+
+@pytest.fixture(autouse=True)
+def _clear_sf_cache():
+    _emb._SF_CACHE.clear()
+    yield
+    _emb._SF_CACHE.clear()
 DOCS = ["日期格式惯例", "金额括号惯例"]
 
 

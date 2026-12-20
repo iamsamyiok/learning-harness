@@ -28,6 +28,7 @@ from .core.config import (PRESETS, HarnessConfig, ProviderConfig, api_key_header
 from .core.i18n import resolve_lang, t
 from .evaluation.benchmark import BenchmarkDataset
 from .evaluation.benchmark_runner import BenchmarkAborted, run_experiment
+from .memory.embedding import embedding_status
 from .providers.openai_compatible_chat import ChatProvider
 
 OK, BAD, WARN = "✓", "✗", "!"
@@ -291,6 +292,10 @@ def cmd_doctor(args) -> None:
         if conn["ok"]:
             print(f"  {OK if probe['ok'] else BAD} [{p.id}] 实际对话测试 — "
                   + (f"可以正常回答 ({probe['latency_ms']} ms)" if probe["ok"] else probe["error"]))
+    emb = embedding_status(getattr(cfg, "memory_embedding", "hash"))
+    emb_note = emb.get("hint") or (emb.get("last_probe") or {}).get("detail") or "ok"
+    print(f"  {OK if not emb.get('hint') else WARN} 记忆检索方式: {emb['mode']}"
+          f" (不可用时自动回退本地哈希; {emb_note})")
     workspace = cfg.resolved_workspace()
     try:
         os.makedirs(workspace, exist_ok=True)
