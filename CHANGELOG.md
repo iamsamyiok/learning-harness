@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-20
+
+### Added
+
+- **Understanding-layer learning** (`learning/understanding.py`, `learning-harness understand --rule <text>`, SDK `understand()`): causal memory (rule/reason/boundary fields on proposals, reflector asked for reason+boundary, missing layers marked not invented, failure attribution to boundary/reason/rule layer); self-exam loop (boundary-in/out, counterfactual and cross-domain tasks auto-generated, graded promotion verdict `SELF_EXAM_PASSED/FAILED`, fail-closed); concept restructuring (opposite-format conflict detection, old rule demotion plan, restructuring blocked when the new rule cannot explain old successes); prediction verification (three-group verdict: no-memory vs rule-only vs causal-model on unseen variants); uncertainty-driven exploration (failure rate + weak evidence + incomplete causal + never-verified scoring, ranked exploration tasks). All outputs are candidates/tasks/verdicts and still go through the automatic contract.
+- **Ark deepseek-v4-flash three-group prediction experiment** (8 unseen variants x 2 reps x 3 groups; boundary-in statement amounts vs boundary-out quantity/temperature/altitude/headcount): no-memory 8/16, rule-only 8/16 (over-generalises parentheses to all negatives, boundary-out 0/8), causal-model 14/16. Small sample, single model, one convention family, direct prompt injection — preliminary evidence that reason+boundary improves unseen-variant prediction; does not prove general understanding. Record: `benchmarks/records/2026-12-20-ark-understanding.json`.
+
 ## [0.9.0] - 2026-12-20
 
 ### Added

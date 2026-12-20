@@ -1031,6 +1031,18 @@ def cmd_transfer(args) -> None:
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 
+def cmd_understand(args) -> None:
+    """理解层: 因果(规则/原因/边界)/自考闭环出题/概念重构判定/不确定性探索。"""
+    from .learning.understanding import understand_report
+    h = _harness(args)
+    try:
+        items = h.memory.list_items()
+    finally:
+        h.close()
+    print(json.dumps(understand_report(args.rule or "", items),
+                     ensure_ascii=False, indent=2))
+
+
 def _open_browser(url: str) -> None:
     """自动打开浏览器; 打不开也不崩溃, 用户可手动复制地址。"""
     try:
@@ -1201,6 +1213,8 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp.add_argument("--max-tasks", type=int, default=8, help="最多生成任务数")
     sp = add("transfer", "中/远迁移工具箱: 概念图/跨字段验证/跨域考题/反事实/元学习", cmd_transfer)
     sp.add_argument("--rule", default="", help="要分析迁移的规则文本")
+    sp = add("understand", "理解层: 因果结构/自考题/概念重构/主动求知探索(JSON)", cmd_understand)
+    sp.add_argument("--rule", default="", help="要分析理解层结构的规则文本")
     sp = add("runs", "查看运行记录", cmd_runs)
     sp.add_argument("--status")
     sp.add_argument("--limit", type=int, default=20)

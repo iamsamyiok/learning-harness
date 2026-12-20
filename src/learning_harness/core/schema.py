@@ -71,6 +71,8 @@ class ProposalCandidate(BaseModel):
     confidence_note: str = ""
     validation_plan: list[str] = Field(default_factory=list)
     steps: list[dict] = Field(default_factory=list)   # 仅 type="skill" 使用; 不声明会被 extra=ignore 静默丢掉
+    reason: str = ""      # 因果层: 规则为什么成立(理解层, 可空但会标记缺失)
+    boundary: str = ""    # 因果层: 规则何时不适用
 
 
 class ReflectionOutput(BaseModel):

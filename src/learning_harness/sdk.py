@@ -326,6 +326,11 @@ class LearningHarness:
                 "counterfactual": counterfactual_tasks(rule_text) if rule_text else [],
                 "rule_schema": rule_schema(rule_text) if rule_text else None}
 
+    def understand(self, rule_text: str = "") -> dict:
+        """理解层: 因果结构/自考题/概念重构/主动求知探索。"""
+        from .learning.understanding import understand_report
+        return understand_report(rule_text, self.memory.list_items())
+
     def curriculum(self, max_tasks: int = 8) -> dict:
         """从失败模式自动生成带确定性验收的练习课程(不证明收益)。"""
         runs = []
