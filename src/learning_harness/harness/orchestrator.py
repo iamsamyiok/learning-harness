@@ -245,9 +245,10 @@ class Orchestrator:
                 self.on_event("run.failed", {"code": e.code, "message_safe": e.message_safe})
                 return result("error", f"模型调用失败: {e.message_safe}", e.code)
             usage = resp.get("usage") or {}
-            self.budget.tokens_used += int(usage.get("total_tokens") or
-                                           (usage.get("prompt_tokens") or 0)
-                                           + (usage.get("completion_tokens") or 0))
+            def _tok(v):
+                return v if isinstance(v, int) else 0  # "unknown" 不是数字, 不崩
+            self.budget.tokens_used += _tok(usage.get("total_tokens")) or (
+                _tok(usage.get("prompt_tokens")) + _tok(usage.get("completion_tokens")))
             action, note = parse_action(resp["content"])
             # 退化回复截断入上下文: 刷屏原文若整段回喂, 每轮 prompt 都爆炸(库存实测主因之一)
             stored = resp["content"]

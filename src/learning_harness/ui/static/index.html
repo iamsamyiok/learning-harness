@@ -5,307 +5,457 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>learning-harness</title>
 <style>
-:root{--bg:#F6F7FA;--card:#FFFFFF;--accent:#5B7CFA;--accent-dark:#4663D8;--text:#252A32;--text2:#8E8E93;
---line:#ECECF1;--ok:#34A853;--bad:#E5484D;--warn:#E5A13D;--radius:14px}
+:root{--bg:#fff;--side:#f9f9f9;--text:#0d0d0d;--text2:#6e6e80;--line:#e5e5e5;
+--bubble:#f4f4f4;--accent:#10a37f;--bad:#d92d20;--ok:#12805c;--warn:#b54708;--input:#fff}
+html[data-theme="dark"]{--bg:#212121;--side:#171717;--text:#ececec;--text2:#b4b4b4;
+--line:#3a3a3a;--bubble:#2f2f2f;--input:#2f2f2f}
 *{margin:0;padding:0;box-sizing:border-box}
-body{font-family:"Microsoft YaHei","Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
-.wrap{max-width:1120px;margin:0 auto;padding:24px}
-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;gap:12px;flex-wrap:wrap}
-h1{font-size:22px}h1 b{color:var(--accent)}
-h2{font-size:16px;margin-bottom:10px}
+body{font-family:"Microsoft YaHei","Segoe UI",system-ui,sans-serif;background:var(--bg);
+color:var(--text);height:100vh;display:flex;overflow:hidden;line-height:1.65}
+/* 左侧栏 */
+#side{width:260px;background:var(--side);border-right:1px solid var(--line);
+display:flex;flex-direction:column;padding:12px;gap:6px;flex-shrink:0}
+#side.hide{display:none}
+.side-btn{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;
+border:none;color:var(--text);padding:9px 10px;border-radius:10px;font-size:14px;cursor:pointer}
+.side-btn:hover,.side-btn.on{background:var(--bubble)}
+#history{flex:1;overflow-y:auto;margin-top:6px}
+#history .h-title{font-size:12px;color:var(--text2);padding:6px 10px}
+.hist-item{padding:8px 10px;border-radius:10px;font-size:13px;cursor:pointer;
+white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hist-item:hover{background:var(--bubble)}
+/* 主区 */
+#main{flex:1;display:flex;flex-direction:column;min-width:0}
+#topbar{display:flex;align-items:center;gap:10px;padding:12px 18px}
+#topbar b{font-size:16px} #meta{font-size:12.5px;color:var(--text2)}
+.icon-btn{background:none;border:none;color:var(--text);font-size:18px;cursor:pointer;
+padding:6px 10px;border-radius:8px} .icon-btn:hover{background:var(--bubble)}
+#chat{flex:1;overflow-y:auto;padding:10px 18px 20px}
+.thread{max-width:760px;margin:0 auto}
+.msg{margin:18px 0;display:flex}
+.msg.user{justify-content:flex-end}
+.msg .body{max-width:85%;white-space:pre-wrap;word-break:break-word;font-size:15px}
+.msg.user .body{background:var(--bubble);border-radius:20px;padding:10px 16px}
+.msg.assistant .body{width:100%}
+.tag{display:inline-block;font-size:12px;padding:2px 10px;border-radius:999px;
+background:var(--bubble);color:var(--text2);margin:2px 4px 2px 0}
+.tag.ok{color:var(--ok)} .tag.bad{color:var(--bad)} .tag.warn{color:var(--warn)}
+.check-line{font-size:13px;color:var(--text2)}
+.typing{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--text2);
+animation:blink 1s infinite alternate;margin-right:4px}
+@keyframes blink{from{opacity:.25}to{opacity:1}}
+.empty-hero{text-align:center;margin-top:16vh}
+.empty-hero h1{font-size:28px;font-weight:600;margin-bottom:8px}
+.empty-hero p{color:var(--text2);font-size:14px}
+/* 输入区 */
+#composer-wrap{padding:8px 18px 16px}
+#composer{max-width:760px;margin:0 auto;background:var(--input);border:1px solid var(--line);
+border-radius:24px;padding:10px 12px 8px;box-shadow:0 2px 12px rgba(0,0,0,.06)}
+#goal{width:100%;border:none;outline:none;resize:none;background:none;color:var(--text);
+font:inherit;font-size:15px;max-height:160px;min-height:26px}
+#check-row{display:none;border-top:1px dashed var(--line);margin-top:8px;padding-top:8px}
+#check-row.open{display:block}
+#checkText{width:100%;border:none;outline:none;resize:none;background:none;color:var(--text);
+font:inherit;font-size:13.5px;min-height:24px}
+.composer-bar{display:flex;align-items:center;gap:8px;margin-top:6px}
+.chip{background:none;border:1px solid var(--line);color:var(--text2);border-radius:999px;
+padding:4px 12px;font-size:12.5px;cursor:pointer}
+.chip.on{color:var(--accent);border-color:var(--accent)}
+#sendBtn{margin-left:auto;width:36px;height:36px;border-radius:50%;border:none;
+background:var(--text);color:var(--bg);font-size:17px;cursor:pointer}
+#sendBtn:disabled{opacity:.35;cursor:default}
+.hint{max-width:760px;margin:8px auto 0;text-align:center;font-size:12px;color:var(--text2)}
+/* 面板页(设置/学到的/情况/日志) */
+.panel{max-width:760px;margin:0 auto}
+.panel h2{font-size:20px;margin:14px 0 6px}
+.panel .sub{color:var(--text2);font-size:13.5px;margin-bottom:14px}
+label{font-size:13px;color:var(--text2);display:block;margin:14px 0 4px}
+.panel input[type=text],.panel input[type=password],.panel select,.panel textarea{
+width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 12px;
+font:inherit;font-size:14px;background:var(--input);color:var(--text);outline:none}
+.btn{background:var(--text);color:var(--bg);border:none;border-radius:999px;
+padding:9px 20px;font-size:14px;cursor:pointer}
+.btn.ghost{background:none;color:var(--text);border:1px solid var(--line)}
+.btn.danger{background:none;color:var(--bad);border:1px solid var(--line)}
+.btn:disabled{opacity:.5}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}
+.item{border-bottom:1px solid var(--line);padding:14px 0}
+.item .title{font-weight:600}
 .meta{font-size:12.5px;color:var(--text2)}
-nav{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
-nav button{background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:999px;
-padding:7px 16px;font-size:13px;cursor:pointer}
-nav button.on{background:var(--accent);border-color:var(--accent);color:#fff}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;margin-bottom:14px}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
-.stat b{display:block;font-size:22px;color:var(--accent)} .stat span{font-size:12px;color:var(--text2)}
-label{font-size:12.5px;color:var(--text2);display:block;margin:10px 0 4px}
-textarea,input[type=text],input[type=password],select{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:14px;
-font-family:inherit;outline:none;background:#fff;color:var(--text)}
-textarea{min-height:76px;resize:vertical}
-textarea:focus,input:focus,select:focus{border-color:var(--accent)}
-.row{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:10px}
-.chk{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text)}
-.btn{background:var(--accent);color:#fff;border:none;border-radius:10px;padding:9px 18px;font-size:14px;cursor:pointer}
-.btn:hover{background:var(--accent-dark)} .btn:disabled{opacity:.55;cursor:default}
-.btn.ghost{background:#fff;color:var(--accent);border:1px solid #C9D3FA}
-.btn.danger{background:#fff;color:var(--bad);border:1px solid #F2CFC9}
-.tag{display:inline-block;font-size:11.5px;padding:2px 10px;border-radius:999px;background:#EDF1FE;color:var(--accent);margin-right:6px}
-.tag.ok{background:#E8F6EE;color:var(--ok)} .tag.bad{background:#FDECEC;color:var(--bad)}
-.tag.gray{background:#F0F0F3;color:#6B7280} .tag.warn{background:#FFF4DC;color:#9C6B00}
-pre{background:#F6F7FA;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12px;
-white-space:pre-wrap;word-break:break-word;max-height:340px;overflow:auto}
-table{width:100%;border-collapse:collapse;font-size:13px}
-td,th{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-th{color:var(--text2);font-weight:600;font-size:12px}
-.item{border-top:1px solid var(--line);padding:12px 0}.item:first-of-type{border-top:none;padding-top:0}
-.item .title{font-weight:600;font-size:14px}
-.empty{color:var(--text2);font-size:13px;padding:8px 0}
-.hidden{display:none}
-.footer{font-size:11.5px;color:#A0A0A8;margin-top:20px}
+pre{background:var(--bubble);border-radius:12px;padding:12px;font-size:12px;
+white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
+.hidden{display:none!important}
+@media(max-width:760px){#side{position:fixed;z-index:10;height:100vh;box-shadow:2px 0 16px rgba(0,0,0,.15)}}
 </style>
 </head>
 <body>
-<div class="wrap">
-<header>
-  <div><h1>learning-<b>harness</b></h1>
-    <div class="meta" id="meta">加载中…</div></div>
-  <span><button class="btn ghost" onclick="toggleLang()" id="langBtn">EN</button> <button class="btn ghost" onclick="refreshAll()" data-zh="刷新" data-en="Refresh">刷新</button></span>
-</header>
+<aside id="side">
+  <button class="side-btn" onclick="newChat()">✎ 新对话</button>
+  <div id="history"><div class="h-title">以前做过的事</div><div id="histList"></div></div>
+  <button class="side-btn" data-view="learned" onclick="showView('learned')">🧠 它学到的东西</button>
+  <button class="side-btn" data-view="dashboard" onclick="showView('dashboard')">📈 学习情况</button>
+  <button class="side-btn" data-view="logs" onclick="showView('logs')">🩺 日志 / 排查</button>
+  <button class="side-btn" data-view="settings" onclick="showView('settings')">⚙ 设置</button>
+</aside>
 
-<div class="stats" id="stats"></div>
+<div id="main">
+  <div id="topbar">
+    <button class="icon-btn" onclick="toggleSide()" title="收起/展开侧边栏">☰</button>
+    <b>learning-harness</b><span id="meta">加载中…</span>
+    <span style="margin-left:auto"></span>
+    <button class="icon-btn" onclick="toggleTheme()" title="深色/浅色">◐</button>
+  </div>
 
-<nav>
-  <button class="on" data-tab="run" onclick="tab('run')" data-zh="开始做事" data-en="Start">开始做事</button>
-  <button data-tab="runs" onclick="tab('runs')" data-zh="做过的任务" data-en="Past tasks">做过的任务</button>
-  <button data-tab="proposals" onclick="tab('proposals')">它学到的东西 <span id="pendingBadge"></span></button>
-  <button data-tab="memory" onclick="tab('memory')" data-zh="学到的本领" data-en="What it learned">学到的本领</button>
-  <button data-tab="dashboard" onclick="tab('dashboard')" data-zh="学习情况" data-en="Learning progress">学习情况</button>
-  <button data-tab="settings" onclick="tab('settings')" data-zh="设置" data-en="Settings">设置</button>
-</nav>
-
-<section id="tab-run">
-  <div class="card">
-    <h2 data-zh="你想让它做什么？" data-en="What should it do?">你想让它做什么？</h2>
-    <label data-zh="把要做的事写清楚" data-en="Describe the task">把要做的事写清楚</label>
-    <textarea id="goal" placeholder="例如: 在工作区创建 notes/todo.md，写入 3 条待办，然后读出来确认"></textarea>
-    <label>怎么检查做对了？（可选）不填的话，只能听它自己说做完了，没法核实</label>
-    <textarea id="acceptance" placeholder='{"file_exists": {"path": "notes/todo.md"}, "file_contains": {"path": "notes/todo.md", "text": "待办"}}'></textarea>
-    <label>这是什么类型的事？（可选，帮它想起以前的经验）</label>
-    <input type="text" id="taskType" placeholder="比如：写文件、整理资料">
-    <div class="row">
-      <label class="chk"><input type="checkbox" id="learn" checked> 做完后总结经验，学点东西</label>
-      <label class="chk"><input type="checkbox" id="useMemory" checked> 用上以前学到的本领</label>
-      <button class="btn" id="runBtn" onclick="runTask()">开始做</button>
-      <span class="meta" id="runState"></span>
+  <div id="chat">
+    <div class="thread" id="thread">
+      <div class="empty-hero" id="hero">
+        <h1>想让它做什么？</h1>
+        <p>直接打字说就行。它做完会自己检查、总结经验，下次做得更好。</p>
+      </div>
+    </div>
+    <div class="thread panel hidden" id="panel-learned">
+      <h2>它学到的东西</h2>
+      <div class="sub">靠谱的经验会自动留下来试用，不靠谱的自动丢掉，不用你审批。</div>
+      <div id="learned"></div>
+    </div>
+    <div class="thread panel hidden" id="panel-dashboard">
+      <h2>学习情况</h2><div class="sub">它最近学了什么、哪些本领在生效。</div>
+      <div id="dashboard"></div>
+    </div>
+    <div class="thread panel hidden" id="panel-logs">
+      <h2>日志 / 排查</h2>
+      <div class="sub">出错时看这里：哪一步出的错都记着。把日志发给 Muse 就能排查（已脱敏，不含 Key）。</div>
+      <div class="row" style="margin-top:0">
+        <select id="logLevel" onchange="loadLogs()" style="width:auto">
+          <option value="">全部</option><option value="ERROR">只看出错</option>
+          <option value="WARN">提醒</option><option value="INFO">正常记录</option>
+        </select>
+        <select id="logStage" onchange="loadLogs()" style="width:auto">
+          <option value="">所有环节</option><option value="startup">启动</option>
+          <option value="config">配置</option><option value="model">模型调用</option>
+          <option value="tool">工具执行</option><option value="acceptance">验收</option>
+          <option value="learning">学习合同</option><option value="ui">界面请求</option>
+        </select>
+        <button class="btn ghost" onclick="copyLogs()">复制日志</button>
+        <button class="btn ghost" onclick="location.href='/api/logs/export'">下载日志包</button>
+      </div>
+      <div class="meta" id="logDir" style="margin:10px 0"></div>
+      <div id="logs"></div>
+    </div>
+    <div class="thread panel hidden" id="panel-settings">
+      <h2>设置</h2>
+      <div class="sub">在这里填好就能用，不用去黑窗口。Key 只保存在你电脑上，不会显示出来。</div>
+      <div id="cfgWarn" class="meta" style="color:var(--warn)"></div>
+      <label>用哪家的模型？</label>
+      <select id="cfgPreset" onchange="presetChanged()">
+        <option value="modelscope">ModelScope 魔搭（有免费额度）</option>
+        <option value="openrouter">OpenRouter（免费模型池）</option>
+        <option value="ark">火山引擎（付费，质量好）</option>
+        <option value="custom">其他（自己填地址）</option>
+      </select>
+      <div class="meta" id="keyHint"></div>
+      <label>模型接口地址</label><input type="text" id="cfgBaseUrl">
+      <label>模型名字</label><input type="text" id="cfgModel">
+      <label>你的 Key（已经填过的话留空就行）</label>
+      <input type="password" id="cfgKey" placeholder="把 Key 粘贴到这里" autocomplete="off">
+      <label>让它先想一会儿再回答吗？</label>
+      <select id="cfgThinking">
+        <option value="auto">自动（推荐）</option>
+        <option value="disabled">不用想，直接答（更快）</option>
+        <option value="enabled">先想清楚再答（更慢）</option>
+      </select>
+      <label>它怎么记住学到的东西？</label>
+      <select id="cfgEmbedding">
+        <option value="hash">简单记住（不用联网，推荐）</option>
+        <option value="siliconflow">记得更准（硅基流动免费服务，要填下面的 Key）</option>
+        <option value="semantic">记得更准（本机模型，要另外安装）</option>
+        <option value="off">不记</option>
+      </select>
+      <label>硅基流动 Key（选了上面第二项才要填）</label>
+      <input type="password" id="cfgEmbKey" placeholder="把硅基流动 Key 粘贴到这里" autocomplete="off">
+      <label>它可以在哪个文件夹里干活？</label><input type="text" id="cfgWorkspace">
+      <label>界面语言</label>
+      <select id="cfgLang"><option value="zh">中文</option><option value="en">English</option></select>
+      <div class="row">
+        <button class="btn" id="saveBtn" onclick="saveSettings()">保存设置</button>
+        <button class="btn ghost" onclick="testModel()">试一下能不能连上模型</button>
+        <span class="meta" id="cfgState"></span>
+      </div>
     </div>
   </div>
-  <div class="card hidden" id="result"></div>
-</section>
 
-<section id="tab-runs" class="hidden">
-  <div class="card"><h2 data-zh="最近做过的事" data-en="Recent tasks">最近做过的事</h2><div id="runs"></div></div>
-  <div class="card hidden" id="trace"></div>
-</section>
-
-<section id="tab-proposals" class="hidden">
-  <div class="card">
-    <h2 data-zh="它学到的东西" data-en="What it learned">它学到的东西</h2>
-    <div class="meta">它做完事会总结经验。靠谱的经验会自动留下来试用，不靠谱的自动丢掉，不用你审批。留下来不等于一定有用，有没有用要看以后做事的效果。</div>
-    <div id="proposals"></div>
-  </div>
-</section>
-
-<section id="tab-dashboard" class="hidden">
-  <div class="card"><h2 data-zh="学习情况" data-en="Learning progress">学习情况</h2>
-  <div class="meta">它最近学了什么、哪些本领在生效、有没有少犯同样的错</div>
-  <div id="dashboard"></div></div>
-</section>
-
-<section id="tab-memory" class="hidden">
-  <div class="card"><h2 data-zh="学到的本领" data-en="What it learned">学到的本领</h2><div id="memory"></div></div>
-</section>
-
-<section id="tab-settings" class="hidden">
-  <div class="card">
-    <h2 data-zh="设置" data-en="Settings">设置</h2>
-    <div class="meta">在这里填好就能用，不用去黑窗口敲命令。Key 只保存在你电脑上，不会显示出来。</div>
-    <label>用哪家的模型？</label>
-    <select id="cfgPreset" onchange="presetChanged()">
-      <option value="modelscope">ModelScope 魔搭（有免费额度）</option>
-      <option value="openrouter">OpenRouter（免费模型池）</option>
-      <option value="ark">火山引擎（付费，质量好）</option>
-      <option value="custom">其他（自己填地址）</option>
-    </select>
-    <div class="meta" id="keyHint"></div>
-    <label>模型接口地址</label><input type="text" id="cfgBaseUrl">
-    <label>模型名字</label><input type="text" id="cfgModel">
-    <label>你的 Key（已经填过的话留空就行，不用重填）</label>
-    <input type="password" id="cfgKey" placeholder="把 Key 粘贴到这里" autocomplete="off">
-    <label>让它先想一会儿再回答吗？</label>
-    <select id="cfgThinking">
-      <option value="auto">自动（推荐）</option>
-      <option value="disabled">不用想，直接答（更快，生成大文件不容易超时）</option>
-      <option value="enabled">先想清楚再答（更慢）</option>
-    </select>
-    <label>它怎么记住学到的东西？</label>
-    <select id="cfgEmbedding">
-      <option value="hash">简单记住（不用联网，推荐先用这个）</option>
-      <option value="siliconflow">记得更准（用硅基流动免费服务，要填下面的 Key）</option>
-      <option value="semantic">记得更准（用本机模型，要另外安装）</option>
-      <option value="off">不记</option>
-    </select>
-    <label>硅基流动 Key（选了上面第二项才要填，填过留空）</label>
-    <input type="password" id="cfgEmbKey" placeholder="把硅基流动 Key 粘贴到这里" autocomplete="off">
-    <label>它可以在哪个文件夹里干活？</label><input type="text" id="cfgWorkspace">
-    <label>界面语言</label>
-    <select id="cfgLang"><option value="zh">中文</option><option value="en">English</option></select>
-    <div class="row">
-      <button class="btn" onclick="saveSettings()">保存设置</button>
-      <button class="btn ghost" onclick="testModel()">试一下能不能连上模型</button>
-      <span class="meta" id="cfgState"></span>
+  <div id="composer-wrap">
+    <div id="composer">
+      <textarea id="goal" rows="1" placeholder="想让它做什么？直接写…"></textarea>
+      <div id="check-row">
+        <textarea id="checkText" rows="1"
+          placeholder="怎么检查做对了？直接写就行，可留空。例如：文件 notes/todo.md 存在，里面包含「买牛奶」"></textarea>
+        <div class="meta">留空也可以，只是没法核实它真做对了，它也不会从这次任务学习。</div>
+      </div>
+      <div class="composer-bar">
+        <button class="chip" id="checkChip" onclick="toggleCheck()">✓ 怎么检查做对了（可选）</button>
+        <button class="chip on" id="learnChip" onclick="toggleChip(this)">做完学点东西</button>
+        <button class="chip on" id="memChip" onclick="toggleChip(this)">用以前的本领</button>
+        <button id="sendBtn" onclick="send()" title="发送（回车）">↑</button>
+      </div>
     </div>
+    <div class="hint">回车发送 · Shift+回车换行 · 数据都在你自己电脑上</div>
   </div>
-</section>
-
-<div class="footer">这个页面只在你自己的电脑上打开 · 数据都保存在本机 · Key 不会显示出来</div>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const post = (url, body) => fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {})})
-  .then(async r => r.ok ? r.json() : Promise.reject((await r.json().catch(() => ({}))).detail || r.statusText));
-const get = url => fetch(url).then(r => r.json());
-const OUTCOME = p => p === true ? '<span class="tag ok">✓ 检查通过，真的做对了</span>'
-  : p === false ? '<span class="tag bad">✗ 检查没通过</span>'
-  : '<span class="tag gray">没法核实（没填检查办法）</span>';
+const esc = s => String(s ?? '').replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let busy = false, lastPayload = null;
 
-function tab(name){
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
-  ['run','runs','proposals','memory','dashboard','settings'].forEach(t => $('tab-' + t).classList.toggle('hidden', t !== name));
-  if(name === 'dashboard') loadDashboard();
-  if(name === 'settings') loadSettings();
-}
-
-async function runTask(){
-  const goal = $('goal').value.trim();
-  if(!goal) return;
-  let acceptance = {};
-  if($('acceptance').value.trim()){
-    try { acceptance = JSON.parse($('acceptance').value); }
-    catch(e){ $('runState').textContent = '检查办法填得不对: ' + e.message; return; }
-  }
-  $('runBtn').disabled = true; $('runState').textContent = '正在做…可能需要几十秒';
-  $('result').classList.add('hidden');
+// 请求: 超时 + 人话报错; GET 自动重试一次, POST 不自动重试(防重复执行)
+async function req(url, opts = {}, timeoutMs = 600000){
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try{
-    const out = await post('/api/runs', {goal, acceptance, task_type: $('taskType').value.trim() || null,
-      learn: $('learn').checked, use_memory: $('useMemory').checked});
-    $('result').classList.remove('hidden');
-    let html = `<h2>做完了</h2>
-      <p>${OUTCOME(out.passed)} 
-      <span class="tag gray">用了 ${(out.latency_ms/1000).toFixed(1)} 秒 · 用上了以前学到的 ${out.memory_injected.length} 条经验</span></p>`;
-    (out.checks || []).forEach(c => html += `<div class="meta">${c.passed ? '✓' : '✗'} ${esc(c.name)}: ${esc(c.detail)}</div>`);
-    html += `<pre>${esc(out.reply || out.question || '')}</pre>`;
-    if(out.status === 'waiting_user') html += `<div class="meta">它在等你回答。把答案写清楚，再发一个新任务给它。</div>`;
-    const refl = out.reflection || {};
-    if(refl.triggered){
-      const props = refl.proposals || [];
-      html += `<div class="meta">反思: learning_value=${esc(refl.learning_value)}` +
-        (refl.error ? ` · 未完成: ${esc(refl.error)}` : '') + `</div>`;
-      const tag = {monitored:'先试用看看', rejected:'不靠谱，已丢掉', validation_failed:'没通过检查', pending_review:'等你确认', merged_support:'和以前的经验合并了'};
-      props.forEach(p => html += `<div class="item"><span class="tag">${esc(tag[p.status] || p.status)}</span> ${esc(p.title)} <span class="meta">${esc((p.reason_codes || []).join(','))}</span></div>`);
-      if(props.length) html += `<div class="meta">详情看上面「它学到的东西」。</div>`;
-    } else html += `<div class="meta">反思未触发: ${esc(refl.reason || '')}</div>`;
-    $('result').innerHTML = html;
-  }catch(e){ $('result').classList.remove('hidden'); $('result').innerHTML = `<pre>${esc(e)}</pre>`; }
-  $('runBtn').disabled = false; $('runState').textContent = '';
-  refreshAll();
+    const r = await fetch(url, {...opts, signal: ctrl.signal});
+    const data = await r.json().catch(() => ({}));
+    if(!r.ok) throw new Error(data.detail || data.message_safe || ('出错了（' + r.status + '）'));
+    return data;
+  }catch(e){
+    if(e.name === 'AbortError') throw new Error('等太久了，任务可能还在后台跑。刷新页面看「以前做过的事」。');
+    if(e instanceof TypeError) throw new Error('连不上本地服务。确认黑窗口里 learning-harness serve 还开着。');
+    throw e;
+  }finally{ clearTimeout(timer); }
+}
+const get = async url => { try{ return await req(url, {}, 30000); }
+  catch(e){ return await req(url, {}, 30000); } };
+const post = (url, body) => req(url, {method:'POST',
+  headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {})});
+
+// 主题: 跟随系统, 可切换并记住
+function applyTheme(t){ document.documentElement.dataset.theme = t; }
+applyTheme(localStorage.getItem('lh-theme') ||
+  (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+function toggleTheme(){
+  const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  localStorage.setItem('lh-theme', t); applyTheme(t);
+}
+function toggleSide(){ $('side').classList.toggle('hide'); }
+if(innerWidth < 760) $('side').classList.add('hide');
+function toggleCheck(){ $('check-row').classList.toggle('open');
+  $('checkChip').classList.toggle('on', $('check-row').classList.contains('open'));
+  if($('check-row').classList.contains('open')) $('checkText').focus(); }
+function toggleChip(el){ el.classList.toggle('on'); }
+
+// 草稿: 刷新不丢
+for(const id of ['goal','checkText']){
+  $(id).value = localStorage.getItem('lh-draft-' + id) || '';
+  $(id).addEventListener('input', () => {
+    localStorage.setItem('lh-draft-' + id, $(id).value); autoGrow($(id)); });
+  autoGrow($(id));
+}
+function autoGrow(el){ el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 160) + 'px'; }
+$('goal').addEventListener('keydown', e => {
+  if(e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); send(); }});
+
+function showView(name){
+  document.querySelectorAll('.side-btn[data-view]').forEach(
+    b => b.classList.toggle('on', b.dataset.view === name));
+  $('thread').classList.toggle('hidden', name !== 'chat');
+  for(const v of ['learned','dashboard','logs','settings'])
+    $('panel-' + v).classList.toggle('hidden', v !== name);
+  $('composer-wrap').classList.toggle('hidden', name !== 'chat');
+  if(name === 'learned') loadLearned();
+  if(name === 'dashboard') loadDashboard();
+  if(name === 'logs') loadLogs();
+  if(name === 'settings') loadSettings();
+  if(innerWidth < 760) $('side').classList.add('hide');
+}
+function newChat(){ showView('chat'); $('thread').innerHTML =
+  '<div class="empty-hero"><h1>想让它做什么？</h1>' +
+  '<p>直接打字说就行。它做完会自己检查、总结经验，下次做得更好。</p></div>';
+  $('goal').focus(); }
+
+function addMsg(role, html){
+  const hero = $('thread').querySelector('.empty-hero'); if(hero) hero.remove();
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  div.innerHTML = '<div class="body">' + html + '</div>';
+  $('thread').appendChild(div);
+  $('chat').scrollTop = $('chat').scrollHeight;
+  return div;
 }
 
-async function showRun(rid){
-  const [run, events] = await Promise.all([get('/api/runs/' + rid), get('/api/runs/' + rid + '/events')]);
-  let html = `<h2>它是怎么做的</h2><p class="meta">${esc(run.status)} · ${esc(run.end_reason || '')}</p><pre>`;
-  events.forEach(e => {
-    const p = e.payload || {};
-    const brief = p.tool || p.decision || p.status || p.reason || p.code || p.outcome || p.learning_value || '';
-    html += `[${String(e.seq).padStart(3)}] ${e.event_type} ${esc(brief)}\n`;
-  });
-  html += '</pre>';
-  $('trace').innerHTML = html; $('trace').classList.remove('hidden');
+async function send(retryPayload){
+  if(busy) return;
+  const goal = retryPayload ? retryPayload.goal : $('goal').value.trim();
+  if(!goal){ $('goal').focus(); return; }
+  const payload = retryPayload || {
+    goal,
+    check_text: $('checkText').value.trim() || null,
+    learn: $('learnChip').classList.contains('on'),
+    use_memory: $('memChip').classList.contains('on'),
+    client_request_id: Date.now() + '-' + Math.random().toString(36).slice(2, 10),
+  };
+  lastPayload = payload;
+  if(!retryPayload){
+    addMsg('user', esc(goal) + (payload.check_text
+      ? '<div class="check-line">检查标准：' + esc(payload.check_text) + '</div>' : ''));
+    $('goal').value = ''; $('checkText').value = '';
+    localStorage.removeItem('lh-draft-goal'); localStorage.removeItem('lh-draft-checkText');
+    autoGrow($('goal'));
+  }
+  busy = true; $('sendBtn').disabled = true;
+  const wait = addMsg('assistant',
+    '<span class="typing"></span><span class="typing"></span><span class="typing"></span> 正在做…');
+  try{
+    const out = await post('/api/runs', payload);
+    wait.querySelector('.body').innerHTML = resultHtml(out);
+  }catch(e){
+    wait.querySelector('.body').innerHTML =
+      '<span class="tag bad">没做成</span><div>' + esc(e.message) + '</div>' +
+      '<div class="row"><button class="btn ghost" onclick="send(lastPayload)">重试</button>' +
+      '<button class="btn ghost" onclick="showView(\'logs\')">看日志排查</button></div>';
+  }
+  busy = false; $('sendBtn').disabled = false;
+  $('chat').scrollTop = $('chat').scrollHeight;
+  loadHistory(); loadMeta();
 }
 
-async function loadRuns(){
-  const runs = await get('/api/runs?limit=30');
-  if(!runs.length){ $('runs').innerHTML = '<div class="empty">还没有做过任务。去「开始做事」发一个吧。</div>'; return; }
-  $('runs').innerHTML = '<table><tr><th>任务</th><th>结果</th><th>说明</th><th>开始时间</th></tr>' +
-    runs.map(r => `<tr><td><a href="#" onclick="showRun('${r.id}');return false">${esc(r.id)}</a></td>
-      <td>${esc(r.status)}</td><td>${esc(r.end_reason || '')}</td><td>${esc(String(r.started_at).slice(0,19))}</td></tr>`).join('') + '</table>';
+function resultHtml(out){
+  const outcome = out.passed === true ? '<span class="tag ok">✓ 检查通过，真的做对了</span>'
+    : out.passed === false ? '<span class="tag bad">✗ 检查没通过</span>'
+    : '<span class="tag">没法核实（没填检查标准）</span>';
+  let html = outcome;
+  if(out.latency_ms) html += '<span class="tag">用了 ' + (out.latency_ms/1000).toFixed(1) + ' 秒</span>';
+  if(out.memory_injected && out.memory_injected.length)
+    html += '<span class="tag">用上了以前的 ' + out.memory_injected.length + ' 条经验</span>';
+  (out.check_understood || []).forEach(c =>
+    html += '<div class="check-line">我这样检查：' + esc(c) + '</div>');
+  (out.check_undecidable || []).forEach(c =>
+    html += '<div class="check-line">这条没法自动检查，就不算数了：「' + esc(c) + '」</div>');
+  (out.checks || []).forEach(c =>
+    html += '<div class="check-line">' + (c.passed ? '✓' : '✗') + ' ' + esc(c.detail) + '</div>');
+  html += '<div style="margin-top:8px">' + esc(out.reply || out.question || '做完了。') + '</div>';
+  if(out.status === 'waiting_user')
+    html += '<div class="check-line">它在等你回答，直接在下面回复就行。</div>';
+  const refl = out.reflection || {};
+  const props = refl.proposals || [];
+  if(!props.length && refl.reason_label && out.status === 'error')
+    html += '<div class="check-line">这次没学到东西：' + esc(refl.reason_label) + '。</div>';
+  if(props.length){
+    const tag = {monitored:'先试用看看', rejected:'不靠谱，已丢掉',
+      validation_failed:'没通过检查', pending_review:'等你确认',
+      merged_support:'和以前的经验合并了'};
+    html += '<div class="check-line" style="margin-top:8px">这次它学到：</div>';
+    props.forEach(p => html += '<div class="check-line">· ' + esc(p.title) +
+      '（' + esc(tag[p.status] || p.status) + '）</div>');
+  }
+  return html;
 }
 
-async function loadProposals(){
-  const items = await get('/api/proposals');
-  const pending = items.filter(p => p.status === 'pending_review');
-  $('pendingBadge').textContent = pending.length ? `(等你确认 ${pending.length})` : '';
-  if(!items.length){ $('proposals').innerHTML = '<div class="empty">它还没学到东西。让它做几个稍复杂的任务后再来看。</div>'; return; }
-  $('proposals').innerHTML = items.map(p => {
-    const pl = p.payload, v = p.validation;
-    const st = {pending_review:'warn', validated:'warn', approved:'ok', rejected:'gray', rolled_back:'bad',
-                validation_failed:'bad', draft:'gray'}[p.status] || 'gray';
-    let actions = '';
-    if(p.status === 'pending_review') actions = `<button class="btn" onclick="decide('approve','${p.id}')">留下</button>
-      <button class="btn danger" onclick="decide('reject','${p.id}')">不要</button>`;
-    if(p.status === 'approved') actions = `<button class="btn danger" onclick="decide('revoke','${p.id}')">马上忘掉</button>`;
-    return `<div class="item"><span class="tag ${st}">${esc(p.status)}</span><span class="tag gray">${esc(p.proposal_type)}</span>
-      
-      <div class="title">${esc(pl.title)}</div><div class="meta">${esc(pl.content)}</div>
-      <div class="meta">什么时候用得上：${esc(JSON.stringify(pl.scope || {}))}</div>
-      ${(v.contract) ? `<div class="meta">它的决定：${esc(v.contract.action || '')} ${esc(v.contract.detail || '')}</div>` : ''}
-      ${(v.conflicts || []).length ? `<div class="meta" style="color:var(--bad)">! 和以前学的东西有点矛盾，它已经自己处理了</div>` : ''}
-      ${(v.problems || []).length ? `<div class="meta" style="color:var(--bad)">${esc(v.problems.join('; '))}</div>` : ''}
-      <div class="row">${actions}<span class="meta">${esc(p.id)}</span></div></div>`;
-  }).join('');
+async function loadHistory(){
+  try{
+    const runs = await get('/api/runs?limit=30');
+    $('histList').innerHTML = runs.length ? runs.map(r =>
+      '<div class="hist-item" title="' + esc(r.goal || r.id) + '" onclick="openRun(\'' +
+      r.id + '\')">' + esc((r.goal || r.id).slice(0, 40)) + '</div>').join('')
+      : '<div class="meta" style="padding:6px 10px">还没有</div>';
+  }catch(e){ $('histList').innerHTML = '<div class="meta" style="padding:6px 10px">加载失败</div>'; }
+}
+async function openRun(rid){
+  showView('chat');
+  try{
+    const run = await get('/api/runs/' + rid);
+    $('thread').innerHTML = '';
+    addMsg('user', esc(run.goal || rid));
+    const acc = run.acceptance || {};
+    addMsg('assistant', resultHtml({passed: acc.passed, checks: acc.checks || [],
+      reply: run.reply || run.end_reason || run.status,
+      memory_injected: run.memory_injected || []}));
+  }catch(e){ addMsg('assistant', esc(e.message)); }
 }
 
-async function decide(action, id){
-  try{ await post(`/api/proposals/${id}/${action}`, {}); }catch(e){ alert(e); }
-  refreshAll();
+async function loadLearned(){
+  try{
+    const [props, mem] = await Promise.all([get('/api/proposals'), get('/api/memory')]);
+    let html = '';
+    if(mem.length) html += mem.map(m =>
+      '<div class="item"><span class="tag">' + esc(m.status) + '</span>' +
+      '<div class="title">' + esc(m.title) + '</div>' +
+      '<div class="meta">' + esc((m.content || {}).content || '') + '</div>' +
+      '<div class="meta">用过 ' + m.usage_count + ' 次 · 做对 ' + m.verified_outcomes + ' 次</div>' +
+      ((m.status === 'active' || m.status === 'monitored')
+        ? '<div class="row"><button class="btn danger" onclick="memAction(\'rollback\',\'' + m.id + '\')">忘掉它</button></div>' : '') +
+      '</div>').join('');
+    if(props.length) html += '<h2 style="margin-top:20px">学习记录</h2>' + props.map(p =>
+      '<div class="item"><span class="tag">' + esc(p.status) + '</span>' +
+      '<div class="title">' + esc((p.payload || {}).title || '') + '</div>' +
+      '<div class="meta">' + esc((p.payload || {}).content || '') + '</div></div>').join('');
+    $('learned').innerHTML = html || '<div class="meta">它还没学到东西。让它做几个任务后再来看。</div>';
+  }catch(e){ $('learned').innerHTML = '<div class="meta">加载失败：' + esc(e.message) + '</div>'; }
 }
-
-async function loadMemory(){
-  h_memory = await get('/api/memory');
-  if(!h_memory.length){ $('memory').innerHTML = '<div class="empty">它还没学到本领。做完任务总结出靠谱经验后，会出现在这里。</div>'; return; }
-  $('memory').innerHTML = h_memory.map(m => {
-    const c = m.content || {};
-    const st = {active:'ok', deprecated:'gray', rolled_back:'bad', monitored:'ok'}[m.status] || 'gray';
-    const actions = (m.status === 'active' || m.status === 'monitored')
-      ? `<button class="btn danger" onclick="memAction('rollback','${m.id}')">忘掉它</button>
-         <button class="btn ghost" onclick="memAction('retire','${m.id}')">先不用了</button>` : '';
-    return `<div class="item"><span class="tag ${st}">${esc(m.status)}</span><span class="tag gray">${esc(m.item_type)}</span>
-      
-      <div class="title">${esc(m.title)}</div><div class="meta">${esc(c.content)}</div>
-      <div class="meta">用过 ${m.usage_count} 次 · 用了之后做对 ${m.verified_outcomes} 次</div>
-      <div class="row">${actions}<span class="meta">${esc(m.id)}</span></div></div>`;
-  }).join('');
-}
-let h_memory = [];
-
 async function memAction(action, id){
-  try{ await post(`/api/memory/${id}/${action}`, {reason: 'via web ui'}); }catch(e){ alert(e); }
-  refreshAll();
+  try{ await post('/api/memory/' + id + '/' + action, {reason: 'via web ui'}); }
+  catch(e){ alert(e.message); }
+  loadLearned();
 }
 
 async function loadDashboard(){
   try{
     const d = await get('/api/dashboard');
-    const item = m => `<div class="item"><span class="title">${esc(m.title)}</span>
-      <span class="tag">${esc(m.memory_type)}</span><span class="tag gray">${esc(m.status)}</span>
-      <span class="meta">用过 ${m.injections} 次 · 做对 ${m.verified} 次 · 出错 ${m.regressions} 次</span></div>`;
+    const item = m => '<div class="item"><span class="title">' + esc(m.title) + '</span> ' +
+      '<span class="tag">' + esc(m.status) + '</span>' +
+      '<div class="meta">用过 ' + m.injections + ' 次 · 做对 ' + m.verified +
+      ' 次 · 出错 ' + m.regressions + ' 次</div></div>';
     const a = d.avoided_repeat_failures || {};
     $('dashboard').innerHTML =
-      `<h2>最近学到什么</h2>${(d.learned_recently||[]).map(item).join('') || '<div class="empty">(暂无)</div>'}
-       <h2>正在生效的本领</h2>${(d.effective_memories||[]).map(item).join('') || '<div class="empty">(暂无)</div>'}
-       <h2>有没有少犯同样的错</h2><div class="meta">记下的教训 ${a.error_lessons_total||0} 条 · 已经学会避开 ${a.error_lessons_promoted||0} 条 · 还在提醒中 ${a.error_lessons_weak||0} 条</div>
-       <h2>用量变化</h2><pre>${esc(JSON.stringify(d.token_trend||[], null, 1))}</pre>`;
-  }catch(e){ $('dashboard').innerHTML = '<div class="empty">学习情况加载失败</div>'; }
+      '<h2>最近学到什么</h2>' + ((d.learned_recently || []).map(item).join('') || '<div class="meta">暂无</div>') +
+      '<h2>正在生效的本领</h2>' + ((d.effective_memories || []).map(item).join('') || '<div class="meta">暂无</div>') +
+      '<h2>有没有少犯同样的错</h2><div class="meta">记下的教训 ' + (a.error_lessons_total || 0) +
+      ' 条 · 已经学会避开 ' + (a.error_lessons_promoted || 0) + ' 条</div>';
+  }catch(e){ $('dashboard').innerHTML = '<div class="meta">加载失败：' + esc(e.message) + '</div>'; }
 }
 
+let logItems = [];
+async function loadLogs(){
+  try{
+    const q = new URLSearchParams({limit: 200});
+    if($('logLevel').value) q.set('level', $('logLevel').value);
+    if($('logStage').value) q.set('stage', $('logStage').value);
+    const d = await get('/api/logs?' + q);
+    logItems = d.items || [];
+    $('logDir').textContent = '日志文件位置：' + d.dir;
+    $('logs').innerHTML = logItems.length ? logItems.map(e =>
+      '<div class="item"><span class="tag ' +
+      (e.level === 'ERROR' ? 'bad' : e.level === 'WARN' ? 'warn' : '') + '">' +
+      esc(e.level) + '</span><span class="tag">' + esc(e.stage_label) + '</span>' +
+      '<span class="meta">' + esc(e.time) + (e.code ? ' · ' + esc(e.code) : '') + '</span>' +
+      '<div>' + esc(e.message) + '</div></div>').join('')
+      : '<div class="meta">没有符合条件的日志。</div>';
+  }catch(e){ $('logs').innerHTML = '<div class="meta">日志加载失败：' + esc(e.message) + '</div>'; }
+}
+async function copyLogs(){
+  const text = logItems.slice().reverse().map(e =>
+    e.time + ' [' + e.level + '] [' + e.stage_label + '] ' +
+    (e.code || '') + ' ' + e.message).join('\n');
+  try{ await navigator.clipboard.writeText(text); alert('日志已复制，粘贴给 Muse 就能排查。'); }
+  catch(e){ alert('复制失败，点「下载日志包」吧。'); }
+}
 
 let PRESETS = {};
 async function loadSettings(){
-  const s = await get('/api/settings'); PRESETS = s.presets || {};
-  const p = (s.providers || [])[0] || {};
-  $('cfgPreset').value = PRESETS[p.id] ? p.id : 'custom';
-  $('cfgBaseUrl').value = p.base_url || ''; $('cfgModel').value = p.model_name || '';
-  $('cfgThinking').value = p.thinking || 'auto';
-  $('cfgEmbedding').value = s.memory_embedding || 'hash';
-  $('cfgWorkspace').value = s.workspace_root || ''; $('cfgLang').value = s.language || 'zh';
-  $('cfgKey').placeholder = s.has_api_key ? '已经填过了，留空不用重填' : '把 Key 粘贴到这里';
-  $('cfgEmbKey').placeholder = s.has_embedding_api_key ? '已经填过了，留空不用重填' : '把硅基流动 Key 粘贴到这里';
-  presetChanged(false);
+  try{
+    const s = await get('/api/settings'); PRESETS = s.presets || {};
+    const p = (s.providers || [])[0] || {};
+    $('cfgWarn').textContent = s.load_warning || '';
+    $('cfgPreset').value = PRESETS[p.id] ? p.id : 'custom';
+    $('cfgBaseUrl').value = p.base_url || ''; $('cfgModel').value = p.model_name || '';
+    $('cfgThinking').value = p.thinking || 'auto';
+    $('cfgEmbedding').value = s.memory_embedding || 'hash';
+    $('cfgWorkspace').value = s.workspace_root || ''; $('cfgLang').value = s.language || 'zh';
+    $('cfgKey').placeholder = s.has_api_key ? '已经填过了，留空不用重填' : '把 Key 粘贴到这里';
+    $('cfgEmbKey').placeholder = s.has_embedding_api_key ? '已经填过了，留空不用重填' : '把硅基流动 Key 粘贴到这里';
+    presetChanged(false);
+  }catch(e){ $('cfgState').textContent = '设置加载失败：' + e.message; }
 }
 function presetChanged(fill = true){
   const pr = PRESETS[$('cfgPreset').value];
@@ -313,7 +463,9 @@ function presetChanged(fill = true){
   if(fill && pr){ $('cfgBaseUrl').value = pr.base_url; $('cfgModel').value = pr.model_name; }
 }
 async function saveSettings(){
-  $('cfgState').textContent = '保存中…';
+  if(!$('cfgBaseUrl').value.trim() || !$('cfgModel').value.trim()){
+    $('cfgState').textContent = '接口地址和模型名都要填'; return; }
+  $('saveBtn').disabled = true; $('cfgState').textContent = '保存中…';
   try{
     const out = await post('/api/settings', {preset: $('cfgPreset').value,
       base_url: $('cfgBaseUrl').value.trim(), model_name: $('cfgModel').value.trim(),
@@ -322,40 +474,29 @@ async function saveSettings(){
       embedding_api_key: $('cfgEmbKey').value.trim() || null,
       workspace_root: $('cfgWorkspace').value.trim() || null, language: $('cfgLang').value});
     $('cfgKey').value = ''; $('cfgEmbKey').value = '';
-    $('cfgState').textContent = out.has_api_key ? '✓ 保存好了，可以开始用了' : '保存好了，但还没填 Key，去上面填一下';
-    refreshAll();
-  }catch(e){ $('cfgState').textContent = '没保存上：' + e; }
+    $('cfgState').textContent = out.has_api_key ? '✓ 保存好了，可以开始用了'
+      : '保存好了，但还没填 Key';
+    loadMeta();
+  }catch(e){ $('cfgState').textContent = '没保存上：' + e.message; }
+  $('saveBtn').disabled = false;
 }
 async function testModel(){
   $('cfgState').textContent = '正在试着连模型…';
   try{ const out = await post('/api/models/test', {});
     $('cfgState').textContent = out.ok === false ? '连不上，检查地址和 Key' : '✓ 能连上模型';
-  }catch(e){ $('cfgState').textContent = '连不上：' + e; }
+  }catch(e){ $('cfgState').textContent = '连不上：' + e.message; }
 }
 
-async function loadStats(){
-  const [s, m] = await Promise.all([get('/api/settings'), get('/api/metrics')]);
-  const p = (s.providers || [])[0] || {};
-  $('meta').innerHTML = `正在用模型：${esc(p.model_name || '还没配置，去「设置」里填')} · 干活的文件夹：${esc(s.workspace_root || '当前文件夹')}`;
-  $('stats').innerHTML = `
-    <div class="stat"><b>${m.total}</b><span>一共做过多少任务</span></div>
-    <div class="stat"><b>${m.verified_rate === null ? '—' : Math.round(m.verified_rate * 100) + '%'}</span><span>检查通过的比例</span></div>
-    <div class="stat"><b>${m.avg_latency_ms === null ? '—' : (m.avg_latency_ms / 1000).toFixed(1) + 's'}</span><span>平均用时</span></div>
-    <div class="stat"><b>${(m.repeat_errors && Object.keys(m.repeat_errors).length) || 0}</b><span>重复犯的错</span></div>`;
+async function loadMeta(){
+  try{
+    const s = await get('/api/settings');
+    const p = (s.providers || [])[0] || {};
+    $('meta').textContent = p.model_name ? ('正在用 ' + p.model_name)
+      : '还没配置模型，去「设置」里填';
+    if(s.load_warning) $('meta').textContent = s.load_warning;
+  }catch(e){ $('meta').textContent = '连不上本地服务'; }
 }
-
-async function refreshAll(){
-  try{ await Promise.all([loadStats(), loadRuns(), loadProposals(), loadMemory()]); }
-  catch(e){ $('meta').textContent = '连不上本地服务: ' + e; }
-}
-let LANG = localStorage.getItem('lh-lang') || 'zh';
-function applyLang(){
-  document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
-  document.querySelectorAll('[data-zh]').forEach(el => { el.textContent = LANG === 'en' ? el.dataset.en : el.dataset.zh; });
-  $('langBtn').textContent = LANG === 'en' ? '中文' : 'EN';
-}
-function toggleLang(){ LANG = LANG === 'en' ? 'zh' : 'en'; localStorage.setItem('lh-lang', LANG); applyLang(); }
-applyLang(); tab('run'); refreshAll();
+loadMeta(); loadHistory(); $('goal').focus();
 </script>
 </body>
 </html>

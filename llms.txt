@@ -112,7 +112,7 @@ learning-harness longitudinal --tasks benchmarks/benchmark_tasks_convention_tran
 learning-harness export                     # redacted JSON export
 learning-harness backup
 learning-harness restore FILE
-learning-harness serve --port 8765 [--no-open]  # web UI (auto-opens browser) + HTTP API on http://127.0.0.1:8765; POST /api/settings configures model/key/thinking/embedding (key to keys.env only, never echoed)
+learning-harness serve --port 8765 [--no-open]  # ChatGPT-style chat web UI (auto-opens browser, free-port fallback) + HTTP API; POST /api/runs accepts check_text (plain-language check converted to deterministic acceptance; undecidable never faked), task_type inferred; POST /api/settings configures model/key (keys.env only, never echoed); GET /api/logs + /api/logs/export serve redacted logs
 learning-harness quickstart --write ./lh-quickstart   # starter task pack for the first verified task
 learning-harness mcp-server                 # MCP stdio server: memory_search/learning_health/learning_decisions/learn_candidate
 learning-harness conventions export --out conventions.json   # team convention library (redacted)
@@ -140,7 +140,7 @@ learning-harness conventions import --file conventions.json  # dry-run; add --co
 
 ## HTTP API (local only)
 
-Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/openapi.json`. Main endpoints: `GET /api/settings`, `GET /api/tools`, `GET /api/metrics`, `GET /api/health`, `GET /api/curriculum`, `GET /api/dashboard`, `GET|POST /api/runs`, `GET /api/runs/{id}` (+ `/events`, `/replay`), `POST /api/runs/{id}/cancel|resume|feedback`, `GET /api/proposals`, `POST /api/proposals/{id}/approve|reject|revoke`, `GET /api/memory`, `POST /api/memory/{id}/rollback|retire|promote`, `POST /api/export`.
+Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/openapi.json`. Main endpoints: `GET /api/settings`, `GET /api/logs`, `GET /api/logs/export`, `GET /api/tools`, `GET /api/metrics`, `GET /api/health`, `GET /api/curriculum`, `GET /api/dashboard`, `GET|POST /api/runs`, `GET /api/runs/{id}` (+ `/events`, `/replay`), `POST /api/runs/{id}/cancel|resume|feedback`, `GET /api/proposals`, `POST /api/proposals/{id}/approve|reject|revoke`, `GET /api/memory`, `POST /api/memory/{id}/rollback|retire|promote`, `POST /api/export`.
 
 ## Known limitations (v0.8.3)
 

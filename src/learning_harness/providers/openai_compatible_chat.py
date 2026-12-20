@@ -141,6 +141,9 @@ class ChatProvider:
                 body[k] = v
         # thinking 是用户在配置里显式选择的开关, 不受旧配置 param_whitelist 限制
         # (旧 config.json 的白名单里没有它); 仍尊重能力集声明的不兼容/支持列表。
+        if overrides and overrides.get("thinking") in ("disabled", "enabled"):
+            body["thinking"] = {"type": overrides["thinking"]}
+            return body
         thinking = self.p.thinking_param()
         if thinking is not None and "thinking" not in caps.incompatible_params \
                 and (caps.supported_params is None or "thinking" in caps.supported_params):
@@ -191,32 +194,68 @@ class ChatProvider:
             return errors.MODEL_UNAVAILABLE(f"HTTP {status} (服务端错误){shown}")
         return errors.MODEL_BAD_RESPONSE(f"HTTP {status}{shown}")
 
+    @staticmethod
+    def _content_text(msg: dict) -> str:
+        """归一化 content: 思考模型常返回 content=null + reasoning_content
+        (Ark deepseek-v4-flash / Hy4-flash 实测: 思考占满 max_tokens 时正文为空);
+        部分渠道返回分段列表。都转成文本, 空就是空, 由调用方降级重试。"""
+        content = msg.get("content")
+        if isinstance(content, str):
+            text = content
+        elif isinstance(content, list):
+            parts = []
+            for part in content:
+                if isinstance(part, dict):
+                    parts.append(str(part.get("text") or part.get("content") or ""))
+                elif isinstance(part, str):
+                    parts.append(part)
+            text = "".join(parts)
+        elif isinstance(content, dict):
+            text = str(content.get("text") or content.get("content") or "")
+        else:
+            text = ""
+        return re.sub(r"(?s)^<think>.*?</think>\s*", "", text)
+
     async def chat(self, messages: list[dict], overrides: dict | None = None) -> dict:
         """返回 {content, usage, model, latency_ms}。失败抛 HarnessError 子类。
 
-        A3(2026-12-13): 思考型模型适配 —— ①剥离 content 前缀的 <think>…</think>;
-        ②finish_reason=length 且正文为空时自动把 max_tokens 加倍重试一次
-        (实测火山 v4.1-flash: 思考吃满 3000t 导致空回答)。"""
-        attempts = 2
-        boost = 1
-        last: dict | None = None
-        for attempt in range(attempts):
-            body = self._body(messages, overrides)
-            if boost > 1:
-                body["max_tokens"] = min(int(self.p.max_tokens or 4096) * boost, 32000)
+        空回答自动降级重试(2026-12-20 用户实测 bug: 思考模型 reasoning 占满
+        max_tokens → content=null, 旧代码直接报错且反思连带未触发):
+        第 2 次加大 max_tokens, 第 3 次再关思考。仍为空才报错(人话),
+        全过程记日志(model 环节), 界面不出现内部代码。"""
+        from ..core.logsys import log_event
+        plan = [{}, {"boost": 2}, {"boost": 4, "thinking": "disabled"}]
+        attempt = 0
+        while attempt < len(plan):
+            step = plan[attempt]
+            body = self._body(messages, {**(overrides or {}),
+                                         **({"thinking": step["thinking"]}
+                                            if "thinking" in step else {})})
+            if step.get("boost"):
+                base = int((overrides or {}).get("max_tokens")
+                           or self.p.max_tokens or 4096)
+                body["max_tokens"] = min(base * step["boost"], 32000)
             start = time.monotonic()
             try:
-                resp = await self.client.post(self.p.endpoint, headers=self._headers(), json=body)
+                resp = await self.client.post(self.p.endpoint,
+                                              headers=self._headers(), json=body)
             except httpx.TimeoutException as e:
-                raise errors.MODEL_TIMEOUT(f"请求超时({self.p.timeout_s}s): {type(e).__name__}") from e
+                raise errors.MODEL_TIMEOUT(
+                    f"请求超时({self.p.timeout_s}s): {type(e).__name__}") from e
             except httpx.HTTPError as e:
                 raise errors.MODEL_UNAVAILABLE(f"网络错误: {type(e).__name__}") from e
             latency = int((time.monotonic() - start) * 1000)
             if resp.status_code != 200:
                 server = self._safe_server_message(resp)
                 err = self.classify_status(resp.status_code, server)
-                if resp.status_code in (400, 404, 422):  # 参数/模型类错误: 保留一段安全的服务端说明
+                if resp.status_code in (400, 404, 422):
                     err.details = {"server_message": server}
+                if "thinking" in step and resp.status_code in (400, 422):
+                    log_event("model", "WARN", "渠道不接受关思考参数, 去掉后重试",
+                              code="THINKING_PARAM_REJECTED")
+                    plan.append({"boost": 4})
+                    attempt += 1
+                    continue
                 raise err
             try:
                 v = resp.json()
@@ -226,21 +265,23 @@ class ChatProvider:
             if not choices or not isinstance((choices[0] or {}).get("message"), dict):
                 raise errors.MODEL_BAD_RESPONSE("响应缺少 choices[0].message")
             msg = choices[0]["message"] or {}
-            content = msg.get("content")
-            if not isinstance(content, str):
-                raise errors.MODEL_BAD_RESPONSE("响应 content 为空或不是文本")
-            # 思考型模型: <think>…</think> 前缀剥离(Qwen3 等把思考内联在 content 里)
-            stripped = re.sub(r"(?s)^<think>.*?</think>\s*", "", content)
-            if stripped != content:
-                content = stripped
-            last = {"content": content, "usage": _usage_of(v),
-                    "model": v.get("model", self.p.model_name), "latency_ms": latency}
-            # finish_reason=length 且正文空 = 思考吃满了预算 → 加倍重试一次
-            if choices[0].get("finish_reason") == "length" and not content.strip() and attempt == 0:
-                boost = 2
-                continue
-            return last
-        return last  # pragma: no cover
+            content = self._content_text(msg)
+            if content.strip():
+                return {"content": content, "usage": _usage_of(v),
+                        "model": v.get("model", self.p.model_name),
+                        "latency_ms": latency}
+            reasoning = str(msg.get("reasoning_content") or msg.get("reasoning") or "")
+            log_event("model", "WARN",
+                      f"模型返回空回答(第 {attempt + 1} 次), "
+                      f"finish_reason={choices[0].get('finish_reason')}, "
+                      f"思考内容 {len(reasoning)} 字",
+                      code="MODEL_EMPTY_RESPONSE",
+                      context={"model": self.p.model_name,
+                               "max_tokens": body.get("max_tokens", "")})
+            attempt += 1
+        raise errors.MODEL_EMPTY_RESPONSE(
+            "模型这次没有给出回答(可能想太久, 把额度用完了)。已经自动重试过, "
+            "可以再发一次; 还不行就在「设置」里把思考模式改成「不用想, 直接答」。")
 
     async def chat_stream(self, messages: list[dict], overrides: dict | None = None):
         """A2 流式: 走 SSEStream(MOD-008) 逐块 yield {"delta": 文本}; 结束 yield 汇总。

@@ -7,13 +7,14 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import os
+import threading
 import time
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
@@ -22,7 +23,9 @@ from ..application.run_service import Harness
 from ..core import errors
 from ..core.config import (PRESETS, HarnessConfig, ProviderConfig,
                            api_key_header_safe, sanitize_api_key, write_key_env)
+from ..core.logsys import export_text, log_event, logs_dir, read_recent, recent_errors
 from ..evaluation.metrics import compute_all_metrics
+from ..evaluation.plain_check import infer_task_type, parse_check_text
 from ..providers.openai_compatible_chat import ChatProvider
 
 UI_PATH = os.path.join(os.path.dirname(__file__), "..", "ui", "static", "index.html")
@@ -31,10 +34,16 @@ UI_PATH = os.path.join(os.path.dirname(__file__), "..", "ui", "static", "index.h
 class RunIn(BaseModel):
     goal: str
     acceptance: dict = {}
+    # 0.13.0: 用户直接用自己的话写怎么检查做对了; 后端转确定性验收,
+    # 判不了的不伪造通过。旧 acceptance JSON 仍兼容。
+    check_text: str | None = None
+    # task_type 界面已移除, 后端自动推断; 旧请求带了仍可工作(兼容)。
     task_type: str | None = None
     learn: bool | None = None
     use_memory: bool = True
     workspace: str | None = None
+    # 防重复提交: 同一编号重复发送只执行一次, 返回同一结果。
+    client_request_id: str | None = None
 
 
 class ResumeIn(BaseModel):
@@ -79,7 +88,9 @@ def _run_summary(h: Harness, run: dict) -> dict:
             injected = ev["payload"].get("injected", [])
         if ev["event_type"] == "reflection.completed":
             latest = {**latest, "reflection": ev["payload"]}
-    return {**run, "acceptance": latest, "memory_injected": injected}
+    task = h.tasks.get(run.get("task_id", "")) or {}
+    return {**run, "goal": task.get("goal", ""), "acceptance": latest,
+            "memory_injected": injected}
 
 
 def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
@@ -113,9 +124,48 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         resp.headers.setdefault("Cache-Control", "no-store")
         return resp
 
+    @app.middleware("http")
+    async def request_log(request: Request, call_next):
+        started = time.monotonic()
+        try:
+            resp = await call_next(request)
+        except Exception as exc:  # 全局兜底: 任何未预料错误都不崩服务
+            log_event("ui", "ERROR", f"{request.method} {request.url.path} 出错: "
+                      f"{type(exc).__name__}: {exc}", code="INTERNAL")
+            return JSONResponse(
+                {"detail": "出了点问题, 已经记到日志里。可以重试; 还不行就打开"
+                           "「日志」页把日志发给 Muse 排查。",
+                 "code": "INTERNAL"}, status_code=500)
+        ms = int((time.monotonic() - started) * 1000)
+        level = "ERROR" if resp.status_code >= 500 else (
+            "WARN" if resp.status_code >= 400 else "INFO")
+        if request.url.path.startswith("/api/"):
+            log_event("ui", level, f"{request.method} {request.url.path} "
+                      f"-> {resp.status_code} ({ms}ms)",
+                      code="" if resp.status_code < 400 else f"HTTP_{resp.status_code}")
+        return resp
+
     @app.exception_handler(errors.HarnessError)
     async def harness_error(request: Request, exc: errors.HarnessError):
+        log_event("system", "ERROR", exc.message_safe, code=exc.code)
         return JSONResponse(exc.to_dict(), status_code=400)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        log_event("ui", "WARN", f"{request.url.path} 输入不合要求",
+                  code="BAD_INPUT")
+        return JSONResponse(
+            {"detail": "填的内容有问题, 检查一下再试。", "code": "BAD_INPUT"},
+            status_code=422)
+
+    @app.exception_handler(Exception)
+    async def unhandled_error(request: Request, exc: Exception):
+        log_event("system", "ERROR", f"{type(exc).__name__}: {exc}",
+                  code="INTERNAL")
+        return JSONResponse(
+            {"detail": "出了点问题, 已经记到日志里。可以重试; 还不行就打开"
+                       "「日志」页把日志发给 Muse 排查。",
+             "code": "INTERNAL"}, status_code=500)
 
     def guarded(fn):
         try:
@@ -133,6 +183,7 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     def settings():
         d = cfg.redacted()
         ex = cfg.executor()
+        d["load_warning"] = cfg.load_warning
         d["has_api_key"] = bool(ex and ex.resolved_api_key)
         d["has_embedding_api_key"] = bool(os.environ.get("SILICONFLOW_API_KEY"))
         d["presets"] = {k: {"label": v["label"], "base_url": v["base_url"],
@@ -151,6 +202,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                       or (ex.model_name if ex else "")).strip()
         if not base_url or not model_name:
             raise HTTPException(400, "请填写模型接口地址和模型名")
+        if not base_url.startswith(("http://", "https://")):
+            raise HTTPException(400, "模型接口地址要以 http:// 或 https:// 开头")
         thinking = body.thinking or (ex.thinking if ex else preset.get("thinking", "auto"))
         if thinking not in ("auto", "disabled", "enabled"):
             raise HTTPException(400, "思考模式只能选: 自动 / 关闭 / 开启")
@@ -182,8 +235,18 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
             cfg.language = "en" if body.language.startswith("en") else "zh"
         if body.workspace_root:
             cfg.workspace_root = body.workspace_root.strip()
-            os.makedirs(cfg.workspace_root, exist_ok=True)
-        cfg.save(cfg.source_path)
+            try:
+                os.makedirs(cfg.workspace_root, exist_ok=True)
+            except OSError as exc:
+                raise HTTPException(
+                    400, f"这个文件夹建不了, 换一个试试({exc.strerror or exc})") from exc
+        try:
+            cfg.save(cfg.source_path)
+        except OSError as exc:
+            log_event("config", "ERROR", f"保存设置失败: {exc}", code="CONFIG_SAVE")
+            raise HTTPException(500, "设置没保存上, 原因记到日志里了") from exc
+        log_event("config", "INFO", "网页设置已保存",
+                  context={"model": model_name})
         # 让正在运行的服务立刻生效(检索器嵌入设置同步)
         r = getattr(h, "retriever", None)
         if r is not None:
@@ -195,6 +258,20 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         return {"saved": True, "model_name": model_name, "base_url": provider.base_url,
                 "thinking": thinking, "memory_embedding": cfg.memory_embedding,
                 "has_api_key": bool(provider.resolved_api_key)}
+
+    # ── 日志/排查(0.13.0) ──
+    @app.get("/api/logs")
+    def logs(limit: int = 200, level: str | None = None, stage: str | None = None):
+        return {"dir": str(logs_dir()),
+                "items": read_recent(limit=limit, level=level, stage=stage),
+                "recent_errors": recent_errors(5)}
+
+    @app.get("/api/logs/export")
+    def logs_export(limit: int = 500):
+        return PlainTextResponse(
+            export_text(limit=limit),
+            headers={"Content-Disposition":
+                     "attachment; filename=learning-harness-logs.txt"})
 
     @app.post("/api/models/test")
     async def test_model():
@@ -254,12 +331,28 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
 
     @app.get("/api/runs")
     def list_runs(limit: int = 30, status: str | None = None):
-        return h.runs.list(limit=max(1, min(int(limit), 200)), status=status)
+        runs = h.runs.list(limit=max(1, min(int(limit), 200)), status=status)
+        for r in runs:  # 历史列表要显示任务内容, 不是一串编号
+            task = h.tasks.get(r.get("task_id", "")) or {}
+            r["goal"] = task.get("goal", "")
+        return runs
+
+    _seen_requests: dict[str, dict] = {}
+    _seen_lock = threading.Lock()
 
     @app.post("/api/runs")
     def create_run(body: RunIn):  # 同步端点: FastAPI 在线程池里执行, 请求期间任务持续运行
-        if not body.goal.strip() or len(body.goal) > 20000:
-            raise HTTPException(400, "goal 不能为空且不超过 20000 字符")
+        goal = (body.goal or "").strip()
+        if not goal:
+            raise HTTPException(400, "先写一下想让它做什么")
+        if len(goal) > 20000:
+            raise HTTPException(400, "内容太长了, 分几次发吧(最多 20000 字)")
+        req_id = (body.client_request_id or "").strip()[:80]
+        if req_id:
+            with _seen_lock:
+                cached = _seen_requests.get(req_id)
+            if cached is not None:
+                return {**cached, "duplicate": True}
         workspace = body.workspace
         if workspace:
             # Web API 不得把授权工作区扩大到配置之外(CSRF/误操作防线);
@@ -268,11 +361,39 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
             root = Path(cfg.resolved_workspace()).resolve()
             target = Path(workspace).resolve()
             if target != root and root not in target.parents:
-                raise HTTPException(400, "workspace 必须位于已授权工作区之内")
+                raise HTTPException(400, "只能在设置里定的文件夹里干活")
             workspace = str(target)
-        out = asyncio.run(h.execute(body.goal, body.acceptance, body.task_type,
-                                    use_memory=body.use_memory, learn=body.learn,
-                                    workspace=workspace))
+        # 人话检查标准 → 确定性验收; 判不了的如实带回界面, 不伪造通过
+        parsed = parse_check_text(body.check_text)
+        acceptance = {**(body.acceptance or {}), **parsed["acceptance"]}
+        task_type = body.task_type or infer_task_type(goal)
+        log_event("ui", "INFO", "收到新任务", context={
+            "goal_chars": len(goal), "task_type": task_type,
+            "checks": len(acceptance),
+            "undecidable": len(parsed["undecidable"])})
+        try:
+            out = asyncio.run(h.execute(goal, acceptance, task_type,
+                                        use_memory=body.use_memory, learn=body.learn,
+                                        workspace=workspace))
+        except Exception as exc:
+            log_event("model", "ERROR", f"任务执行出错: {type(exc).__name__}: {exc}",
+                      code="RUN_FAILED")
+            raise HTTPException(
+                502, "这次没做成, 原因已经记到日志里。可以点重试; "
+                     "一直不行就打开「日志」页发给 Muse 排查。") from exc
+        out = {**out, "check_understood": parsed["understood"],
+               "check_undecidable": parsed["undecidable"],
+               "task_type": task_type}
+        stage = "acceptance" if acceptance else "system"
+        log_event(stage, "INFO" if out.get("passed") is not False else "WARN",
+                  f"任务完成 status={out.get('status')} passed={out.get('passed')}",
+                  code="" if out.get("passed") is not False else "CHECK_FAILED",
+                  context={"run_id": out.get("run_id", "")})
+        if req_id:
+            with _seen_lock:
+                if len(_seen_requests) > 200:
+                    _seen_requests.clear()
+                _seen_requests[req_id] = out
         return out
 
     @app.get("/api/runs/{rid}")

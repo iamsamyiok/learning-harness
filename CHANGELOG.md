@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-20
+
+### Changed
+
+- **ChatGPT-style web UI**: the form-style dashboard is replaced by a chat layout — collapsible sidebar (new chat, past tasks, what it learned, learning progress, logs, settings), message thread, bottom composer (Enter to send, Shift+Enter for newline), typing indicator, error bubbles with retry, draft kept across refresh, dark/light theme following the system, responsive narrow-screen sidebar. Settings still configure provider/Key/model/thinking/embedding/workspace/language in the web page; the key is never echoed.
+- **Plain-language check standard**: "how to check it was done right" is now a single free-text box — users just write what they expect (e.g. `文件 notes/todo.md 存在，里面包含「买牛奶」`). The backend converts decidable clauses into deterministic acceptance (`evaluation/plain_check.py`); undecidable clauses are reported back and never faked as passed — with no decidable check the run stays `unverified` and does not learn. Legacy JSON acceptance still works.
+- **Task-type picker removed** from the UI; the backend infers the type from the goal (`infer_task_type`). Old API requests carrying `task_type` still work.
+
+### Added
+
+- **Structured logging for troubleshooting** (`core/logsys.py`): every stage (startup/config/model/tool/acceptance/learning/UI) logs time, level, stage, error code and redacted context to `~/.learning-harness/logs/YYYY-MM-DD.log` (daily files, size rotation, 14-day retention). Keys, bearer tokens and home paths are redacted before writing; logging failures never break the main flow. The web UI gains a "日志 / 排查" page (filter by level/stage, copy, download a redacted log bundle via `GET /api/logs` and `GET /api/logs/export`); `doctor` prints the log location and recent errors.
+
+### Fixed
+
+- **Empty model reply no longer dead-ends the run** (user-reported: `响应 content 为空或不是文本` + `反思未触发: no_model_response`): root cause was thinking models (Ark deepseek-v4-flash / Hy4-flash) spending the whole `max_tokens` budget on reasoning and returning `content=null` with `reasoning_content` filled, which the adapter rejected immediately with no retry, so the run errored and reflection had no trajectory. Now content is normalized (null/list-parts/dict/`<think>`), empty replies auto-retry with doubled `max_tokens`, then quadrupled with thinking disabled (dropped if the channel rejects that parameter), each attempt logged under the model stage; final failure is a plain-language `MODEL_EMPTY_RESPONSE` hint. Reflection-skip reasons are shown in plain language (`reason_label`); internal reason codes stay in events/logs. Also fixed a crash when usage fields are `unknown`.
+- **Robustness**: global API exception handling returns plain-language errors instead of crashing; request validation errors are human-readable; duplicate submissions (same `client_request_id`) execute once; the frontend has request timeouts, GET retry, double-click protection and offline hints; a corrupted `config.json` is backed up to `.bak-*` and replaced with defaults plus a plain-language warning instead of crashing, and config saves are atomic; `serve` auto-picks the next free port when 8765 is occupied and says so.
+
 ## [0.12.0] - 2026-12-20
 
 ### Added
