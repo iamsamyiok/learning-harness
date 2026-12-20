@@ -200,3 +200,19 @@ def test_save_retries_when_target_locked(tmp_path, monkeypatch):
     s.add_task("晨报", daily_at="09:30", now=T0)
     assert calls["n"] == 3
     assert s.list_tasks()[0]["name"] == "晨报"
+
+
+def test_concurrent_instances_do_not_lose_tasks(tmp_path):
+    """跨实例并发 add_task 不丢任务(进程级路径锁串行化 load-modify-save)。"""
+    import threading
+    path = tmp_path / "schedules.json"
+
+    def worker(n):
+        Scheduler(path).add_task(f"任务{n}", interval_minutes=10, now=T0)
+
+    threads = [threading.Thread(target=worker, args=(n,)) for n in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(Scheduler(path).list_tasks()) == 8

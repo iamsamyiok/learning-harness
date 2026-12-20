@@ -100,11 +100,20 @@ class Scheduler:
     enabled/created_at/last_run_at/last_status(ok|error|None)/last_result/next_run_at。
     """
 
+    # 同进程多实例(API 每请求新建 + 后台线程)必须共用同一把锁,
+    # 否则 load-modify-save 竞态丢任务, Windows 上 os.replace 还会
+    # 互相抢锁抛 PermissionError。按解析后路径登记进程级锁。
+    _path_locks: dict[str, threading.RLock] = {}
+    _path_locks_guard = threading.Lock()
+
     def __init__(self, path: str | Path | None = None,
                  clock: Callable[[], datetime] | None = None):
         self.path = Path(path) if path is not None else default_schedule_path()
         self._clock = clock or datetime.now
-        self._lock = threading.RLock()
+        key = os.path.normcase(os.path.abspath(str(self.path)))
+        with Scheduler._path_locks_guard:
+            self._lock = Scheduler._path_locks.setdefault(
+                key, threading.RLock())
 
     # ── 内部: 读写 ──────────────────────────────────────────────
     def _now(self, now: datetime | None) -> datetime:

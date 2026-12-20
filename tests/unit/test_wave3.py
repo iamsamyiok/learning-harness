@@ -56,3 +56,16 @@ def test_bg_shell_lifecycle(tmp_path):
 def test_bg_poll_unknown_job(tmp_path):
     with pytest.raises(ToolError, match="job 不存在"):
         poll(str(tmp_path), {"job": "nope"})
+
+
+def test_bg_poll_reports_finished_promptly(tmp_path):
+    """已退出的后台任务应及时报已结束(僵尸进程不能误判运行中)。"""
+    out = run_bg(str(tmp_path), {"command": "echo done-ok"})
+    jid = out.split("job=")[1].split()[0]
+    st = ""
+    for _ in range(20):
+        st = poll(str(tmp_path), {"job": jid, "tail": 500})
+        if "已结束" in st:
+            break
+        time.sleep(0.2)
+    assert "已结束" in st and "done-ok" in st

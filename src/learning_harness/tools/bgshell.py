@@ -77,6 +77,14 @@ def _pid_alive(pid) -> bool:
                 kernel32.CloseHandle(handle)
         except Exception:
             return False
+    # 子进程已退出但父进程未 wait 时是僵尸, os.kill(pid, 0) 仍成功,
+    # 会误判"运行中"直到轮询超时。先 WNOHANG 收割本进程的子进程。
+    try:
+        done, _ = os.waitpid(pid, os.WNOHANG)
+        if done == pid:
+            return False
+    except (ChildProcessError, OSError):
+        pass
     try:
         os.kill(pid, 0)
     except OSError:
