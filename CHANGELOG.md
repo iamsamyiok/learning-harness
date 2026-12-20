@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-20
+
+### Added
+
+- **Mid/far transfer** (`learning/transfer.py`, `learning-harness transfer --rule <text>`, SDK `transfer()`): analogy retrieval by task-structure fingerprint (value type/operation) rescues structurally isomorphic memories that wording-based relevance misses; concept graph (is_a/causes/applies_to) one-hop expansion bonus in ranking (`score_parts.analogy/graph_bonus`, ranking v7); cross-field validation task generation for abstract rules (uncovered types reported, not faked); cross-domain exam variants (goal+acceptance remapped, e.g. finance→hr/logistics); counterfactual practice tasks (rule inversion); meta-learning rule schema + candidate organisation. All generated items still go through the automatic contract.
+- **Ark deepseek-v4-flash transfer experiment** (10 tasks × 2 reps × baseline/transfer): mid-transfer cross-field 0/8 → 8/8, far-transfer cross-domain 0/8 → 7/8, counterfactual 2/4 → 4/4. Small sample, single model, convention family only — preliminary, does not prove general reasoning gain. Record: `benchmarks/records/2026-12-20-ark-mid-far-transfer.json`.
+
 ## [0.8.3] - 2026-12-20
 
 ### Fixed

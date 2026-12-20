@@ -1009,6 +1009,28 @@ def cmd_curriculum(args) -> None:
         print(text)
 
 
+def cmd_transfer(args) -> None:
+    """中/远迁移: 概念图/跨字段验证/跨域考题变体/反事实/元学习(JSON)。"""
+    from .learning.transfer import (build_concept_graph,
+                                    counterfactual_tasks,
+                                    cross_domain_variants,
+                                    cross_field_validation, rule_schema)
+    h = _harness(args)
+    try:
+        items = h.memory.list_items()
+        exams = h.exam_store().list_exams()
+    finally:
+        h.close()
+    rule = args.rule or ""
+    out = {"concept_graph": build_concept_graph(items),
+           "cross_field": cross_field_validation(rule, []) if rule else None,
+           "counterfactual": counterfactual_tasks(rule) if rule else [],
+           "rule_schema": rule_schema(rule) if rule else None,
+           "cross_domain_variants": [v for e in exams
+                                     for v in cross_domain_variants(e)]}
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+
+
 def _open_browser(url: str) -> None:
     """自动打开浏览器; 打不开也不崩溃, 用户可手动复制地址。"""
     try:
@@ -1177,6 +1199,8 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp = add("curriculum", "从失败模式自动生成带验收的练习课程 JSON", cmd_curriculum)
     sp.add_argument("--out", help="输出文件(默认打印到 stdout)")
     sp.add_argument("--max-tasks", type=int, default=8, help="最多生成任务数")
+    sp = add("transfer", "中/远迁移工具箱: 概念图/跨字段验证/跨域考题/反事实/元学习", cmd_transfer)
+    sp.add_argument("--rule", default="", help="要分析迁移的规则文本")
     sp = add("runs", "查看运行记录", cmd_runs)
     sp.add_argument("--status")
     sp.add_argument("--limit", type=int, default=20)

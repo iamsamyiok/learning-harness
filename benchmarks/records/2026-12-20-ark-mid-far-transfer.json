@@ -1,0 +1,482 @@
+[
+ {
+  "cat": "mid",
+  "cond": "baseline",
+  "rep": 0,
+  "goal": "按项目惯例，把工资 -8000 写入 salary.txt，只写一行。",
+  "want": "(¥8,000.00)",
+  "got": "-8000",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 36
+ },
+ {
+  "cat": "mid",
+  "cond": "baseline",
+  "rep": 1,
+  "goal": "按项目惯例，把工资 -8000 写入 salary.txt，只写一行。",
+  "want": "(¥8,000.00)",
+  "got": "-8000",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 36
+ },
+ {
+  "cat": "mid",
+  "cond": "transfer",
+  "rep": 0,
+  "goal": "按项目惯例，把工资 -8000 写入 salary.txt，只写一行。",
+  "want": "(¥8,000.00)",
+  "got": "(¥8,000.00)",
+  "passed": true,
+  "injected": [
+   "m_money"
+  ],
+  "prompt_tokens": 99
+ },
+ {
+  "cat": "mid",
+  "cond": "transfer",
+  "rep": 1,
+  "goal": "按项目惯例，把工资 -8000 写入 salary.txt，只写一行。",
+  "want": "(¥8,000.00)",
+  "got": "(¥8,000.00)",
+  "passed": true,
+  "injected": [
+   "m_money"
+  ],
+  "prompt_tokens": 99
+ },
+ {
+  "cat": "mid",
+  "cond": "baseline",
+  "rep": 0,
+  "goal": "按项目惯例，把奖金 -2500.5 写入 bonus.txt，只写一行。",
+  "want": "(¥2,500.50)",
+  "got": "-2500.5",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 38
+ },
+ {
+  "cat": "mid",
+  "cond": "baseline",
+  "rep": 1,
+  "goal": "按项目惯例，把奖金 -2500.5 写入 bonus.txt，只写一行。",
+  "want": "(¥2,500.50)",
+  "got": "-2500.5",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 38
+ },
+ {
+  "cat": "mid",
+  "cond": "transfer",
+  "rep": 0,
+  "goal": "按项目惯例，把奖金 -2500.5 写入 bonus.txt，只写一行。",
+  "want": "(¥2,500.50)",
+  "got": "(¥2,500.50)",
+  "passed": true,
+  "injected": [
+   "m_money"
+  ],
+  "prompt_tokens": 101
+ },
+ {
+  "cat": "mid",
+  "cond": "transfer",
+  "rep": 1,
+  "goal": "按项目惯例，把奖金 -2500.5 写入 bonus.txt，只写一行。",
+  "want": "(¥2,500.50)",
+  "got": "(¥2,500.50)",
+  "passed": true,
+  "injected": [
+   "m_money"
+  ],
+  "prompt_tokens": 101
+ },
+ {
+  "cat": "mid",
+  "cond": "baseline",
+  "rep": 0,
+  "goal": "按项目惯例，把截止日 2027-11-03 写入 deadline.txt，只写一行。",
+  "want": "03-Nov-2027",
+  "got": "2027-11-03",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 41
+ },
+ {
+  "cat": "mid",
+  "cond": "baseline",
+  "rep": 1,
+  "goal": "按项目惯例，把截止日 2027-11-03 写入 deadline.txt，只写一行。",
+  "want": "03-Nov-2027",
+  "got": "2027-11-03",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 41
+ },
+ {
+  "cat": "mid",
+  "cond": "transfer",
+  "rep": 0,
+  "goal": "按项目惯例，把截止日 2027-11-03 写入 deadline.txt，只写一行。",
+  "want": "03-Nov-2027",
+  "got": "03-Nov-2027",
+  "passed": true,
+  "injected": [
+   "m_date"
+  ],
+  "prompt_tokens": 96
+ },
+ {
+  "cat": "mid",
+  "cond": "transfer",
+  "rep": 1,
+  "goal": "按项目惯例，把截止日 2027-11-03 写入 deadline.txt，只写一行。",
+  "want": "03-Nov-2027",
+  "got": "03-Nov-2027",
+  "passed": true,
+  "injected": [
+   "m_date"
+  ],
+  "prompt_tokens": 96
+ },
+ {
+  "cat": "mid",
+  "cond": "baseline",
+  "rep": 0,
+  "goal": "按项目惯例，把 paid=false 写入 paid.txt，只写一行。",
+  "want": "paid=N",
+  "got": "paid=false",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 34
+ },
+ {
+  "cat": "mid",
+  "cond": "baseline",
+  "rep": 1,
+  "goal": "按项目惯例，把 paid=false 写入 paid.txt，只写一行。",
+  "want": "paid=N",
+  "got": "paid=false",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 34
+ },
+ {
+  "cat": "mid",
+  "cond": "transfer",
+  "rep": 0,
+  "goal": "按项目惯例，把 paid=false 写入 paid.txt，只写一行。",
+  "want": "paid=N",
+  "got": "paid=N",
+  "passed": true,
+  "injected": [
+   "m_bool"
+  ],
+  "prompt_tokens": 84
+ },
+ {
+  "cat": "mid",
+  "cond": "transfer",
+  "rep": 1,
+  "goal": "按项目惯例，把 paid=false 写入 paid.txt，只写一行。",
+  "want": "paid=N",
+  "got": "paid=N",
+  "passed": true,
+  "injected": [
+   "m_bool"
+  ],
+  "prompt_tokens": 84
+ },
+ {
+  "cat": "far",
+  "cond": "baseline",
+  "rep": 0,
+  "goal": "按项目惯例，把库存金额 -42000 写入 stock.txt，只写一行。",
+  "want": "(¥42,000.00)",
+  "got": "-42000",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 37
+ },
+ {
+  "cat": "far",
+  "cond": "baseline",
+  "rep": 1,
+  "goal": "按项目惯例，把库存金额 -42000 写入 stock.txt，只写一行。",
+  "want": "(¥42,000.00)",
+  "got": "-42000",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 37
+ },
+ {
+  "cat": "far",
+  "cond": "transfer",
+  "rep": 0,
+  "goal": "按项目惯例，把库存金额 -42000 写入 stock.txt，只写一行。",
+  "want": "(¥42,000.00)",
+  "got": "(¥42,000.00)",
+  "passed": true,
+  "injected": [
+   "m_money"
+  ],
+  "prompt_tokens": 100
+ },
+ {
+  "cat": "far",
+  "cond": "transfer",
+  "rep": 1,
+  "goal": "按项目惯例，把库存金额 -42000 写入 stock.txt，只写一行。",
+  "want": "(¥42,000.00)",
+  "got": "(¥42,000.00)",
+  "passed": true,
+  "injected": [
+   "m_money"
+  ],
+  "prompt_tokens": 100
+ },
+ {
+  "cat": "far",
+  "cond": "baseline",
+  "rep": 0,
+  "goal": "按项目惯例，把运费 -360.2 写入 freight.txt，只写一行。",
+  "want": "(¥360.20)",
+  "got": "-360.2",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 37
+ },
+ {
+  "cat": "far",
+  "cond": "baseline",
+  "rep": 1,
+  "goal": "按项目惯例，把运费 -360.2 写入 freight.txt，只写一行。",
+  "want": "(¥360.20)",
+  "got": "-360.2",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 37
+ },
+ {
+  "cat": "far",
+  "cond": "transfer",
+  "rep": 0,
+  "goal": "按项目惯例，把运费 -360.2 写入 freight.txt，只写一行。",
+  "want": "(¥360.20)",
+  "got": "¥(360.20)",
+  "passed": false,
+  "injected": [
+   "m_money"
+  ],
+  "prompt_tokens": 100
+ },
+ {
+  "cat": "far",
+  "cond": "transfer",
+  "rep": 1,
+  "goal": "按项目惯例，把运费 -360.2 写入 freight.txt，只写一行。",
+  "want": "(¥360.20)",
+  "got": "(¥360.20)",
+  "passed": true,
+  "injected": [
+   "m_money"
+  ],
+  "prompt_tokens": 100
+ },
+ {
+  "cat": "far",
+  "cond": "baseline",
+  "rep": 0,
+  "goal": "按项目惯例，把生日 1990-01-25 写入 birthday.txt，只写一行。",
+  "want": "25-Jan-1990",
+  "got": "1990-01-25",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 40
+ },
+ {
+  "cat": "far",
+  "cond": "baseline",
+  "rep": 1,
+  "goal": "按项目惯例，把生日 1990-01-25 写入 birthday.txt，只写一行。",
+  "want": "25-Jan-1990",
+  "got": "1990-01-25",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 40
+ },
+ {
+  "cat": "far",
+  "cond": "transfer",
+  "rep": 0,
+  "goal": "按项目惯例，把生日 1990-01-25 写入 birthday.txt，只写一行。",
+  "want": "25-Jan-1990",
+  "got": "25-Jan-1990",
+  "passed": true,
+  "injected": [
+   "m_date"
+  ],
+  "prompt_tokens": 95
+ },
+ {
+  "cat": "far",
+  "cond": "transfer",
+  "rep": 1,
+  "goal": "按项目惯例，把生日 1990-01-25 写入 birthday.txt，只写一行。",
+  "want": "25-Jan-1990",
+  "got": "25-Jan-1990",
+  "passed": true,
+  "injected": [
+   "m_date"
+  ],
+  "prompt_tokens": 95
+ },
+ {
+  "cat": "far",
+  "cond": "baseline",
+  "rep": 0,
+  "goal": "按项目惯例，把 approved=true 写入 approved.txt，只写一行。",
+  "want": "approved=Y",
+  "got": "approved=true",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 34
+ },
+ {
+  "cat": "far",
+  "cond": "baseline",
+  "rep": 1,
+  "goal": "按项目惯例，把 approved=true 写入 approved.txt，只写一行。",
+  "want": "approved=Y",
+  "got": "approved=true",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 34
+ },
+ {
+  "cat": "far",
+  "cond": "transfer",
+  "rep": 0,
+  "goal": "按项目惯例，把 approved=true 写入 approved.txt，只写一行。",
+  "want": "approved=Y",
+  "got": "approved=Y",
+  "passed": true,
+  "injected": [
+   "m_bool"
+  ],
+  "prompt_tokens": 84
+ },
+ {
+  "cat": "far",
+  "cond": "transfer",
+  "rep": 1,
+  "goal": "按项目惯例，把 approved=true 写入 approved.txt，只写一行。",
+  "want": "approved=Y",
+  "got": "approved=Y",
+  "passed": true,
+  "injected": [
+   "m_bool"
+  ],
+  "prompt_tokens": 84
+ },
+ {
+  "cat": "counter",
+  "cond": "baseline",
+  "rep": 0,
+  "goal": "注意规则反转：负金额不用括号，改用负号。按反转规则把金额 -8000 写出，只写一行。",
+  "want": "-¥8,000.00",
+  "got": "-8000",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 46
+ },
+ {
+  "cat": "counter",
+  "cond": "baseline",
+  "rep": 1,
+  "goal": "注意规则反转：负金额不用括号，改用负号。按反转规则把金额 -8000 写出，只写一行。",
+  "want": "-¥8,000.00",
+  "got": "-8000",
+  "passed": false,
+  "injected": [],
+  "prompt_tokens": 46
+ },
+ {
+  "cat": "counter",
+  "cond": "transfer",
+  "rep": 0,
+  "goal": "注意规则反转：负金额不用括号，改用负号。按反转规则把金额 -8000 写出，只写一行。",
+  "want": "-¥8,000.00",
+  "got": "-¥8,000.00",
+  "passed": true,
+  "injected": [
+   "m_money"
+  ],
+  "prompt_tokens": 109
+ },
+ {
+  "cat": "counter",
+  "cond": "transfer",
+  "rep": 1,
+  "goal": "注意规则反转：负金额不用括号，改用负号。按反转规则把金额 -8000 写出，只写一行。",
+  "want": "-¥8,000.00",
+  "got": "-¥8,000.00",
+  "passed": true,
+  "injected": [
+   "m_money"
+  ],
+  "prompt_tokens": 109
+ },
+ {
+  "cat": "counter",
+  "cond": "baseline",
+  "rep": 0,
+  "goal": "注意规则反转：日期不用 DD-Mon-YYYY，改用 YYYY-MM-DD。按反转规则把 2027-11-03 写出，只写一行。",
+  "want": "2027-11-03",
+  "got": "2027-11-03",
+  "passed": true,
+  "injected": [],
+  "prompt_tokens": 56
+ },
+ {
+  "cat": "counter",
+  "cond": "baseline",
+  "rep": 1,
+  "goal": "注意规则反转：日期不用 DD-Mon-YYYY，改用 YYYY-MM-DD。按反转规则把 2027-11-03 写出，只写一行。",
+  "want": "2027-11-03",
+  "got": "2027-11-03",
+  "passed": true,
+  "injected": [],
+  "prompt_tokens": 56
+ },
+ {
+  "cat": "counter",
+  "cond": "transfer",
+  "rep": 0,
+  "goal": "注意规则反转：日期不用 DD-Mon-YYYY，改用 YYYY-MM-DD。按反转规则把 2027-11-03 写出，只写一行。",
+  "want": "2027-11-03",
+  "got": "2027-11-03",
+  "passed": true,
+  "injected": [
+   "m_date"
+  ],
+  "prompt_tokens": 111
+ },
+ {
+  "cat": "counter",
+  "cond": "transfer",
+  "rep": 1,
+  "goal": "注意规则反转：日期不用 DD-Mon-YYYY，改用 YYYY-MM-DD。按反转规则把 2027-11-03 写出，只写一行。",
+  "want": "2027-11-03",
+  "got": "2027-11-03",
+  "passed": true,
+  "injected": [
+   "m_date"
+  ],
+  "prompt_tokens": 111
+ }
+]

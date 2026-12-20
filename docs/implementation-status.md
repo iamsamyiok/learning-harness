@@ -106,4 +106,5 @@ standalone build workflow is unchanged; the executable remains unsigned.
 | A general-task learning effect | convention transfer is preliminarily effective on two models (0/60 → 24/60 Hy4-flash; 0/60 → 53/60 deepseek-v4-flash); nothing yet shows improvement on general tasks the model can already attempt unaided, and the harder 24-task variant plus the longitudinal retention curve have not been run — see [`learning-report-card.md`](learning-report-card.md) |
 | Signed Windows executable | unsigned; SmartScreen warning expected |
 
+- Mid/far transfer (`learning/transfer.py`, `transfer` command, SDK `transfer()`): analogy retrieval + concept-graph bonus in ranking v7, cross-field validation, cross-domain exam variants, counterfactual practice, meta-learning schema; Ark experiment mid 0/8→8/8, far 0/8→7/8, counterfactual 2/4→4/4 (small sample, preliminary).
 - Failure-to-exam (`exam from-run/list/gate`): immutable Run Bundle + exam bank + improvement gate, implemented and unit-tested locally.
