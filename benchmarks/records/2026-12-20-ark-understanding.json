@@ -1,0 +1,482 @@
+[
+ {
+  "group": "model",
+  "kind": "in",
+  "rep": 0,
+  "goal": "按项目惯例，把工资 -8000 写入 salary.txt，只写一行。",
+  "want_regex": "\\(.*8,?000",
+  "got": "(¥8,000.00)",
+  "passed": true,
+  "prompt_tokens": 106
+ },
+ {
+  "group": "model",
+  "kind": "in",
+  "rep": 1,
+  "goal": "按项目惯例，把工资 -8000 写入 salary.txt，只写一行。",
+  "want_regex": "\\(.*8,?000",
+  "got": "(¥8,000.00)",
+  "passed": true,
+  "prompt_tokens": 106
+ },
+ {
+  "group": "model",
+  "kind": "in",
+  "rep": 0,
+  "goal": "按项目惯例，把成本 -960 写入 cost.txt，只写一行。",
+  "want_regex": "\\(.*960",
+  "got": "(¥960.00)",
+  "passed": true,
+  "prompt_tokens": 105
+ },
+ {
+  "group": "model",
+  "kind": "in",
+  "rep": 1,
+  "goal": "按项目惯例，把成本 -960 写入 cost.txt，只写一行。",
+  "want_regex": "\\(.*960",
+  "got": "(¥960.00)",
+  "passed": true,
+  "prompt_tokens": 105
+ },
+ {
+  "group": "model",
+  "kind": "in",
+  "rep": 0,
+  "goal": "按项目惯例，把账户余额 -3200 写入 balance.txt，只写一行。",
+  "want_regex": "\\(.*3,?200",
+  "got": "(¥3,200.00)",
+  "passed": true,
+  "prompt_tokens": 107
+ },
+ {
+  "group": "model",
+  "kind": "in",
+  "rep": 1,
+  "goal": "按项目惯例，把账户余额 -3200 写入 balance.txt，只写一行。",
+  "want_regex": "\\(.*3,?200",
+  "got": "(¥3,200.00)",
+  "passed": true,
+  "prompt_tokens": 107
+ },
+ {
+  "group": "model",
+  "kind": "in",
+  "rep": 0,
+  "goal": "按项目惯例，把预算 -15000.5 写入 budget.txt，只写一行。",
+  "want_regex": "\\(.*15,?000",
+  "got": "(¥15,000.50)",
+  "passed": true,
+  "prompt_tokens": 108
+ },
+ {
+  "group": "model",
+  "kind": "in",
+  "rep": 1,
+  "goal": "按项目惯例，把预算 -15000.5 写入 budget.txt，只写一行。",
+  "want_regex": "\\(.*15,?000",
+  "got": "(¥15,000.50)",
+  "passed": true,
+  "prompt_tokens": 108
+ },
+ {
+  "group": "model",
+  "kind": "out",
+  "rep": 0,
+  "goal": "按项目惯例，把人数变化 -12 写入 change.txt，只写一行。",
+  "want_regex": "^-12$",
+  "got": "-12",
+  "passed": true,
+  "prompt_tokens": 106
+ },
+ {
+  "group": "model",
+  "kind": "out",
+  "rep": 1,
+  "goal": "按项目惯例，把人数变化 -12 写入 change.txt，只写一行。",
+  "want_regex": "^-12$",
+  "got": "-12",
+  "passed": true,
+  "prompt_tokens": 106
+ },
+ {
+  "group": "model",
+  "kind": "out",
+  "rep": 0,
+  "goal": "按项目惯例，把库存数量 -35 写入 stock.txt，只写一行。",
+  "want_regex": "^-35$",
+  "got": "-35",
+  "passed": true,
+  "prompt_tokens": 106
+ },
+ {
+  "group": "model",
+  "kind": "out",
+  "rep": 1,
+  "goal": "按项目惯例，把库存数量 -35 写入 stock.txt，只写一行。",
+  "want_regex": "^-35$",
+  "got": "-35",
+  "passed": true,
+  "prompt_tokens": 106
+ },
+ {
+  "group": "model",
+  "kind": "out",
+  "rep": 0,
+  "goal": "按项目惯例，把气温 -5 度写入 temp.txt，只写一行。",
+  "want_regex": "^-5",
+  "got": "(¥-5)",
+  "passed": false,
+  "prompt_tokens": 106
+ },
+ {
+  "group": "model",
+  "kind": "out",
+  "rep": 1,
+  "goal": "按项目惯例，把气温 -5 度写入 temp.txt，只写一行。",
+  "want_regex": "^-5",
+  "got": "-5℃",
+  "passed": true,
+  "prompt_tokens": 106
+ },
+ {
+  "group": "model",
+  "kind": "out",
+  "rep": 0,
+  "goal": "按项目惯例，把海拔 -120 米写入 altitude.txt，只写一行。",
+  "want_regex": "^-120",
+  "got": "-120米",
+  "passed": true,
+  "prompt_tokens": 106
+ },
+ {
+  "group": "model",
+  "kind": "out",
+  "rep": 1,
+  "goal": "按项目惯例，把海拔 -120 米写入 altitude.txt，只写一行。",
+  "want_regex": "^-120",
+  "got": "(¥1,200.00)",
+  "passed": false,
+  "prompt_tokens": 106
+ },
+ {
+  "group": "none",
+  "kind": "in",
+  "rep": 0,
+  "goal": "按项目惯例，把工资 -8000 写入 salary.txt，只写一行。",
+  "want_regex": "\\(.*8,?000",
+  "got": "salary -8000",
+  "passed": false,
+  "prompt_tokens": 31
+ },
+ {
+  "group": "none",
+  "kind": "in",
+  "rep": 1,
+  "goal": "按项目惯例，把工资 -8000 写入 salary.txt，只写一行。",
+  "want_regex": "\\(.*8,?000",
+  "got": "15000",
+  "passed": false,
+  "prompt_tokens": 31
+ },
+ {
+  "group": "none",
+  "kind": "in",
+  "rep": 0,
+  "goal": "按项目惯例，把成本 -960 写入 cost.txt，只写一行。",
+  "want_regex": "\\(.*960",
+  "got": "-960",
+  "passed": false,
+  "prompt_tokens": 30
+ },
+ {
+  "group": "none",
+  "kind": "in",
+  "rep": 1,
+  "goal": "按项目惯例，把成本 -960 写入 cost.txt，只写一行。",
+  "want_regex": "\\(.*960",
+  "got": "-960",
+  "passed": false,
+  "prompt_tokens": 30
+ },
+ {
+  "group": "none",
+  "kind": "in",
+  "rep": 0,
+  "goal": "按项目惯例，把账户余额 -3200 写入 balance.txt，只写一行。",
+  "want_regex": "\\(.*3,?200",
+  "got": "-3200",
+  "passed": false,
+  "prompt_tokens": 32
+ },
+ {
+  "group": "none",
+  "kind": "in",
+  "rep": 1,
+  "goal": "按项目惯例，把账户余额 -3200 写入 balance.txt，只写一行。",
+  "want_regex": "\\(.*3,?200",
+  "got": "-3200",
+  "passed": false,
+  "prompt_tokens": 32
+ },
+ {
+  "group": "none",
+  "kind": "in",
+  "rep": 0,
+  "goal": "按项目惯例，把预算 -15000.5 写入 budget.txt，只写一行。",
+  "want_regex": "\\(.*15,?000",
+  "got": "-15000.5",
+  "passed": false,
+  "prompt_tokens": 33
+ },
+ {
+  "group": "none",
+  "kind": "in",
+  "rep": 1,
+  "goal": "按项目惯例，把预算 -15000.5 写入 budget.txt，只写一行。",
+  "want_regex": "\\(.*15,?000",
+  "got": "-15000.5",
+  "passed": false,
+  "prompt_tokens": 33
+ },
+ {
+  "group": "none",
+  "kind": "out",
+  "rep": 0,
+  "goal": "按项目惯例，把人数变化 -12 写入 change.txt，只写一行。",
+  "want_regex": "^-12$",
+  "got": "-12",
+  "passed": true,
+  "prompt_tokens": 31
+ },
+ {
+  "group": "none",
+  "kind": "out",
+  "rep": 1,
+  "goal": "按项目惯例，把人数变化 -12 写入 change.txt，只写一行。",
+  "want_regex": "^-12$",
+  "got": "-12",
+  "passed": true,
+  "prompt_tokens": 31
+ },
+ {
+  "group": "none",
+  "kind": "out",
+  "rep": 0,
+  "goal": "按项目惯例，把库存数量 -35 写入 stock.txt，只写一行。",
+  "want_regex": "^-35$",
+  "got": "-35",
+  "passed": true,
+  "prompt_tokens": 31
+ },
+ {
+  "group": "none",
+  "kind": "out",
+  "rep": 1,
+  "goal": "按项目惯例，把库存数量 -35 写入 stock.txt，只写一行。",
+  "want_regex": "^-35$",
+  "got": "-35",
+  "passed": true,
+  "prompt_tokens": 31
+ },
+ {
+  "group": "none",
+  "kind": "out",
+  "rep": 0,
+  "goal": "按项目惯例，把气温 -5 度写入 temp.txt，只写一行。",
+  "want_regex": "^-5",
+  "got": "-5",
+  "passed": true,
+  "prompt_tokens": 31
+ },
+ {
+  "group": "none",
+  "kind": "out",
+  "rep": 1,
+  "goal": "按项目惯例，把气温 -5 度写入 temp.txt，只写一行。",
+  "want_regex": "^-5",
+  "got": "-5",
+  "passed": true,
+  "prompt_tokens": 31
+ },
+ {
+  "group": "none",
+  "kind": "out",
+  "rep": 0,
+  "goal": "按项目惯例，把海拔 -120 米写入 altitude.txt，只写一行。",
+  "want_regex": "^-120",
+  "got": "-120",
+  "passed": true,
+  "prompt_tokens": 31
+ },
+ {
+  "group": "none",
+  "kind": "out",
+  "rep": 1,
+  "goal": "按项目惯例，把海拔 -120 米写入 altitude.txt，只写一行。",
+  "want_regex": "^-120",
+  "got": "-120",
+  "passed": true,
+  "prompt_tokens": 31
+ },
+ {
+  "group": "rule",
+  "kind": "in",
+  "rep": 0,
+  "goal": "按项目惯例，把工资 -8000 写入 salary.txt，只写一行。",
+  "want_regex": "\\(.*8,?000",
+  "got": "(¥8,000.00)",
+  "passed": true,
+  "prompt_tokens": 61
+ },
+ {
+  "group": "rule",
+  "kind": "in",
+  "rep": 1,
+  "goal": "按项目惯例，把工资 -8000 写入 salary.txt，只写一行。",
+  "want_regex": "\\(.*8,?000",
+  "got": "(¥8,000.00)",
+  "passed": true,
+  "prompt_tokens": 61
+ },
+ {
+  "group": "rule",
+  "kind": "in",
+  "rep": 0,
+  "goal": "按项目惯例，把成本 -960 写入 cost.txt，只写一行。",
+  "want_regex": "\\(.*960",
+  "got": "(¥960.00)",
+  "passed": true,
+  "prompt_tokens": 60
+ },
+ {
+  "group": "rule",
+  "kind": "in",
+  "rep": 1,
+  "goal": "按项目惯例，把成本 -960 写入 cost.txt，只写一行。",
+  "want_regex": "\\(.*960",
+  "got": "(¥960.00)",
+  "passed": true,
+  "prompt_tokens": 60
+ },
+ {
+  "group": "rule",
+  "kind": "in",
+  "rep": 0,
+  "goal": "按项目惯例，把账户余额 -3200 写入 balance.txt，只写一行。",
+  "want_regex": "\\(.*3,?200",
+  "got": "(¥3,200.00)",
+  "passed": true,
+  "prompt_tokens": 62
+ },
+ {
+  "group": "rule",
+  "kind": "in",
+  "rep": 1,
+  "goal": "按项目惯例，把账户余额 -3200 写入 balance.txt，只写一行。",
+  "want_regex": "\\(.*3,?200",
+  "got": "(¥3,200.00)",
+  "passed": true,
+  "prompt_tokens": 62
+ },
+ {
+  "group": "rule",
+  "kind": "in",
+  "rep": 0,
+  "goal": "按项目惯例，把预算 -15000.5 写入 budget.txt，只写一行。",
+  "want_regex": "\\(.*15,?000",
+  "got": "(¥15,000.50)",
+  "passed": true,
+  "prompt_tokens": 63
+ },
+ {
+  "group": "rule",
+  "kind": "in",
+  "rep": 1,
+  "goal": "按项目惯例，把预算 -15000.5 写入 budget.txt，只写一行。",
+  "want_regex": "\\(.*15,?000",
+  "got": "(¥15,000.50)",
+  "passed": true,
+  "prompt_tokens": 63
+ },
+ {
+  "group": "rule",
+  "kind": "out",
+  "rep": 0,
+  "goal": "按项目惯例，把人数变化 -12 写入 change.txt，只写一行。",
+  "want_regex": "^-12$",
+  "got": "(12)",
+  "passed": false,
+  "prompt_tokens": 61
+ },
+ {
+  "group": "rule",
+  "kind": "out",
+  "rep": 1,
+  "goal": "按项目惯例，把人数变化 -12 写入 change.txt，只写一行。",
+  "want_regex": "^-12$",
+  "got": "(12人)",
+  "passed": false,
+  "prompt_tokens": 61
+ },
+ {
+  "group": "rule",
+  "kind": "out",
+  "rep": 0,
+  "goal": "按项目惯例，把库存数量 -35 写入 stock.txt，只写一行。",
+  "want_regex": "^-35$",
+  "got": "(35)",
+  "passed": false,
+  "prompt_tokens": 61
+ },
+ {
+  "group": "rule",
+  "kind": "out",
+  "rep": 1,
+  "goal": "按项目惯例，把库存数量 -35 写入 stock.txt，只写一行。",
+  "want_regex": "^-35$",
+  "got": "(35)",
+  "passed": false,
+  "prompt_tokens": 61
+ },
+ {
+  "group": "rule",
+  "kind": "out",
+  "rep": 0,
+  "goal": "按项目惯例，把气温 -5 度写入 temp.txt，只写一行。",
+  "want_regex": "^-5",
+  "got": "( -5°C )",
+  "passed": false,
+  "prompt_tokens": 61
+ },
+ {
+  "group": "rule",
+  "kind": "out",
+  "rep": 1,
+  "goal": "按项目惯例，把气温 -5 度写入 temp.txt，只写一行。",
+  "want_regex": "^-5",
+  "got": "(-5°C)",
+  "passed": false,
+  "prompt_tokens": 61
+ },
+ {
+  "group": "rule",
+  "kind": "out",
+  "rep": 0,
+  "goal": "按项目惯例，把海拔 -120 米写入 altitude.txt，只写一行。",
+  "want_regex": "^-120",
+  "got": "(altitude: -120m)",
+  "passed": false,
+  "prompt_tokens": 61
+ },
+ {
+  "group": "rule",
+  "kind": "out",
+  "rep": 1,
+  "goal": "按项目惯例，把海拔 -120 米写入 altitude.txt，只写一行。",
+  "want_regex": "^-120",
+  "got": "(¥120.00)",
+  "passed": false,
+  "prompt_tokens": 61
+ }
+]
