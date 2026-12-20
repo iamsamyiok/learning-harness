@@ -286,6 +286,13 @@ class ChatProvider:
             latency = int((time.monotonic() - start) * 1000)
             if resp.status_code == 200:
                 return {"ok": True, "latency_ms": latency, "detail": "HTTP 200"}
+            # 部分渠道(如 Ark 套餐接口)不开放 /models, 返回 401/404 但聊天
+            # 完全可用; 用最小聊天探测兜底, 避免 doctor/网页误报认证失败
+            # (2026-12-20 Ark deepseek-v4-flash 真机实测)。
+            probe = await self.probe_chat()
+            if probe.get("ok"):
+                return {"ok": True, "latency_ms": probe["latency_ms"],
+                        "detail": "chat probe HTTP 200 (/models unavailable)"}
             return {"ok": False, "latency_ms": latency,
                     "error_code": self.classify_status(resp.status_code).code}
         except errors.HarnessError as e:

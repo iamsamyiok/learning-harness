@@ -234,12 +234,13 @@ def test_selective_retrieval_top_k_and_budget(cfg):
     h = Harness(cfg)
     for i in range(8):
         _seed_memory(h, f"mem_{i}", f"写文件经验 {i}",
-                     "写入文件前确认目录结构 " + "x" * 50,
+                     f"写入文件前确认目录结构 经验{i} " + chr(97+i) * 50,
                      {"task_types": ["file_task"], "tools": ["workspace.write_file"]})
     retriever = Retriever(h.memory, h.retrieval_logs, min_relevance=0.34, top_k=3)
     out = retriever.retrieve("创建文件并写入内容", task_type="file_task", run_id="run_y")
-    assert len(out["injected"]) == 3
-    assert sum(1 for s in out["skipped"] if s["reason"] == "top_k") == 5
+    # 8 条近重复记忆只注入 1 条(2026-12-20 Ark 真机去重), 其余记 duplicate
+    assert len(out["injected"]) == 1
+    assert sum(1 for s in out["skipped"] if s["reason"] == "duplicate") == 7
     out = retriever.retrieve("创建文件并写入内容", task_type="file_task",
                              budget_chars=10, run_id="run_z")
     assert out["injected"] == []
