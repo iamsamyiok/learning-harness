@@ -334,6 +334,45 @@ class Harness:
             else:
                 recorder("run.zero_tool_guard", {"action": "still_zero"})
                 result = {**result, "zero_tool_flag": "NO_TOOL_CALLS"}
+        # 错误教训修复重试闭环(2026-12-20 库存实测): 执行层退化(parse_degraded,
+        # 工具调用刷屏/格式崩坏导致文件没写出)却 status=done → 带失败教训重试一次。
+        # 只限执行层失败, 内容写错不重试, 免污染 benchmark 配对判定。
+        pre_eval = (AcceptanceCriteria(acceptance).evaluate(result, workspace)
+                    if acceptance and result.get("status") == "done" else {})
+        if (acceptance and getattr(self.cfg, "repair_retry", True) and not freeze_memory
+                and result.get("status") == "done" and _needs_tools(acceptance)
+                and (result.get("parse_degraded")
+                     or (result.get("tool_calls") and pre_eval.get("passed") is False))):
+            failed = "; ".join(c.get("detail", c.get("name", ""))
+                                for c in pre_eval.get("checks", []) if not c.get("passed"))
+            recorder("run.repair_retry", {"action": "retry_with_lesson", "failed": failed[:200]})
+            lesson = {"role": "user", "content":
+                      "[framework] 上一次尝试失败教训: 验收未通过"
+                      + (f"({failed})" if failed else "(工具调用退化成重复文本/格式崩坏, 产物没写出)")
+                      + "。请对照任务要求与已学惯例的适用边界重新检查: 惯例只在它声明的"
+                      "范围内适用, 范围外保留原始写法。验收是确定性的: 你认为应通过不算通过, "
+                      "必须实际修改产物使失败项通过, 不得宣称无需修改; 直接修正产物, "
+                      "不要重新调研无关文件。这次每条回复只输出一个 JSON 行动对象"
+                      "(type=tool_call/final), 不要解释文字, 不要重复同一调用, "
+                      "用工具修正产物后再 final(改已有文件用 workspace.edit, 不要覆盖写)。"}
+            try:
+                retried = await orchestrator.run(goal, initial_messages=initial + [lesson],
+                                                 cancel_check=lambda: self._cancel_flags.get(rid, False),
+                                                 confirm_fn=confirm_fn)
+            except errors.HarnessError as e:
+                recorder("run.failed", {"code": e.code, "message_safe": e.message_safe})
+                retried = {"status": "error", "reply": f"运行失败: {e.message_safe}",
+                           "error_code": e.code, "artifacts": [], "turns": 0,
+                           "tool_calls": 0, "model_calls": 0}
+            retried_eval = AcceptanceCriteria(acceptance).evaluate(retried, workspace)
+            if (retried.get("tool_calls") and not retried.get("parse_degraded")
+                    and retried_eval.get("passed") is True):
+                recorder("run.repair_retry", {"action": "recovered",
+                                              "tool_calls": retried.get("tool_calls")})
+                result = {**retried, "repair_recovered": True}
+            else:
+                recorder("run.repair_retry", {"action": "still_failed"})
+                result = {**result, "repair_flag": "REPAIR_FAILED"}
         return await self._finish(rid, goal, result, acceptance, workspace, retrieval, learn,
                                   recorder, started, path, task_type=task_type or "",
                                   freeze_memory=freeze_memory)
@@ -419,7 +458,9 @@ class Harness:
         for s in retrieval.get("skipped") or []:
             skipped[s.get("reason", "?")] = skipped.get(s.get("reason", "?"), 0) + 1
         # R6 零工具防御的标记透传到最终输出(诊断可见)
-        guard = {k: result[k] for k in ("zero_tool_recovered", "zero_tool_flag") if k in result}
+        guard = {k: result[k] for k in ("zero_tool_recovered", "zero_tool_flag",
+                                        "parse_degraded", "repair_recovered", "repair_flag")
+                 if k in result}
         return {"run_id": rid, "status": result["status"], "error_code": result.get("error_code", ""),
                 "reply": result.get("reply", ""), "question": result.get("question", ""),
                 "artifacts": result.get("artifacts", []), "turns": result.get("turns", 0),

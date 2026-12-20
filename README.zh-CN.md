@@ -318,6 +318,8 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 |---|---|---|
 | `approval_policy` | `dangerous` | `dangerous` · `all` · `yolo` |
 | `max_turns` / `max_tool_calls` | 50 / 100 | 单次运行的预算 |
+| `max_run_tokens` | 80000 | 单次运行 token 上限(修复重试累计计算, 0=不限) |
+| `repair_retry` | true | 宣称完成但验收未过时, 带失败项教训修复重试一次 |
 | `run_timeout_s` / `tool_timeout_s` | 1800 / 120 | 墙钟时限 |
 | `reflection_enabled` / `reflection_max_calls` | true / 3 | 运行后的反思 |
 | `memory_budget_chars` | 3000 | 单次运行最多注入的记忆字符数 |

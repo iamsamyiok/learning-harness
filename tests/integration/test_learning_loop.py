@@ -83,13 +83,14 @@ async def test_bad_output_is_corrected_once_then_fails_closed(cfg):
     assert types(log).count("action.rejected") == 1
     assert len(orch.provider.calls[1]) == len(orch.provider.calls[0]) + 2   # 原样保留坏输出 + 一条纠正请求
     assert "JSON" in orch.provider.calls[1][-1]["content"]
-    orch2, log2, _ = make_orch(cfg, ["bad", "still bad", final("never reached")])
+    orch2, log2, _ = make_orch(cfg, ["bad", "still bad", "bad again", final("never reached")])
     out2 = await orch2.run("x")
-    # W2(2026-12-13): 连续解析失败 → 优雅降级为纯文本回复(不再硬报错)
-    assert out2["status"] == "done" and "still bad" in out2["reply"]
-    assert types(log2).count("action.rejected") == 1
+    # W2 + 2026-12-20: 格式纠正两次后仍失败 → 降级为纯文本回复并打 parse_degraded 标记
+    assert out2["status"] == "done" and "bad again" in out2["reply"]
+    assert out2.get("parse_degraded") is True
+    assert types(log2).count("action.rejected") == 2
     assert "action.parse_degraded" in types(log2)
-    assert len(orch2.provider.calls) == 2                                    # 第二次出错后降级
+    assert len(orch2.provider.calls) == 3                                    # 两次纠正后降级
 
 
 # ── 学习闭环 ──

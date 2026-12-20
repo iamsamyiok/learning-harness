@@ -258,8 +258,8 @@ def test_cli_reports_model_errors_without_leaking_key_and_exits_nonzero(lh):
     srv.script += [FINAL]
     p = run("run", "hello", "--no-learn", "--json", check=False)
     assert p.returncode == 0
-    # W2(2026-12-13): 模型连续两次输出非法内容 → 优雅降级为纯文本回复(不硬报错)
-    srv.script += ["garbage", "still garbage"]
+    # W2 + 2026-12-20: 模型连续三次输出非法内容(两次纠正后) → 优雅降级为纯文本回复
+    srv.script += ["garbage", "more garbage", "still garbage"]
     p = run("run", "hello again", "--no-learn", check=False)
     assert p.returncode == 0 and "still garbage" in p.stdout   # 降级但给出回复
     assert "unit-test-key" not in p.stdout + p.stderr
