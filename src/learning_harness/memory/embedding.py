@@ -18,7 +18,7 @@ import re
 from functools import lru_cache
 
 from ..core.config import api_key_header_safe, sanitize_api_key
-from .retriever import tokens
+from .retriever import concept_tokens, tokens
 
 _DIM = 256
 
@@ -26,6 +26,9 @@ _DIM = 256
 def _features(text: str) -> list[str]:
     text = (text or "").lower()
     feats = list(tokens(text))
+    # 概念特征加权: 同义改写(欠款/赤字→money)靠概念对齐, 补哈希词项盲区
+    for cid in concept_tokens(text):
+        feats.extend([f"concept:{cid}"] * 3)
     compact = re.sub(r"\s+", "", text)
     for n in (3, 4):
         feats.extend(compact[i:i + n] for i in range(max(0, len(compact) - n + 1)))
@@ -150,6 +153,8 @@ SILICONFLOW_API_KEY_ENV = "SILICONFLOW_API_KEY"
 SILICONFLOW_DEFAULT_MODEL = "BAAI/bge-m3"
 SILICONFLOW_DEFAULT_BASE_URL = "https://api.siliconflow.cn/v1"
 SILICONFLOW_DEFAULT_TIMEOUT_S = 10.0
+_SF_CACHE: dict = {}
+_SF_LAST: dict = {"ok": None, "detail": "not probed"}
 
 
 def siliconflow_endpoint(base_url: str | None = None) -> str:
@@ -167,41 +172,79 @@ def siliconflow_embed(texts: list[str],
                       ) -> list[list[float]] | None:
     """批量取远程向量; 任何失败返回 None(调用方回退哈希), 不抛错。
 
-    一次请求带全部文本(query+候选, 检索侧已限 top-50)。
-    异常信息一律吞掉: httpx 异常可能带请求头, 不能让 key 进日志。
+    一次请求带全部文本。瞬时网络/5xx 重试一次, 401/403 不重试(重连
+    有效 key 才有意义)。成功结果进程内缓存, 同批文本不重复花额度。
+    异常一律吞掉且只记状态码类别: httpx 异常可能带请求头, key 不进日志。
     """
     if not texts:
         return []
+    cache_key = (model, base_url or "", tuple(texts))
+    if cache_key in _SF_CACHE:
+        return [list(v) for v in _SF_CACHE[cache_key]]
     api_key = sanitize_api_key(os.environ.get(SILICONFLOW_API_KEY_ENV, ""))
     if not api_key or not api_key_header_safe(api_key):
-        return None  # 坏 key 直接回退哈希, 不让 header 编码错误冒泡
-    try:
-        import httpx
-        resp = httpx.post(
-            siliconflow_endpoint(base_url),
-            json={"model": model or SILICONFLOW_DEFAULT_MODEL,
-                  "input": [t or "" for t in texts],
-                  "encoding_format": "float"},
-            headers={"Authorization": f"Bearer {api_key}",
-                     "Content-Type": "application/json"},
-            timeout=max(0.1, float(timeout_s or SILICONFLOW_DEFAULT_TIMEOUT_S)),
-        )
-        resp.raise_for_status()
-        data = resp.json().get("data")
-        if not isinstance(data, list) or len(data) != len(texts):
-            return None
-        # 响应可能乱序, 按 index 还原; index 缺失时按原顺序
-        ordered = sorted(data, key=lambda d: d.get("index", 0)
-                         if isinstance(d, dict) else 0)
-        vecs = [[float(x) for x in d["embedding"]] for d in ordered]
-    except Exception:
+        _SF_LAST.update(ok=False, detail="no usable key")
         return None
+    vecs = None
+    for attempt in range(2):
+        try:
+            import httpx
+            resp = httpx.post(
+                siliconflow_endpoint(base_url),
+                json={"model": model or SILICONFLOW_DEFAULT_MODEL,
+                      "input": [t or "" for t in texts],
+                      "encoding_format": "float"},
+                headers={"Authorization": f"Bearer {api_key}",
+                         "Content-Type": "application/json"},
+                timeout=max(0.1, float(timeout_s or SILICONFLOW_DEFAULT_TIMEOUT_S)),
+            )
+            if resp.status_code in (401, 403):
+                _SF_LAST.update(ok=False, detail=f"auth rejected HTTP {resp.status_code}")
+                return None
+            if resp.status_code >= 500 and attempt == 0:
+                continue
+            resp.raise_for_status()
+            data = resp.json().get("data")
+            if not isinstance(data, list) or len(data) != len(texts):
+                _SF_LAST.update(ok=False, detail="bad response shape")
+                return None
+            ordered = sorted(data, key=lambda d: d.get("index", 0)
+                             if isinstance(d, dict) else 0)
+            vecs = [[float(x) for x in d["embedding"]] for d in ordered]
+            break
+        except Exception as e:
+            if attempt == 0 and type(e).__name__ in (
+                    "ConnectError", "ConnectTimeout", "ReadTimeout", "PoolTimeout"):
+                continue
+            _SF_LAST.update(ok=False, detail=type(e).__name__)
+            return None
     if not vecs or not vecs[0]:
         return None
     dim = len(vecs[0])
     if any(len(v) != dim or not all(math.isfinite(x) for x in v) for v in vecs):
+        _SF_LAST.update(ok=False, detail="bad vector shape")
         return None
+    if len(_SF_CACHE) > 512:
+        _SF_CACHE.clear()
+    _SF_CACHE[cache_key] = [list(v) for v in vecs]
+    _SF_LAST.update(ok=True, detail=f"ok dim={dim}")
     return vecs
+
+
+def embedding_status(mode: str = "hash") -> dict:
+    """嵌入通道状态(doctor/health 用): 不回显 key, 只报可用性与回退。"""
+    mode = (mode or "hash").lower()
+    if mode == "siliconflow":
+        has_key = bool(sanitize_api_key(os.environ.get(SILICONFLOW_API_KEY_ENV, "")))
+        return {"mode": mode, "key_configured": has_key,
+                "last_probe": dict(_SF_LAST),
+                "fallback": "hash",
+                "hint": "" if has_key else "未配置 SILICONFLOW_API_KEY, 实际使用本地哈希"}
+    if mode == "semantic":
+        return {"mode": mode, "model": _SEMANTIC_MODEL,
+                "loaded": _semantic_model is not None,
+                "failed": _semantic_failed, "fallback": "hash"}
+    return {"mode": mode, "fallback": "none" if mode == "hash" else "hash"}
 
 
 def siliconflow_scores(query: str, documents: list[str],

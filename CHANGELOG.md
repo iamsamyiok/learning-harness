@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-20
+
+### Added
+
+- **Maturity hardening**: bilingual concept table expanded with paraphrase synonyms (欠款/赤字/亏空→money, 交货日子→date, 不进位→decimal, …) and hash embedding now carries weighted concept features, so synonym-worded goals align with convention memories without a remote model; SiliconFlow embedding gains one retry on transient network/5xx (401/403 not retried), an in-process result cache, and `embedding_status()`; `doctor` reports the memory-retrieval mode and hash fallback in plain language. SiliconFlow live API still unverified (no valid key connected; earlier probe returned 401) — code path is mock-tested and fails closed to hash.
+- **Expanded multi-type experiment** (Ark deepseek-v4-flash, 5 domains x 10 unseen tasks x 2 reps = 20/domain/group, teach-once injection vs no memory): code style 0/20 to 20/20, writing 0/20 to 20/20, troubleshooting 0/20 to 20/20, workflow 3/20 to 20/20, data format 0/20 to 19/20; retention probe after 20 interference tasks 4/4 in all five domains (same-session short interval + decay simulation, not real weeks-long retention). AMD Hy4-flash arm aborted on HTTP 429 rate limiting and discarded, so the dual-model claim for this expanded set is still pending a low-concurrency rerun. Record: `benchmarks/records/2026-12-20-general-expanded-dual-model.json`.
+- **Windows install guide** (`docs/windows.md`): pip route, PATH/Key-paste pitfalls, plain-language troubleshooting table; the web-UI launcher bat no longer double-opens the page now that `serve` auto-opens it.
+
 ## [0.11.0] - 2026-12-20
 
 ### Added
