@@ -25,8 +25,9 @@ def test_registry_includes_shell_run(tmp_path):
 
 
 def test_policy_dangerous_requires_approval(tmp_path):
+    # 0.14.1 工作文件夹信任区: 区内命令默认放行不弹确认
     d = _policy(tmp_path, "dangerous").decide("shell.run", {"command": "echo hi"})
-    assert d.decision == "approval_required"
+    assert d.decision == "allow"
 
 
 def test_policy_all_requires_approval(tmp_path):

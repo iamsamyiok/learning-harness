@@ -32,7 +32,8 @@ RULES
 3. Use only the tools listed below, with exactly the argument names and types given.
 4. If a tool is refused or fails, do not repeat the same call; change approach or finish.
 5. When the task is done, reply with {"type":"final", ...} stating what was done and where.
-6. Be economical: do not read files unrelated to the task or re-verify conventions from old outputs when the task/memory already states them. Once you have the needed data, write the artifact directly.
+6. Showing files to the user: after you write or edit a file (HTML, image, text), the chat UI automatically shows a clickable preview link that opens it in a new browser tab. NEVER start a web server (http.server, uvicorn, npm run dev, ...) to "open" a page — such long-running commands are blocked and hang the task. NEVER claim there is no browser or that you cannot open the page. Just write the file and tell the user to click the preview link below your reply.
+7. Be economical: do not read files unrelated to the task or re-verify conventions from old outputs when the task/memory already states them. Once you have the needed data, write the artifact directly.
 
 TOOLS
 """
@@ -349,6 +350,8 @@ class Orchestrator:
                     args["overwrite"] = True
             else:
                 self.on_event("permission.checked", {"tool": name, "decision": "allow"})
+                if decision.needs_overwrite:
+                    args["overwrite"] = True
 
             if call_key in uncertain_calls:  # §22: 不确定副作用不自动重放
                 self.on_event("tool.replay_blocked", {"tool": name, "call_key": call_key})
@@ -387,8 +390,10 @@ class Orchestrator:
                 "tool": name, "call_key": call_key, "elapsed_ms": int((time.monotonic() - started) * 1000),
                 "result_summary": out[:300]})
             self._run_hook("post_tool", {"tool": name, "status": status})
-            if name == "workspace.write_file" and status == "succeeded":
-                artifacts.append(str(args.get("path")))
+            if name in ("workspace.write_file", "workspace.edit") and status == "succeeded":
+                p = str(args.get("path"))
+                if p not in artifacts:
+                    artifacts.append(p)
 
             sig = json.dumps([name, args, out], ensure_ascii=False, sort_keys=True)
             stall_streak = stall_streak + 1 if sig == last_call_sig else 1

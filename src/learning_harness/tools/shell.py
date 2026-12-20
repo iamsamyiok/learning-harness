@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
 
 from .workspace import tool, resolve_in_workspace
@@ -61,6 +62,19 @@ def _clip(text: str) -> str:
     return text
 
 
+_LONG_RUNNING = [
+    (r"http\.server|SimpleHTTPServer", "起网页服务器"),
+    (r"\buvicorn\b|\bgunicorn\b|flask\s+run|django.*runserver", "起网页服务器"),
+    (r"\b(npm|yarn|pnpm)\s+(run\s+)?(dev|start|serve)\b|\bvite\b|next\s+dev", "起开发服务器"),
+    (r"tail\s+-[a-z]*f|\bwatch\s|ping\s+-t|while\s+(true|:)", "长驻不退出"),
+]
+
+def _long_running_reason(command: str) -> str:
+    for pat, label in _LONG_RUNNING:
+        if re.search(pat, command, re.I):
+            return label
+    return ""
+
 @tool("shell.run",
       "在工作区目录执行一条 shell 命令(cmd/POSIX), 返回退出码与输出。用于通用任务(构建、"
       "脚本、查询系统信息等)。风险最高: 每次执行都需人工批准(除非所在环境为 yolo); "
@@ -69,28 +83,66 @@ def _clip(text: str) -> str:
       risk="high", side_effects=True, approval="always", idempotent=False)
 def run(workspace_root: str, args: dict) -> str:
     command = str(args["command"])
+    reason = _long_running_reason(command)
+    if reason:
+        # 0.14.1: 长驻命令会卡死任务(用户实测 http.server 卡 138 秒)。
+        # 打开网页不需要起服务器: 界面会自动给生成文件预览链接。
+        try:
+            from ..core.logsys import log_event
+            log_event("tool", "WARN", f"拦截长驻命令({reason}): {command[:120]}",
+                      code="SHELL_LONG_RUNNING_BLOCKED")
+        except Exception:
+            pass
+        from .workspace import ToolError
+        raise ToolError(
+            f"这个命令会{reason}、一直不退出, 已拦截, 没有执行。"
+            "想让用户看生成的网页/文件不用起服务器: 文件写好后界面会自动给出"
+            "可点击的预览链接, 你在回复里告诉用户点链接打开即可。"
+            "也不要声称没有浏览器打不开。")
     timeout_s = max(1, min(int(args.get("timeout_s", DEFAULT_TIMEOUT)), MAX_TIMEOUT))
     cwd = workspace_root
     if args.get("subdir"):
         cwd = str(resolve_in_workspace(workspace_root, args["subdir"], must_exist=True))
 
     timed_out = False
+    popen_kw = {}
+    if os.name == "posix":
+        popen_kw["start_new_session"] = True  # 独立进程组, 超时整组终止不残留
+    elif os.name == "nt":
+        popen_kw["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    proc = subprocess.Popen(command, shell=True, cwd=cwd, env=_child_env(),
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding="utf-8", errors="replace", **popen_kw)
     try:
-        proc = subprocess.run(command, shell=True, cwd=cwd, env=_child_env(),
-                              capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=timeout_s)
-        exit_code, out, err = proc.returncode, proc.stdout or "", proc.stderr or ""
-    except subprocess.TimeoutExpired as e:
+        out, err = proc.communicate(timeout=timeout_s)
+        exit_code = proc.returncode
+    except subprocess.TimeoutExpired:
         timed_out = True
         exit_code = -1
+        try:
+            if os.name == "posix":
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            else:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                               capture_output=True, timeout=10)
+        except Exception:
+            proc.kill()
+        try:
+            out, err = proc.communicate(timeout=10)
+        except Exception:
+            out, err = "", ""
+        try:
+            from ..core.logsys import log_event
+            log_event("tool", "WARN",
+                      f"命令超时 {timeout_s}s 已终止整个进程组: {command[:120]}",
+                      code="SHELL_TIMEOUT")
+        except Exception:
+            pass
+    out, err = out or "", err or ""
 
-        def _s(x):
-            if x is None:
-                return ""
-            return x.decode(errors="replace") if isinstance(x, bytes) else str(x)
-        out, err = _s(e.stdout), _s(e.stderr)
-
-    parts = [f"[shell exit code: {exit_code}" + (" · 超时已自动终止]" if timed_out else "]")]
+    parts = [f"[shell exit code: {exit_code}" + (
+        f" · 超时已自动终止(命令超过 {timeout_s} 秒没结束, 没有残留进程)。"
+        "如果它是在起服务器/长驻运行, 不要再试: 生成文件界面会自动给预览链接]" if timed_out else "]")]
     if out.strip():
         parts.append("[stdout]\n" + _clip(out.strip()))
     if err.strip():

@@ -619,6 +619,7 @@ class Harness:
                                   meta={"passed": out.get("passed"),
                                         "memory_used": [u["title"] for u in used],
                                         "tools_used": out.get("tools_used", []),
+                                        "artifacts": out.get("artifacts", []),
                                         "reflection": out.get("reflection", {})})
         # 失败转考题(沿用 exam 机制): 有检查标准且没通过时自动生成
         if acceptance and out.get("passed") is False and out.get("run_id"):

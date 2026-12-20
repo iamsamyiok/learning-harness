@@ -38,7 +38,7 @@ async def test_loop_runs_tools_then_final(cfg):
     assert "<untrusted_data>" in _join(orch.provider.calls[1])
 
 
-async def test_overwrite_needs_approval_and_refusal_keeps_file(cfg):
+async def test_overwrite_in_workspace_trusted_no_approval(cfg):
     ws = Path(cfg.resolved_workspace())
     ws.mkdir(parents=True, exist_ok=True)
     (ws / "a.txt").write_text("old", encoding="utf-8")
@@ -47,9 +47,10 @@ async def test_overwrite_needs_approval_and_refusal_keeps_file(cfg):
                                              overwrite=True), final("ok")],
                              confirm_fn=lambda kind, q: next(answers) if kind == "approval" else None)
     out = await orch.run("overwrite a.txt")
-    assert (ws / "a.txt").read_text(encoding="utf-8") == "old"      # 你拒绝 → 文件原样
-    assert "approval.requested" in types(log) and "tool.execution_started" not in types(log)
-    assert out["tool_calls"] == 0
+    # 0.14.1 信任区: 工作文件夹内覆盖默认放行, 不弹确认(改前备份)
+    assert (ws / "a.txt").read_text(encoding="utf-8") == "new"
+    assert "approval.requested" not in types(log)
+    assert out["tool_calls"] == 1
 
 
 async def test_turn_budget_stops_an_endless_loop(cfg):

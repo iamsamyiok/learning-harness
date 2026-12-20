@@ -1,4 +1,4 @@
-﻿import asyncio
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -22,7 +22,8 @@ def test_auto_approval(cfg):
     cfg.autonomy = "auto"
     text, events = overwrite(cfg)
     assert text == "new"
-    assert events.count("approval.auto_approved") == 1
+    # 0.14.1 信任区: 区内覆盖直接放行, 不走审批
+    assert "approval.auto_approved" not in events
 
 
 def test_review_default(cfg):
@@ -34,8 +35,8 @@ def test_review_default(cfg):
     with pytest.raises(ValueError):
         HarnessConfig(learning_mode="automatic")
     text, events = overwrite(cfg)
-    assert text == "old" and "approval.auto_approved" not in events
-    assert "approval.decided" in events
+    # 0.14.1 信任区: 区内覆盖默认放行(备份), review 也不弹确认
+    assert text == "new" and "approval.decided" not in events
     h = Harness(cfg)
     # 无确定性验收结论的候选被合同自动拒绝, 不进待审队列
     out = ProposalService(h.proposals, h.memory, {"run"}).submit(batch(), "r")[0]
