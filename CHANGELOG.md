@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-20
+
+### Added
+
+- **General (multi-type) learning** (`learning/general.py`, `learning-harness general --rule <text>`, SDK `general()`): five learning domains (code style / writing preference / troubleshooting / workflow habit / data format) unified onto the existing five memory types and one retrieval ranking (domain tag on proposals at store time, same-domain retrieval bonus, ranking v8); cross-type transfer via shared principles (naming / ordering / check-first / explicit marker) generating analogy tasks in other domains; long-term retention via spaced repetition (verified successes extend effective half-life up to 4x, regressions shorten it, next-review intervals 1/3/7/16/35/75 days). All generated items still go through the automatic contract.
+- **Ark deepseek-v4-flash multi-type experiment** (5 domains x 2 unseen tasks x 2 reps, teach-once arbitrary convention injected as contract memory vs no memory): code style 0/4 to 4/4, writing 0/4 to 4/4, troubleshooting 1/4 to 4/4, workflow 0/4 to 4/4, data format 0/4 to 3/4. Multi-type learning preliminary; small sample, single model, direct injection — does not prove general reasoning or long-term retention. Record: `benchmarks/records/2026-12-20-ark-general-learning.json`.
+
 ## [0.10.1] - 2026-12-20
 
 ### Fixed

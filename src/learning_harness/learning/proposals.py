@@ -261,6 +261,8 @@ class ProposalService:
         # 理解层: 候选落盘前附因果结构(规则/原因/边界), 缺层标记不编造
         from .understanding import enrich_candidate
         raw = enrich_candidate(raw)
+        from .general import tag_candidate
+        raw = tag_candidate(raw)
         payload = {k: v for k, v in raw.items() if k not in ("steps",)}
         from ..memory.typing import canonical_type
         payload["memory_type"] = canonical_type(raw.get("type"))

@@ -62,6 +62,7 @@ learning-harness 建立在一个更严格的主张上：**Agent 学到的每一�
  你:   learning-harness benchmark --tasks benchmarks/benchmark_tasks.json --runs 5
 learning-harness transfer --rule "<规则>"  # 中/远迁移工具箱: 概念图/跨字段验证/跨域考题变体/反事实练习/元学习
 learning-harness understand --rule "<规则>"  # 理解层: 因果结构(规则/原因/边界)/自考题/概念重构/主动求知探索
+- `learning-harness general --rule "<规则>"` — 通用学习: 五类学习域(代码风格/写作/排查/流程/数据格式)覆盖、跨类型迁移任务、长期保留复习计划(JSON)。
 learning-harness exam from-run <run_id>  # 失败运行一键转考题; 下一轮改进前 exam gate --results r.json 必须全过
         ──► 配对实验 + 不夸大结论的报告
 ```

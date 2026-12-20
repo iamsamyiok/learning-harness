@@ -125,6 +125,10 @@ def decay_factor(item: dict, now: datetime.datetime | None = None) -> float:
     now = now or datetime.datetime.now(datetime.timezone.utc)
     age_days = max(0.0, (now - dt).total_seconds() / 86400.0)
     half = policy_for(item=item)["decay_half_life_days"]
+    # 通用学习长期保留: 已验证成功延展半衰期(间隔重复), 回归缩短
+    from ..learning.general import effective_half_life
+    half = effective_half_life(half, int(item.get("verified_outcomes") or 0),
+                               int(item.get("regression_count") or 0))
     return round(math.pow(0.5, age_days / half), 4)
 
 

@@ -87,6 +87,7 @@ learning-harness dashboard --html dashboard.html
 learning-harness health                      # learning-health metrics JSON (admission rate, rejection reasons, utility)
 learning-harness transfer --rule "<rule>"   # mid/far transfer: analogy retrieval, concept graph, cross-field validation, cross-domain exam variants, counterfactual practice, meta-learning schema
 learning-harness understand --rule "<rule>"   # understanding layer: causal memory (rule/reason/boundary), self-exam loop, concept restructuring, prediction verdict, uncertainty exploration
+learning-harness general --rule <text>  # general learning domains/coverage/cross-type transfer/retention JSON
 learning-harness curriculum --out curriculum.json --max-tasks 8   # practice curriculum from failure patterns
 learning-harness memory --json --lang en     # machine-readable output, English core UI (also proposals/runs --json)
 learning-harness abstract --supersede      # merge related memories into a general rule via the contract (omit --supersede to keep members)

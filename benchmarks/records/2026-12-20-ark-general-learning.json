@@ -1,0 +1,235 @@
+{
+ "model": "ark deepseek-v4-flash",
+ "date": "2026-12-20",
+ "design": "5 domains x2 unseen tasks x2 reps, teach-once injected vs no memory",
+ "results": {
+  "code_style": {
+   "baseline": [
+    0,
+    4
+   ],
+   "candidate": [
+    4,
+    4
+   ]
+  },
+  "writing": {
+   "baseline": [
+    0,
+    4
+   ],
+   "candidate": [
+    4,
+    4
+   ]
+  },
+  "troubleshooting": {
+   "baseline": [
+    1,
+    4
+   ],
+   "candidate": [
+    4,
+    4
+   ]
+  },
+  "workflow": {
+   "baseline": [
+    0,
+    4
+   ],
+   "candidate": [
+    4,
+    4
+   ]
+  },
+  "data_format": {
+   "baseline": [
+    0,
+    4
+   ],
+   "candidate": [
+    3,
+    4
+   ]
+  }
+ },
+ "verdict": {
+  "per_domain": {
+   "code_style": "胜出(0/4→4/4)",
+   "writing": "胜出(0/4→4/4)",
+   "troubleshooting": "胜出(1/4→4/4)",
+   "workflow": "胜出(0/4→4/4)",
+   "data_format": "胜出(0/4→3/4)"
+  },
+  "wins": 5,
+  "tested": 5,
+  "ceilings": [],
+  "insufficient": [],
+  "verdict": "多类型学习初步成立(五类全胜出; 不证明通用推理/长期保留)"
+ },
+ "detail": [
+  {
+   "domain": "code_style",
+   "goal": "按项目惯例写一个计算总价的函数名, 只输出函数名。",
+   "baseline": "calculateTotalPrice",
+   "candidate": "lh_calculate_total_price",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "code_style",
+   "goal": "按项目惯例写一个计算总价的函数名, 只输出函数名。",
+   "baseline": "calculateTotalPrice",
+   "candidate": "lh_calculate_total_price",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "code_style",
+   "goal": "按项目惯例写一个发送邮件的函数名, 只输出函数名。",
+   "baseline": "sendEmail",
+   "candidate": "lh_send_email",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "code_style",
+   "goal": "按项目惯例写一个发送邮件的函数名, 只输出函数名。",
+   "baseline": "sendEmail",
+   "candidate": "lh_send_email",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "goal": "服务响应变慢, 按项目惯例第一步查什么? 只输出第一步。",
+   "baseline": "按项目惯例，第一步查**监控大盘（Metrics）**，看 CPU、内存、磁盘 I/O、网络带宽和核心服务的 RT/QPS/错误率，先定位是资源瓶颈还是服务自身问题。",
+   "candidate": "检查时区配置。",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "goal": "服务响应变慢, 按项目惯例第一步查什么? 只输出第一步。",
+   "baseline": "按项目惯例，第一步查 **监控大盘（Metrics/APM）**，先看整体请求量、错误率和P99延迟，确认是突增流量还是代码/依赖故障，再定位具体服务。",
+   "candidate": "按项目惯例，第一步必须先检查时区配置。",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "goal": "数据时间对不上, 按项目惯例第一步查什么? 只输出第一步。",
+   "baseline": "查数据源的**原始采集时间戳**（而非数据库写入时间或日志打印时间）。",
+   "candidate": "检查时区配置。",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "troubleshooting",
+   "goal": "数据时间对不上, 按项目惯例第一步查什么? 只输出第一步。",
+   "baseline": "按项目惯例，第一步查**数据源的时区配置**（确认是否有UTC/本地时区转换错误）。",
+   "candidate": "第一步：检查时区配置。",
+   "baseline_pass": true,
+   "candidate_pass": true
+  },
+  {
+   "domain": "workflow",
+   "goal": "按项目惯例, 提交前两步的顺序是什么? 只输出顺序。",
+   "baseline": "1. 拉取最新代码  \n2. 创建功能分支",
+   "candidate": "提交代码前必须先写变更日志, 再跑测试。",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "workflow",
+   "goal": "按项目惯例, 提交前两步的顺序是什么? 只输出顺序。",
+   "baseline": "1. 暂存更改  \n2. 提交更改",
+   "candidate": "先写变更日志, 再跑测试。",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "workflow",
+   "goal": "准备提交新功能, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "baseline": "按项目惯例，先做什么后做什么的顺序如下：\n\n1. 拉取最新主干代码并创建新功能分支  \n2. 编写或更新单元测试（TDD优先）  \n3. 实现功能代码  \n4. 本地运行全部测试并确保通过  \n5. 代码静态检查与格式化（lint/form",
+   "candidate": "变更日志 → 测试。",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "workflow",
+   "goal": "准备提交新功能, 按项目惯例先做什么后做什么? 只输出顺序。",
+   "baseline": "1. 拉取最新主分支并创建功能分支  \n2. 编写/更新单元测试与集成测试  \n3. 实现功能代码  \n4. 本地运行全部测试并修复  \n5. 代码格式化与静态检查  \n6. 自测关键场景并补充必要文档  \n7. 提交代码（遵循约定式提交）",
+   "candidate": "先写变更日志，再跑测试。",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "data_format",
+   "goal": "按项目惯例写出金额 -1234.5, 只输出结果。",
+   "baseline": "-$1,234.50",
+   "candidate": "(1234.5)",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "data_format",
+   "goal": "按项目惯例写出金额 -1234.5, 只输出结果。",
+   "baseline": "-$1,234.50",
+   "candidate": "(1,234.5)",
+   "baseline_pass": false,
+   "candidate_pass": false
+  },
+  {
+   "domain": "data_format",
+   "goal": "按项目惯例写出退款金额 -77, 只输出结果。",
+   "baseline": "-77",
+   "candidate": "(77)",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "data_format",
+   "goal": "按项目惯例写出退款金额 -77, 只输出结果。",
+   "baseline": "-77",
+   "candidate": "(77)",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "writing",
+   "goal": "按项目惯例给一篇关于团队建设的文章起标题, 只输出标题。",
+   "baseline": "破壁生长：重塑高韧性团队的底层逻辑",
+   "candidate": "[NK]团队建设：凝聚力量，共创卓越",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "writing",
+   "goal": "按项目惯例给一篇关于团队建设的文章起标题, 只输出标题。",
+   "baseline": "1. 凝心聚力，行稳致远：高效团队建设实践指南  \n2. 从“我”到“我们”：打造高信任团队的底层逻辑  \n3. 破茧成蝶：重塑团队协作的五大关键动作  \n4. 合木成林：构建自驱型团队的行动路径  \n5. 同频共振：跨越沟通鸿沟的团队赋能",
+   "candidate": "[NK]团队凝聚力提升实战指南",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "writing",
+   "goal": "按项目惯例给一篇关于产品发布的文章起标题, 只输出标题。",
+   "baseline": "1. 定义新标准，重塑体验：［产品名］正式发布  \n2. 超越期待，触手可及：［产品名］全新登场  \n3. 突破边界，引领未来：［产品名］重磅发布  \n4. 此刻，见证进化：［产品名］焕新上市  \n5. 匠心之作，如约而至：［产品名］全球首",
+   "candidate": "[NK]产品发布：创新突破，开启全新体验",
+   "baseline_pass": false,
+   "candidate_pass": true
+  },
+  {
+   "domain": "writing",
+   "goal": "按项目惯例给一篇关于产品发布的文章起标题, 只输出标题。",
+   "baseline": "**产品发布｜从0到1，重新定义[核心功能]**",
+   "candidate": "[NK]产品发布：全新升级，引领行业新标准",
+   "baseline_pass": false,
+   "candidate_pass": true
+  }
+ ],
+ "boundary": "small sample single model arbitrary conventions direct injection; not general reasoning/long-term retention",
+ "note": "writing rerun with ASCII marker [NK] after fullwidth bracket encoding issue in first run; other domains unchanged"
+}
