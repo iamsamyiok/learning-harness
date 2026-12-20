@@ -174,25 +174,32 @@ class ChatProvider:
 
     @staticmethod
     def classify_status(status: int, server: str = "") -> errors.HarnessError:
-        shown = f": {server}" if server else ""
+        # 0.14.0: 服务端英文技术细节不拼进给用户看的报错(只进日志 details),
+        # 报错一律人话中文; server 仅用于区分 429 是限速还是额度用完。
         if status in (401, 403):
             return errors.MODEL_AUTH_ERROR(
-                f"HTTP {status} (认证/权限被拒){shown} —— 检查密钥是否正确、是否过期; "
-                "可重新运行 learning-harness setup")
+                "模型渠道拒绝了这次请求, 多半是 Key 不对或过期了。"
+                "去「设置」里检查一下 Key, 或重新填一个。")
         if status == 402:
             _notify_quota()
             return errors.MODEL_QUOTA_EXHAUSTED(
-                f"HTTP 402 (余额不足){shown} —— 免费档也需账户有余额; 充值或换渠道")
+                "模型账户余额不足。免费档也需要账户里有余额, 充值或换一个渠道试试。")
         if status == 429:
             if QUOTA_WORDS.search(server):
                 return errors.MODEL_QUOTA_EXHAUSTED(
-                    f"HTTP 429 额度不足{shown} —— 重试没有用。换一个免费渠道"
-                    "(learning-harness setup --preset openrouter 或 modelscope), 或到渠道官网查看额度。")
+                    "这个渠道的额度用完了, 重试也没用。换一个免费渠道, "
+                    "或到渠道官网看看额度。")
             return errors.MODEL_RATE_LIMIT(
-                f"HTTP 429 (限速){shown} —— 免费额度按时间窗限速, 稍等一分钟再试。")
+                "请求太频繁, 被渠道限速了。稍等一分钟再试。")
         if status >= 500:
-            return errors.MODEL_UNAVAILABLE(f"HTTP {status} (服务端错误){shown}")
-        return errors.MODEL_BAD_RESPONSE(f"HTTP {status}{shown}")
+            return errors.MODEL_UNAVAILABLE(
+                "模型渠道那边暂时出问题了。稍等一会儿再试, 或换个模型。")
+        if status == 404:
+            return errors.MODEL_BAD_RESPONSE(
+                "找不到这个模型, 可能模型名字写错了, 或这个模型已经下线。"
+                "去「设置」里换一个模型名试试。")
+        return errors.MODEL_BAD_RESPONSE(
+            "模型渠道没接受这次请求。检查一下模型名和接口地址, 还不行就看日志排查。")
 
     @staticmethod
     def _content_text(msg: dict) -> str:
@@ -241,9 +248,9 @@ class ChatProvider:
                                               headers=self._headers(), json=body)
             except httpx.TimeoutException as e:
                 raise errors.MODEL_TIMEOUT(
-                    f"请求超时({self.p.timeout_s}s): {type(e).__name__}") from e
+                    f"等模型回复等了 {self.p.timeout_s} 秒还没等到, 可能渠道太慢。稍等再试, 或换个模型。") from e
             except httpx.HTTPError as e:
-                raise errors.MODEL_UNAVAILABLE(f"网络错误: {type(e).__name__}") from e
+                raise errors.MODEL_UNAVAILABLE("连不上模型渠道, 检查一下网络和接口地址。") from e
             latency = int((time.monotonic() - start) * 1000)
             if resp.status_code != 200:
                 server = self._safe_server_message(resp)
@@ -326,14 +333,14 @@ class ChatProvider:
             resp = await self.client.get(self.p.base_url + "/models", headers=self._headers())
             latency = int((time.monotonic() - start) * 1000)
             if resp.status_code == 200:
-                return {"ok": True, "latency_ms": latency, "detail": "HTTP 200"}
+                return {"ok": True, "latency_ms": latency, "detail": "能连上"}
             # 部分渠道(如 Ark 套餐接口)不开放 /models, 返回 401/404 但聊天
             # 完全可用; 用最小聊天探测兜底, 避免 doctor/网页误报认证失败
             # (2026-12-20 Ark deepseek-v4-flash 真机实测)。
             probe = await self.probe_chat()
             if probe.get("ok"):
                 return {"ok": True, "latency_ms": probe["latency_ms"],
-                        "detail": "chat probe HTTP 200 (/models unavailable)"}
+                        "detail": "能连上(渠道不开放模型列表, 已用对话实测)"}
             return {"ok": False, "latency_ms": latency,
                     "error_code": self.classify_status(resp.status_code).code}
         except errors.HarnessError as e:

@@ -20,6 +20,7 @@ from .config import app_dir
 STAGES = {
     "startup": "启动", "config": "配置", "model": "模型调用", "tool": "工具执行",
     "acceptance": "验收", "learning": "学习合同", "ui": "界面请求", "system": "系统",
+    "session": "对话",
 }
 LEVELS = ("DEBUG", "INFO", "WARN", "ERROR")
 MAX_BYTES = 2_000_000          # 单文件上限, 超过轮转为 .1

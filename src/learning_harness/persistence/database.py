@@ -76,6 +76,19 @@ MIGRATIONS = [
     "CREATE INDEX IF NOT EXISTS idx_memory_versions_item ON memory_versions(memory_item_id, version);",
     "CREATE INDEX IF NOT EXISTS idx_runs_status_started ON runs(status, started_at);",
     "CREATE INDEX IF NOT EXISTS idx_experiences_run ON experiences(run_id);",
+    # 0.14.0 会话内核: 多轮聊天会话与消息(刷新不丢), 文件版本记录(可回滚)
+    """CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY, title TEXT DEFAULT '', summary TEXT DEFAULT '',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL);""",
+    """CREATE TABLE IF NOT EXISTS session_messages (
+        id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id),
+        seq INTEGER NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL DEFAULT '',
+        meta_json TEXT DEFAULT '{}', run_id TEXT DEFAULT '', created_at TEXT NOT NULL,
+        UNIQUE(session_id, seq));""",
+    "CREATE INDEX IF NOT EXISTS idx_session_messages ON session_messages(session_id, seq);",
+    """CREATE TABLE IF NOT EXISTS file_versions (
+        id TEXT PRIMARY KEY, workspace TEXT NOT NULL, rel_path TEXT NOT NULL,
+        backup_path TEXT NOT NULL, run_id TEXT DEFAULT '', created_at TEXT NOT NULL);""",
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)  # 迁移条数即 schema 版本; 只追加, 永不改旧条目

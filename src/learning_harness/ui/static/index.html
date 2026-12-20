@@ -91,7 +91,7 @@ white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
 <body>
 <aside id="side">
   <button class="side-btn" onclick="newChat()">✎ 新对话</button>
-  <div id="history"><div class="h-title">以前做过的事</div><div id="histList"></div></div>
+  <div id="history"><div class="h-title">以前的对话</div><div id="histList"></div></div>
   <button class="side-btn" data-view="learned" onclick="showView('learned')">🧠 它学到的东西</button>
   <button class="side-btn" data-view="dashboard" onclick="showView('dashboard')">📈 学习情况</button>
   <button class="side-btn" data-view="logs" onclick="showView('logs')">🩺 日志 / 排查</button>
@@ -196,6 +196,7 @@ white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
         <button class="chip" id="checkChip" onclick="toggleCheck()">✓ 怎么检查做对了（可选）</button>
         <button class="chip on" id="learnChip" onclick="toggleChip(this)">做完学点东西</button>
         <button class="chip on" id="memChip" onclick="toggleChip(this)">用以前的本领</button>
+        <button id="stopBtn" class="chip hidden" onclick="stopChat()">■ 停止</button>
         <button id="sendBtn" onclick="send()" title="发送（回车）">↑</button>
       </div>
     </div>
@@ -207,7 +208,7 @@ white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let busy = false, lastPayload = null;
+let busy = false, lastPayload = null, currentSession = localStorage.getItem('lh-session') || null;
 
 // 请求: 超时 + 人话报错; GET 自动重试一次, POST 不自动重试(防重复执行)
 async function req(url, opts = {}, timeoutMs = 600000){
@@ -269,9 +270,11 @@ function showView(name){
   if(name === 'settings') loadSettings();
   if(innerWidth < 760) $('side').classList.add('hide');
 }
-function newChat(){ showView('chat'); $('thread').innerHTML =
+async function newChat(){ showView('chat'); currentSession = null;
+  localStorage.removeItem('lh-session');
+  $('thread').innerHTML =
   '<div class="empty-hero"><h1>想让它做什么？</h1>' +
-  '<p>直接打字说就行。它做完会自己检查、总结经验，下次做得更好。</p></div>';
+  '<p>直接打字说就行。可以连续聊、追问、改方向，它能看文件、改文件、跑命令，做完会总结经验。</p></div>';
   $('goal').focus(); }
 
 function addMsg(role, html){
@@ -284,16 +287,30 @@ function addMsg(role, html){
   return div;
 }
 
+async function ensureSession(){
+  if(currentSession) return currentSession;
+  const sess = await post('/api/sessions', {title: ''});
+  currentSession = sess.id; localStorage.setItem('lh-session', sess.id);
+  return sess.id;
+}
+async function stopChat(){
+  if(currentSession) try{ await post('/api/sessions/' + currentSession + '/stop', {}); }catch(e){}
+}
+async function answerConfirm(cid, approved){
+  const el = document.getElementById('confirm-' + cid);
+  if(el) el.innerHTML = approved ? '✓ 你已同意，继续做…' : '你已拒绝，它会换个办法或停下。';
+  try{ await post('/api/sessions/' + currentSession + '/confirm',
+    {confirm_id: cid, approved}); }catch(e){}
+}
 async function send(retryPayload){
   if(busy) return;
-  const goal = retryPayload ? retryPayload.goal : $('goal').value.trim();
+  const goal = retryPayload ? retryPayload.text : $('goal').value.trim();
   if(!goal){ $('goal').focus(); return; }
   const payload = retryPayload || {
-    goal,
+    text: goal,
     check_text: $('checkText').value.trim() || null,
     learn: $('learnChip').classList.contains('on'),
     use_memory: $('memChip').classList.contains('on'),
-    client_request_id: Date.now() + '-' + Math.random().toString(36).slice(2, 10),
   };
   lastPayload = payload;
   if(!retryPayload){
@@ -303,19 +320,51 @@ async function send(retryPayload){
     localStorage.removeItem('lh-draft-goal'); localStorage.removeItem('lh-draft-checkText');
     autoGrow($('goal'));
   }
-  busy = true; $('sendBtn').disabled = true;
-  const wait = addMsg('assistant',
-    '<span class="typing"></span><span class="typing"></span><span class="typing"></span> 正在做…');
+  busy = true; $('sendBtn').disabled = true; $('stopBtn').classList.remove('hidden');
+  const wait = addMsg('assistant', '<span class="typing"></span> 正在想…');
+  const body = wait.querySelector('.body');
+  let steps = '', streamed = '';
   try{
-    const out = await post('/api/runs', payload);
-    wait.querySelector('.body').innerHTML = resultHtml(out);
+    const sid = await ensureSession();
+    const resp = await fetch('/api/sessions/' + sid + '/messages', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)});
+    if(!resp.ok){ const d = await resp.json().catch(() => ({}));
+      throw new Error(d.detail || '出错了'); }
+    const reader = resp.body.getReader(); const dec = new TextDecoder();
+    let buf = '';
+    while(true){
+      const {done, value} = await reader.read();
+      if(done) break;
+      buf += dec.decode(value, {stream: true});
+      let idx;
+      while((idx = buf.indexOf('\n\n')) >= 0){
+        const chunk = buf.slice(0, idx); buf = buf.slice(idx + 2);
+        const ev = (chunk.match(/^event: (.+)$/m) || [])[1];
+        const data = JSON.parse((chunk.match(/^data: (.+)$/m) || [])[1] || '{}');
+        if(ev === 'step'){ steps += '<div class="check-line">· ' + esc(data.text) + '</div>';
+          body.innerHTML = steps + '<span class="typing"></span>'; }
+        else if(ev === 'confirm'){
+          const cid = data.confirm_id;
+          body.innerHTML = steps + '<div class="item" id="confirm-' + cid + '">' +
+            '<div class="title">它想做一步需要你同意的操作</div>' +
+            '<div class="meta">' + esc(data.detail) + '</div>' +
+            '<div class="row"><button class="btn" onclick="answerConfirm(\'' + cid + '\',true)">同意，继续</button>' +
+            '<button class="btn danger" onclick="answerConfirm(\'' + cid + '\',false)">不要做</button></div></div>';
+        }
+        else if(ev === 'delta'){ streamed += data.text;
+          body.innerHTML = steps + '<div style="white-space:pre-wrap">' + esc(streamed) + '</div>'; }
+        else if(ev === 'done'){ body.innerHTML = steps + resultHtml(data); }
+        else if(ev === 'error'){ throw new Error(data.detail || '没做成'); }
+        $('chat').scrollTop = $('chat').scrollHeight;
+      }
+    }
   }catch(e){
-    wait.querySelector('.body').innerHTML =
-      '<span class="tag bad">没做成</span><div>' + esc(e.message) + '</div>' +
+    body.innerHTML = steps + '<span class="tag bad">没做成</span><div>' + esc(e.message) + '</div>' +
       '<div class="row"><button class="btn ghost" onclick="send(lastPayload)">重试</button>' +
       '<button class="btn ghost" onclick="showView(\'logs\')">看日志排查</button></div>';
   }
-  busy = false; $('sendBtn').disabled = false;
+  busy = false; $('sendBtn').disabled = false; $('stopBtn').classList.add('hidden');
   $('chat').scrollTop = $('chat').scrollHeight;
   loadHistory(); loadMeta();
 }
@@ -326,7 +375,11 @@ function resultHtml(out){
     : '<span class="tag">没法核实（没填检查标准）</span>';
   let html = outcome;
   if(out.latency_ms) html += '<span class="tag">用了 ' + (out.latency_ms/1000).toFixed(1) + ' 秒</span>';
-  if(out.memory_injected && out.memory_injected.length)
+  const usedTitles = (out.memory_used || []).map(u => u.title).filter(Boolean);
+  if(usedTitles.length)
+    html += '<details class="check-line"><summary>它用到了学到的东西（' + usedTitles.length +
+      ' 条）</summary>' + usedTitles.map(t => '<div>· ' + esc(t) + '</div>').join('') + '</details>';
+  else if(out.memory_injected && out.memory_injected.length)
     html += '<span class="tag">用上了以前的 ' + out.memory_injected.length + ' 条经验</span>';
   (out.check_understood || []).forEach(c =>
     html += '<div class="check-line">我这样检查：' + esc(c) + '</div>');
@@ -354,23 +407,32 @@ function resultHtml(out){
 
 async function loadHistory(){
   try{
-    const runs = await get('/api/runs?limit=30');
-    $('histList').innerHTML = runs.length ? runs.map(r =>
-      '<div class="hist-item" title="' + esc(r.goal || r.id) + '" onclick="openRun(\'' +
-      r.id + '\')">' + esc((r.goal || r.id).slice(0, 40)) + '</div>').join('')
+    const sessions = await get('/api/sessions?limit=30');
+    $('histList').innerHTML = sessions.length ? sessions.map(x =>
+      '<div class="hist-item" title="' + esc(x.title || '新对话') + '" onclick="openSession(\'' +
+      x.id + '\')">' + esc((x.title || '新对话').slice(0, 40)) +
+      ' <span class="meta" onclick="event.stopPropagation();delSession(\'' + x.id + '\')" title="删除">✕</span></div>').join('')
       : '<div class="meta" style="padding:6px 10px">还没有</div>';
   }catch(e){ $('histList').innerHTML = '<div class="meta" style="padding:6px 10px">加载失败</div>'; }
 }
-async function openRun(rid){
-  showView('chat');
+async function delSession(sid){
+  try{ await req('/api/sessions/' + sid, {method:'DELETE',
+    headers:{'Content-Type':'application/json'}, body:'{}'}); }catch(e){}
+  if(currentSession === sid) newChat();
+  loadHistory();
+}
+async function openSession(sid){
+  showView('chat'); currentSession = sid; localStorage.setItem('lh-session', sid);
   try{
-    const run = await get('/api/runs/' + rid);
+    const sess = await get('/api/sessions/' + sid);
     $('thread').innerHTML = '';
-    addMsg('user', esc(run.goal || rid));
-    const acc = run.acceptance || {};
-    addMsg('assistant', resultHtml({passed: acc.passed, checks: acc.checks || [],
-      reply: run.reply || run.end_reason || run.status,
-      memory_injected: run.memory_injected || []}));
+    (sess.messages || []).forEach(m => {
+      if(m.role === 'user') addMsg('user', esc(m.content));
+      else addMsg('assistant', resultHtml({passed: (m.meta || {}).passed,
+        reply: m.content,
+        memory_used: ((m.meta || {}).memory_used || []).map(t => ({title: t}))}));
+    });
+    if(!(sess.messages || []).length) newChat();
   }catch(e){ addMsg('assistant', esc(e.message)); }
 }
 
@@ -496,7 +558,7 @@ async function loadMeta(){
     if(s.load_warning) $('meta').textContent = s.load_warning;
   }catch(e){ $('meta').textContent = '连不上本地服务'; }
 }
-loadMeta(); loadHistory(); $('goal').focus();
+loadMeta(); loadHistory(); if(currentSession) openSession(currentSession); $('goal').focus();
 </script>
 </body>
 </html>

@@ -66,6 +66,38 @@ def validate_args(spec: dict, args: dict) -> tuple[dict, list[str], list[str]]:
     return clean, errors, dropped
 
 
+def _backup_before_write(workspace_root: str, target: Path, args: dict) -> None:
+    """0.14.0: 改文件前把旧版本备份到数据目录(可回滚)。备份失败不阻断写入,
+    但会在返回里如实说明 —— 调用方通过 args['_backup_note'] 读取。"""
+    ctx = args.get("_ctx") or {}
+    backup_dir = ctx.get("backup_dir")
+    if not backup_dir or not target.exists() or not target.is_file():
+        return
+    try:
+        import hashlib as _h
+        import shutil as _sh
+        import time as _t
+        rel = target.relative_to(Path(workspace_root).resolve()).as_posix()
+        digest = _h.sha256(rel.encode()).hexdigest()[:12]
+        dest_dir = Path(backup_dir) / digest
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        stamp = _t.strftime("%Y%m%d-%H%M%S")
+        dest = dest_dir / f"{stamp}-{target.name}"
+        n = 1
+        while dest.exists():
+            dest = dest_dir / f"{stamp}-{n}-{target.name}"; n += 1
+        _sh.copy2(target, dest)
+        (dest_dir / "origin.txt").write_text(rel, encoding="utf-8")
+        args["_backup_note"] = f"旧版本已备份(可回滚): {rel}"
+        # 只保留最近 20 个版本
+        versions = sorted(dest_dir.iterdir(), key=lambda x: x.stat().st_mtime)
+        for old in versions[:-21]:
+            if old.name != "origin.txt":
+                old.unlink(missing_ok=True)
+    except Exception:
+        args["_backup_note"] = "旧版本备份失败, 这次修改无法回滚"
+
+
 def resolve_in_workspace(workspace_root: str, rel: str, must_exist: bool = False) -> Path:
     """把相对路径解析到授权工作区内; 拒绝目录穿越、绝对路径越界、符号链接逃逸(TOOL-005)。"""
     root = Path(workspace_root).resolve()
@@ -120,12 +152,14 @@ def write_file(workspace_root: str, args: dict) -> str:
     target = resolve_in_workspace(workspace_root, args["path"])
     if target.exists() and not args.get("overwrite", False):
         raise ToolError(f"文件已存在: {args['path']}。覆盖需要 overwrite=true(并会触发审批)。")
+    _backup_before_write(workspace_root, target, args)
     target.parent.mkdir(parents=True, exist_ok=True)
     data = args["content"].encode("utf-8")
     tmp = target.with_name(target.name + ".lh-tmp")
     tmp.write_bytes(data)
     os.replace(tmp, target)  # 原子替换, 避免写一半
-    return f"wrote {len(data)} bytes → {args['path']}"
+    note = args.get("_backup_note", "")
+    return f"wrote {len(data)} bytes → {args['path']}" + (f"({note})" if note else "")
 
 
 # ── 安全计算器: AST 白名单, 禁止属性访问/导入/任意函数 ──
@@ -231,8 +265,11 @@ def edit_file(workspace_root: str, args: dict) -> str:
     if n > 1:
         raise ToolError(f"old_string 出现 {n} 次, 不是唯一匹配 — 加长上下文使其唯一")
     new_data = data.replace(old, new, 1)
+    _backup_before_write(workspace_root, target, args)
     target.write_text(new_data, encoding="utf-8")
-    return f"edited {args['path']}: 1 处替换 · 文件 {len(data)} → {len(new_data)} 字符"
+    note = args.get("_backup_note", "")
+    return (f"edited {args['path']}: 1 处替换 · 文件 {len(data)} → {len(new_data)} 字符"
+            + (f"({note})" if note else ""))
 
 
 @tool("workspace.grep",
@@ -274,3 +311,22 @@ def grep_files(workspace_root: str, args: dict) -> str:
                         out.append(f"[…已达上限 {cap} 条, 截断]")
                         return chr(10).join(out)
     return chr(10).join(out) if out else "(无匹配)"
+
+
+@tool("workspace.find_files",
+      "按文件名模式在工作区内找文件(如 '*.md'、'report*'), 返回相对路径列表。",
+      args={"pattern": ("str", True), "subdir": ("str", False), "limit": ("int", False)})
+def find_files(workspace_root: str, args: dict) -> str:
+    import fnmatch
+    root = Path(workspace_root).resolve()
+    base = resolve_in_workspace(workspace_root, args.get("subdir", "."), must_exist=True)
+    limit = max(1, min(int(args.get("limit", 100)), 500))
+    out: list[str] = []
+    for r, ds, fs in os.walk(base):
+        ds[:] = [d for d in ds if d not in (".git", "node_modules", "__pycache__", ".venv")]
+        for f in sorted(fs):
+            if fnmatch.fnmatch(f, args["pattern"]):
+                out.append((Path(r) / f).relative_to(root).as_posix())
+                if len(out) >= limit:
+                    return "\n".join(out)
+    return "\n".join(out) if out else "(没找到匹配的文件)"

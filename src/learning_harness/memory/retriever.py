@@ -233,7 +233,14 @@ def scope_applies(scope: dict, goal_text: str, task_type: str | None) -> bool:
     未声明 task_type 时只能靠 scope 关键词在目标中出现来判定。"""
     types = scope.get("task_types") or []
     if task_type and types:
-        return task_type in types
+        if task_type in types:
+            return True
+        # 0.14.0: 自动归类与反思器写的类型可能不一致(报表 vs 文件),
+        # 作用域关键词在目标里强匹配(>=2)时仍适用, 否则惯例学了用不上。
+        keys = keyword_tokens(scope.get("keywords") or [])
+        goal_tokens = tokens(goal_text)
+        hits = keys & goal_tokens
+        return len(hits) >= 2
     if types and not task_type:
         keys = keyword_tokens(types) | keyword_tokens(scope.get("tools") or []) \
             | keyword_tokens(scope.get("keywords") or []) \

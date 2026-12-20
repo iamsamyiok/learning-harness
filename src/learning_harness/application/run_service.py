@@ -33,7 +33,7 @@ from ..persistence.event_store import EventStore
 from ..persistence.export import DataExporter
 from ..persistence.repositories import (ApprovalRepo, EvaluationRepo, MemoryRepo,
                                         ModelCallRepo, ProposalRepo, RetrievalLogRepo,
-                                        RunRepo, TaskRepo, ToolCallRepo)
+                                        RunRepo, SessionRepo, TaskRepo, ToolCallRepo)
 from ..persistence.replay import TrajectoryReplay
 from ..providers.openai_compatible_chat import ChatProvider, FailoverChatProvider
 from ..tools.registry import ToolRegistry
@@ -118,6 +118,14 @@ class RunRecorder:
             import sys as _sys
             _sys.stderr.write(payload.get("text", ""))
             _sys.stderr.flush()
+        if event_type.startswith("tool.execution_"):
+            try:
+                from ..core.logsys import log_event
+                log_event("tool", "ERROR" if event_type.endswith("failed") else "INFO",
+                          f"{payload.get('tool','')} {event_type.rsplit('_',1)[-1]}",
+                          context={"run_id": self.run_id})
+            except Exception:
+                pass
         calls = self.h.tool_calls
         key, tool = payload.get("call_key"), payload.get("tool")
         if event_type == "tool.proposed" and key:
@@ -158,6 +166,8 @@ class Harness:
         self.approvals = ApprovalRepo(self.db)
         self.evaluations = EvaluationRepo(self.db)
         self.retrieval_logs = RetrievalLogRepo(self.db)
+        self.sessions = SessionRepo(self.db)
+        self._session_runs: dict[str, str] = {}  # session_id -> 正在跑的 run_id(停止按钮)
         self.retriever = Retriever(self.memory, self.retrieval_logs,
                                    min_relevance=cfg.memory_min_relevance,
                                    top_k=cfg.memory_top_k,
@@ -228,7 +238,8 @@ class Harness:
         return p
 
     def _registry(self, workspace: str) -> ToolRegistry:
-        reg = ToolRegistry(workspace, context={"freehand_exe": self.cfg.freehand_exe},
+        reg = ToolRegistry(workspace, context={"freehand_exe": self.cfg.freehand_exe,
+                                              "backup_dir": os.path.join(self.data_dir, "file-versions")},
                            disabled=self.cfg.disabled_tools)
         if self._mcp_conns:  # C2: MCP 工具注册(复用 Harness 级长连接)
             from ..tools.mcp_client import register_mcp_tools
@@ -251,7 +262,8 @@ class Harness:
                       use_memory: bool = True, learn: bool | None = None,
                       workspace: str | None = None, confirm_fn=None,
                       extra_messages: list[dict] | None = None,
-                      freeze_memory: bool = False) -> dict:
+                      freeze_memory: bool = False, event_sink=None,
+                      on_run_started=None) -> dict:
         # freeze_memory: 配对 benchmark 专用。预注册协议要求配对阶段记忆
         # 不中途变化; learn=False 只关反思, 合同生命周期(晋级/回滚/退役)
         # 与 usage/outcome 计数仍会改状态与排序分, 使重复运行不可比。
@@ -267,6 +279,17 @@ class Harness:
         self.runs.set_status(rid, RunStatus.RUNNING.value)
         started = time.monotonic()
         recorder = RunRecorder(self, rid)
+        if event_sink is not None:
+            _orig = recorder.__call__
+            def recorder(event_type, payload, _o=_orig):  # noqa: F811
+                _o(event_type, payload)
+                try:
+                    event_sink(event_type, payload)
+                except Exception:
+                    pass
+            recorder.usage_total = _orig.__self__.usage_total
+        if on_run_started is not None:
+            on_run_started(rid)
         recorder("run.owner", {"pid": os.getpid(), "host": socket.gethostname()})
 
         retrieval = {"injected": [], "skipped": []}
@@ -528,6 +551,91 @@ class Harness:
                   "auto_published_trial": sum(1 for o in outcomes if o["status"] == "monitored"),
                   "auto_rejected": sum(1 for o in outcomes if o["status"] == "rejected")})
         return summary
+
+
+    # ── 0.14.0 会话内核: 多轮聊天 + 学习融合 ──
+    def _session_context(self, session_id: str) -> list[dict]:
+        """把会话历史变成模型上下文。太长时压缩: 旧轮次摘要 + 最近 6 条原文,
+        关键约定(用户纠正/惯例)保留在摘要里不丢。"""
+        sess = self.sessions.get(session_id) or {}
+        msgs = self.sessions.messages(session_id, limit=100)
+        history = [{"role": m["role"], "content": m["content"]}
+                   for m in msgs if m["role"] in ("user", "assistant")]
+        total = sum(len(m["content"]) for m in history)
+        if len(history) > 12 or total > 12000:
+            old, recent = history[:-6], history[-6:]
+            lines = []
+            for m in old:
+                who = "用户" if m["role"] == "user" else "助手"
+                lines.append(f"{who}: {m['content'][:200]}")
+            summary = "【之前聊过】\n" + "\n".join(lines[:10] + (["…"] if len(lines) > 20 else []) + lines[-10:])
+            self.sessions.set_summary(session_id, summary)
+            return [{"role": "user", "content": summary}] + recent
+        out = []
+        if sess.get("summary"):
+            out.append({"role": "user", "content": sess["summary"]})
+        return out + history
+
+    async def chat_turn(self, session_id: str, text: str, check_text: str | None = None,
+                        learn: bool | None = None, use_memory: bool = True,
+                        confirm_fn=None, event_sink=None) -> dict:
+        """一轮聊天: 带历史上下文执行(可用文件/命令工具), 轨迹进学习合同。
+        每轮自动注入相关记忆; 验收通过才 verified_success 学习, 失败转考题。"""
+        from ..evaluation.plain_check import infer_task_type, parse_check_text
+        from ..core.logsys import log_event
+        sess = self.sessions.get(session_id)
+        if sess is None:
+            raise errors.HarnessError("这个对话不存在, 可能已被删除。")
+        history = self._session_context(session_id)
+        self.sessions.add_message(session_id, "user", text,
+                                  meta={"check_text": check_text or ""})
+        parsed = parse_check_text(check_text)
+        acceptance = parsed["acceptance"]
+        log_event("ui", "INFO", "收到聊天消息", context={
+            "session": session_id, "chars": len(text), "history": len(history),
+            "checks": len(acceptance)})
+        out = await self.execute(
+            text, acceptance, infer_task_type(text), use_memory=use_memory,
+            learn=learn, confirm_fn=confirm_fn, extra_messages=history,
+            event_sink=event_sink,
+            on_run_started=lambda rid: self._session_runs.__setitem__(session_id, rid))
+        self._session_runs.pop(session_id, None)
+        # 它用到了学到的东西: 记忆标题人话列表(界面可折叠显示)
+        used = []
+        for mid in out.get("memory_injected") or []:
+            item = self.memory.get(mid) if hasattr(self.memory, "get") else None
+            if item:
+                used.append({"id": mid, "title": item.get("title", "")})
+            else:
+                for m in self.memory.list_items():
+                    if m["id"] == mid:
+                        used.append({"id": mid, "title": m.get("title", "")})
+                        break
+        out = {**out, "session_id": session_id, "memory_used": used,
+               "check_understood": parsed["understood"],
+               "check_undecidable": parsed["undecidable"]}
+        reply = out.get("reply") or out.get("question") or ""
+        self.sessions.add_message(session_id, "assistant", reply, run_id=out.get("run_id", ""),
+                                  meta={"passed": out.get("passed"),
+                                        "memory_used": [u["title"] for u in used],
+                                        "tools_used": out.get("tools_used", []),
+                                        "reflection": out.get("reflection", {})})
+        # 失败转考题(沿用 exam 机制): 有检查标准且没通过时自动生成
+        if acceptance and out.get("passed") is False and out.get("run_id"):
+            try:
+                bundle = self.make_run_bundle(out["run_id"])
+                exam = self.exam_store().add_failure(bundle)
+                out["exam_id"] = exam.get("task_id", "") if isinstance(exam, dict) else ""
+                log_event("learning", "INFO", "这次没做对, 已转成考题下次自查",
+                          context={"session": session_id})
+            except Exception as exc:
+                log_event("learning", "WARN", f"失败转考题没成功: {exc}",
+                          code="EXAM_FROM_RUN_FAILED")
+        return out
+
+    def stop_session(self, session_id: str) -> bool:
+        rid = self._session_runs.get(session_id)
+        return self.cancel(rid) if rid else False
 
     # ── 崩溃恢复(RUN-008): 只标记, 绝不重放 ──
     def recover(self) -> dict:

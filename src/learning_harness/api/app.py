@@ -14,7 +14,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
@@ -71,6 +71,48 @@ class SettingsIn(BaseModel):
     embedding_api_key: str | None = None
     language: str | None = None
     workspace_root: str | None = None
+
+
+class SessionIn(BaseModel):
+    title: str = ""
+
+
+class RenameIn(BaseModel):
+    title: str
+
+
+class ChatIn(BaseModel):
+    text: str
+    check_text: str | None = None
+    learn: bool | None = None
+    use_memory: bool = True
+
+
+class ConfirmIn(BaseModel):
+    confirm_id: str
+    approved: bool = False
+    answer: str = ""
+
+
+_SKIPPED_LABELS = {"low_relevance": "和这次任务关系不大", "duplicate": "和已用的经验重复",
+                   "budget": "这次用不完", "namespace_mismatch": "不是这个项目的经验",
+                   "expired": "已经过期", "trial_exhausted": "试用次数用完了"}
+
+
+def _public_out(out: dict) -> dict:
+    """界面/接口不暴露内部代码: 反思原因只给人话, 错误只给人话说明,
+    没用上经验的原因换成人话。内部代码只进日志。"""
+    out = dict(out)
+    refl = dict(out.get("reflection") or {})
+    refl.pop("reason", None)
+    if refl:
+        out["reflection"] = refl
+    out.pop("error_code", None)
+    skipped = out.get("memory_skipped") or {}
+    if isinstance(skipped, dict):
+        out["memory_skipped"] = {_SKIPPED_LABELS.get(k, "这次没用上"): v
+                                  for k, v in skipped.items()}
+    return out
 
 
 class PromoteIn(BaseModel):
@@ -389,6 +431,7 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                   f"任务完成 status={out.get('status')} passed={out.get('passed')}",
                   code="" if out.get("passed") is not False else "CHECK_FAILED",
                   context={"run_id": out.get("run_id", "")})
+        out = _public_out(out)
         if req_id:
             with _seen_lock:
                 if len(_seen_requests) > 200:
@@ -481,5 +524,141 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     def promote(mid: str, body: PromoteIn):
         return guarded(lambda: h.governance.promote_evidence(
             mid, body.to, {"experiment_id": body.experiment} if body.experiment else {}))
+
+
+    # ── 0.14.0 会话内核: 多轮聊天(SSE 实时步骤 + 确认卡 + 停止) ──
+    import json as _json
+    import queue as _queue
+    _pending_confirms: dict[str, dict] = {}
+    app.state.pending_confirms = _pending_confirms  # 便于测试/排查查看等待中的确认
+    _confirm_lock = threading.Lock()
+
+    @app.post("/api/sessions")
+    def create_session(body: SessionIn):
+        return h.sessions.create(body.title)
+
+    @app.get("/api/sessions")
+    def list_sessions(limit: int = 50):
+        return h.sessions.list(limit=max(1, min(int(limit), 200)))
+
+    @app.get("/api/sessions/{sid}")
+    def get_session(sid: str):
+        sess = h.sessions.get(sid)
+        if not sess:
+            raise HTTPException(404, "这个对话不存在, 可能已被删除。")
+        return {**sess, "messages": h.sessions.messages(sid)}
+
+    @app.patch("/api/sessions/{sid}")
+    def rename_session(sid: str, body: RenameIn):
+        sess = h.sessions.rename(sid, body.title.strip())
+        if not sess:
+            raise HTTPException(404, "这个对话不存在, 可能已被删除。")
+        return sess
+
+    @app.delete("/api/sessions/{sid}")
+    def delete_session(sid: str):
+        return {"deleted": h.sessions.delete(sid)}
+
+    @app.post("/api/sessions/{sid}/stop")
+    def stop_session(sid: str):
+        return {"stopped": h.stop_session(sid)}
+
+    @app.post("/api/sessions/{sid}/confirm")
+    def confirm_action(sid: str, body: ConfirmIn):
+        with _confirm_lock:
+            pending = _pending_confirms.get(body.confirm_id)
+        if not pending or pending["session_id"] != sid:
+            raise HTTPException(404, "这个确认已经过期了。")
+        pending["approved"] = body.approved
+        pending["answer"] = body.answer
+        pending["event"].set()
+        return {"ok": True}
+
+    @app.post("/api/sessions/{sid}/messages")
+    def chat_message(sid: str, body: ChatIn):
+        """SSE: 实时推送它在做什么(思考/用工具/用上经验), 危险操作弹确认卡,
+        最后分段推送回复。渠道不支持流式时整段到达, 步骤仍实时。"""
+        text = (body.text or "").strip()
+        if not text:
+            raise HTTPException(400, "先写一下想说什么")
+        if len(text) > 20000:
+            raise HTTPException(400, "内容太长了, 分几次发吧(最多 20000 字)")
+        if not h.sessions.get(sid):
+            raise HTTPException(404, "这个对话不存在, 可能已被删除。")
+        events: _queue.Queue = _queue.Queue()
+
+        def sink(event_type, payload):
+            events.put((event_type, payload))
+
+        def confirm_fn(kind, detail):
+            cid = f"c{int(time.time()*1000)}-{threading.get_ident()}"
+            pending = {"session_id": sid, "event": threading.Event(),
+                       "approved": False, "answer": ""}
+            with _confirm_lock:
+                _pending_confirms[cid] = pending
+            events.put(("confirm_required",
+                        {"confirm_id": cid, "kind": kind, "detail": str(detail)[:500]}))
+            pending["event"].wait(timeout=600)  # 等用户点确认, 超时按拒绝
+            with _confirm_lock:
+                _pending_confirms.pop(cid, None)
+            if kind == "ask_user":
+                return pending["answer"]
+            return pending["approved"]
+
+        def worker():
+            try:
+                out = asyncio.run(h.chat_turn(
+                    sid, text, check_text=body.check_text, learn=body.learn,
+                    use_memory=body.use_memory, confirm_fn=confirm_fn, event_sink=sink))
+                events.put(("final", _public_out(out)))
+            except Exception as exc:
+                log_event("model", "ERROR", f"聊天出错: {type(exc).__name__}: {exc}",
+                          code="CHAT_FAILED")
+                events.put(("error", {"detail": "这次没做成, 原因已经记到日志里。"
+                                       "可以重试; 一直不行就打开「日志」页发给 Muse 排查。"}))
+            finally:
+                events.put((None, None))
+
+        threading.Thread(target=worker, daemon=True).start()
+        _TOOL_LABELS = {"workspace.read_file": "正在看文件", "workspace.write_file": "正在写文件",
+                        "workspace.edit": "正在改文件", "workspace.list_files": "正在看文件夹",
+                        "workspace.grep": "正在搜索内容", "workspace.find_files": "正在找文件",
+                        "shell.run": "正在运行命令", "calculator": "正在计算"}
+
+        def stream():
+            yield "event: status\ndata: " + _json.dumps(
+                {"text": "正在想…"}, ensure_ascii=False) + "\n\n"
+            while True:
+                event_type, payload = events.get()
+                if event_type is None:
+                    break
+                if event_type == "tool.proposed":
+                    label = _TOOL_LABELS.get(payload.get("tool", ""), "正在做一步")
+                    args = payload.get("args") or {}
+                    where = args.get("path") or args.get("command") or ""
+                    yield "event: step\ndata: " + _json.dumps(
+                        {"text": label + (f": {str(where)[:80]}" if where else "")},
+                        ensure_ascii=False) + "\n\n"
+                elif event_type == "memory.retrieved" and payload.get("injected"):
+                    yield "event: step\ndata: " + _json.dumps(
+                        {"text": f"用上了以前的 {len(payload['injected'])} 条经验"},
+                        ensure_ascii=False) + "\n\n"
+                elif event_type == "confirm_required":
+                    yield "event: confirm\ndata: " + _json.dumps(
+                        payload, ensure_ascii=False) + "\n\n"
+                elif event_type == "final":
+                    reply = payload.get("reply") or payload.get("question") or ""
+                    for i in range(0, len(reply), 24):  # 分段呈现, 不是一坨砸出来
+                        yield "event: delta\ndata: " + _json.dumps(
+                            {"text": reply[i:i + 24]}, ensure_ascii=False) + "\n\n"
+                    yield "event: done\ndata: " + _json.dumps(
+                        payload, ensure_ascii=False) + "\n\n"
+                elif event_type == "error":
+                    yield "event: error\ndata: " + _json.dumps(
+                        payload, ensure_ascii=False) + "\n\n"
+
+        return StreamingResponse(stream(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-store",
+                                          "X-Accel-Buffering": "no"})
 
     return app
