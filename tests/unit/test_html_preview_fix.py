@@ -107,3 +107,34 @@ def test_settings_workspace_effective_and_autocreate(tmp_path, monkeypatch):
     assert r.status_code == 200, r.text
     assert new_ws.is_dir()
     assert r.json()["workspace_effective"] == str(new_ws.resolve())
+
+
+def test_preview_full_width_persists_across_restart(tmp_path, monkeypatch):
+    """0.18.2: 全宽选择存本地配置, 重启(新 app 实例)后保留。"""
+    c = _client(tmp_path, monkeypatch)
+    assert c.get("/api/settings").json()["preview_full_width"] is False
+    r = c.post("/api/settings", json={"preview_full_width": True})
+    assert r.status_code == 200 and r.json()["preview_full_width"] is True
+    # 配置文件落盘且不含 Key 类字段
+    saved = (tmp_path / "config.json").read_text(encoding="utf-8")
+    assert '"preview_full_width": true' in saved
+    # 模拟重启: 重新加载配置建新 app
+    cfg2 = HarnessConfig.load(str(tmp_path / "config.json"))
+    assert cfg2.preview_full_width is True
+    c2 = TestClient(create_app(cfg2, data_dir=str(tmp_path / "data")))
+    assert c2.get("/api/settings").json()["preview_full_width"] is True
+    # 关掉同样持久化
+    assert c2.post("/api/settings",
+                   json={"preview_full_width": False}).json()["preview_full_width"] is False
+    assert HarnessConfig.load(
+        str(tmp_path / "config.json")).preview_full_width is False
+
+
+def test_preview_panel_full_width_ui(tmp_path, monkeypatch):
+    c = _client(tmp_path, monkeypatch)
+    html = c.get("/").text
+    for marker in ("previewPanel", "previewWidthBtn", "全宽", "恢复宽度",
+                   "togglePreviewWidth", "openPreview", "preview_full_width",
+                   "新窗口打开", "renderMd"):
+        assert marker in html, marker
+    assert "#previewPanel.full{width:100vw}" in html

@@ -85,6 +85,15 @@ padding:9px 20px;font-size:14px;cursor:pointer}
 pre{background:var(--bubble);border-radius:12px;padding:12px;font-size:12px;
 white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
 .hidden{display:none!important}
+/* 文件预览面板(0.18.2): 默认占主区一部分, 全宽时填满, 选择跨重启保留 */
+#previewPanel{position:fixed;top:0;right:0;height:100vh;width:min(640px,92vw);z-index:20;
+background:var(--bg);border-left:1px solid var(--line);box-shadow:-4px 0 20px rgba(0,0,0,.12);
+display:flex;flex-direction:column}
+#previewPanel.full{width:100vw}
+#previewBar{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
+#previewBar b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#previewFrame{flex:1;border:none;width:100%;background:#fff}
+#previewText{flex:1;overflow:auto;padding:16px 20px;white-space:pre-wrap;word-break:break-word;font-size:14px}
 @media(max-width:760px){#side{position:fixed;z-index:10;height:100vh;box-shadow:2px 0 16px rgba(0,0,0,.15)}}
 </style>
 </head>
@@ -210,6 +219,18 @@ white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
       </div>
       <div class="meta" id="updateNotes"></div>
     </div>
+  </div>
+
+  <div id="previewPanel" class="hidden">
+    <div id="previewBar">
+      <b id="previewName">预览</b>
+      <span style="margin-left:auto"></span>
+      <button class="chip" id="previewWidthBtn" onclick="togglePreviewWidth()">全宽</button>
+      <button class="chip" onclick="openPreviewTab()">新窗口打开</button>
+      <button class="chip" onclick="closePreview()">关闭</button>
+    </div>
+    <iframe id="previewFrame" sandbox="allow-scripts allow-modals allow-popups" title="文件预览"></iframe>
+    <div id="previewText" class="hidden"></div>
   </div>
 
   <div id="composer-wrap">
@@ -449,9 +470,10 @@ function resultHtml(out){
     preview_url: '/preview/' + p.split('/').map(encodeURIComponent).join('/')}));
   files.forEach(fl => {
     const isHtml = /\.html?$/i.test(fl.path);
-    html += '<div class="check-line">📄 <a href="' + esc(fl.preview_url) +
-      '" target="_blank" rel="noopener">' + esc(fl.path) + '</a> ' +
-      (isHtml ? '← 点开就能看这个网页' : '← 点开预览/下载') + '</div>';
+    html += '<div class="check-line">📄 <a href="#" onclick="openPreview(\'' +
+      esc(fl.preview_url) + '\',\'' + esc(fl.path) + '\');return false">' + esc(fl.path) + '</a> ' +
+      (isHtml ? '← 点开就能看这个网页' : '← 点开预览') +
+      ' <a href="' + esc(fl.preview_url) + '" target="_blank" rel="noopener" class="meta">新窗口</a></div>';
   });
   if(out.status === 'waiting_user')
     html += '<div class="check-line">它在等你回答，直接在下面回复就行。</div>';
@@ -810,6 +832,57 @@ async function applyUpdate(){
 async function saveAutoUpdate(){
   try{ await post('/api/settings', {auto_check_update: $('cfgAutoUpdate').checked}); }catch(e){}
 }
+// 文件预览全宽(0.18.2, 参考 OpenCode): 选择存本地配置, 跨重启保留
+let previewUrl = '', previewFull = localStorage.getItem('lh-preview-full') === '1';
+function applyPreviewWidth(){
+  $('previewPanel').classList.toggle('full', previewFull);
+  $('previewWidthBtn').textContent = previewFull ? '恢复宽度' : '全宽';
+  $('previewWidthBtn').classList.toggle('on', previewFull);
+}
+async function togglePreviewWidth(){
+  previewFull = !previewFull;
+  localStorage.setItem('lh-preview-full', previewFull ? '1' : '0');
+  applyPreviewWidth();
+  try{ await post('/api/settings', {preview_full_width: previewFull}); }catch(e){}
+}
+async function openPreview(url, path){
+  previewUrl = url;
+  $('previewName').textContent = path;
+  $('previewPanel').classList.remove('hidden');
+  applyPreviewWidth();
+  const frame = $('previewFrame'), text = $('previewText');
+  if(/\.(html?|png|jpe?g|gif|webp|svg|pdf)$/i.test(path)){
+    text.classList.add('hidden'); frame.classList.remove('hidden');
+    frame.src = url;
+  }else{
+    frame.classList.add('hidden'); text.classList.remove('hidden');
+    text.textContent = '正在打开…';
+    try{ const r = await fetch(url); const raw = await r.text();
+      if(/\.(md|markdown)$/i.test(path)) text.innerHTML = renderMd(raw);
+      else text.textContent = raw; }
+    catch(e){ text.textContent = '这个文件打不开，可以点「新窗口打开」。'; }
+  }
+}
+function renderMd(raw){  // 极简安全渲染: 先转义再套标题/粗体/代码/列表
+  return esc(raw).split('\n').map(line => {
+    if(/^#{1,3} /.test(line)) return '<h3 style="margin:12px 0 6px">' + line.replace(/^#+ /,'') + '</h3>';
+    if(/^[-*] /.test(line)) return '<div>· ' + line.slice(2) + '</div>';
+    return '<div>' + line.replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>')
+      .replace(/`([^`]+)`/g,'<code>$1</code>') + '</div>';
+  }).join('');
+}
+function closePreview(){ $('previewPanel').classList.add('hidden');
+  $('previewFrame').src = 'about:blank'; }
+function openPreviewTab(){ if(previewUrl) window.open(previewUrl, '_blank', 'noopener'); }
+document.addEventListener('keydown', e => { if(e.key === 'Escape') closePreview(); });
+// 启动时从本地配置恢复全宽选择(跨重启保留, 以配置为准)
+get('/api/settings').then(s2 => {
+  if(typeof s2.preview_full_width === 'boolean'){
+    previewFull = s2.preview_full_width;
+    localStorage.setItem('lh-preview-full', previewFull ? '1' : '0');
+    applyPreviewWidth();
+  }
+}).catch(()=>{});
 loadMeta(); loadHistory(); checkUpdate(false);
 if(currentSession) openSession(currentSession); $('goal').focus();
 // 全过程可感知: 顶部状态条 + 事件时间线, 1 秒心跳无空白等待

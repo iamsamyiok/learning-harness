@@ -113,7 +113,9 @@ def is_weak(item: dict) -> bool:
 
 def decay_factor(item: dict, now: datetime.datetime | None = None) -> float:
     """按类型半衰期的时近衰减(0~1); 无 created_at 时为中性 0.5。"""
-    created = item.get("created_at")
+    # 常用旧主题不因变旧衰减: 以最近使用与创建的较晚者计龄
+    created = max(str(item.get("created_at") or ""),
+                  str(item.get("last_used_at") or "")) or None
     if not created:
         return 0.5
     try:
