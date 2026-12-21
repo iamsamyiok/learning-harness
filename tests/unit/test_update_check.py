@@ -82,6 +82,7 @@ def test_update_api_and_settings_toggle(tmp_path, monkeypatch):
     assert cfg.auto_check_update is False
     html = c.get("/").text
     assert "版本更新" in html and "立即更新" in html and "sideVersion" in html
+    c.close()  # Windows 防锁文件 tmp 清理失败
 
 
 def test_backup_survives_locked_file(tmp_path, monkeypatch):

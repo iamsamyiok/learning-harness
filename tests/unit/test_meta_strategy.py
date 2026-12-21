@@ -186,3 +186,4 @@ def test_api_meta_endpoints(tmp_path, monkeypatch):
         "adopt", "keep", "rollback")
     home = client.get("/").text
     assert "优化学习方式" in home and "学习方式" in home
+    client.close()  # Windows 防锁文件 tmp 清理失败

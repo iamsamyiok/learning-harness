@@ -60,7 +60,8 @@ def local_server():
     yield srv
     srv.shutdown()
     srv.server_close()
-    th.join(timeout=10)
+    th.join(timeout=30)
+    assert not th.is_alive(), "本地服务器线程未结束, Windows 会锁端口/tmp"
 
 
 def test_ssrf_blocks_loopback(local_server):

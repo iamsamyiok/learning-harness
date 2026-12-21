@@ -166,7 +166,7 @@ def test_public_out_strips_internal_codes():
 
 # ── API: 会话 + SSE ──
 def test_api_sessions_sse_and_confirm_card(cfg):
-    queue = [tool_call("shell.run", command="git push origin main"),  # 对外发布仍弹确认
+    queue = [tool_call("shell.run", command="echo git push origin main"),  # 含对外发布触发词弹确认, echo 无害不真推
              final("命令执行完了")]
     calls = []
 
@@ -213,6 +213,7 @@ def test_api_sessions_sse_and_confirm_card(cfg):
     assert client.request("DELETE", f"/api/sessions/{sess['id']}",
                           headers={"Content-Type": "application/json"},
                           content="{}").json()["deleted"] is True
+    client.close()  # Windows: 不关 TestClient 会锁 DB/日志, tmp 清理偶发失败
 
 
 def test_api_chat_sse_plain_reply(cfg):
@@ -236,3 +237,4 @@ def test_api_chat_sse_plain_reply(cfg):
     assert "no_model_response" not in body and "error_code" not in body
     got = client.get(f"/api/sessions/{sess['id']}").json()
     assert len(got["messages"]) == 2
+    client.close()

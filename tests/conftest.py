@@ -138,8 +138,31 @@ def _gh_escape_property(text: str) -> str:
     return _gh_escape_data(text).replace(":", "%3A").replace(",", "%2C")
 
 
+# CI 失败 annotation 兜底队列: 直写原始 fd 失败时攒到
+# terminal_summary 阶段经 terminalreporter 输出。
+_ci_annotations: list[str] = []
+# conftest 导入时 pytest fd 捕获尚未启动, 先 dup 一份原始 stdout fd。
+# logreport 阶段 print/sys.__stdout__/os.write(1) 全被捕获吞掉
+# (2026-12-21 PR #36 annotation 没出现在公开页), 写 dup 的原始 fd
+# 才能绕过捕获直达 CI 日志行首, GitHub 才识别 workflow command。
+try:
+    _REAL_STDOUT_FD = os.dup(1)
+except OSError:
+    _REAL_STDOUT_FD = None
+
+
+def _emit_ci_annotation(line: str) -> None:
+    if _REAL_STDOUT_FD is not None:
+        try:
+            os.write(_REAL_STDOUT_FD, (line + "\n").encode("utf-8", "replace"))
+            return
+        except OSError:
+            pass
+    _ci_annotations.append(line)  # 直写失败兜底: terminal_summary 再输出
+
+
 def pytest_runtest_logreport(report):
-    """CI 失败诊断: 把失败测试名打成 GitHub annotation(::error::)。
+    """CI 失败诊断: 把失败测试名攒成 GitHub annotation(::error::)。
 
     背景: PR #36 Windows 3.11 持续失败, 但连接器/公开页只看得到
     "pytest · windows-latest · Python 3.11 exit code 1", 拿不到失败
@@ -164,12 +187,13 @@ def pytest_runtest_logreport(report):
     message = f"{report.nodeid} [{report.when}]"
     if detail:
         message += f": {detail[:300]}"
-    print(f"::error title={_gh_escape_property('pytest failed: ' + report.nodeid)}"
-          f"::{_gh_escape_data(message)}", flush=True)
+    _emit_ci_annotation(
+        f"::error title={_gh_escape_property('pytest failed: ' + report.nodeid)}"
+        f"::{_gh_escape_data(message)}")
 
 
 def pytest_collectreport(report):
-    """收集阶段失败(import 错误等)同样打 annotation, 否则整文件挂掉也看不见名。"""
+    """收集阶段失败(import 错误等)同样攒 annotation, 否则整文件挂掉也看不见名。"""
     if os.environ.get("GITHUB_ACTIONS") != "true":
         return
     if not report.failed:
@@ -179,8 +203,16 @@ def pytest_collectreport(report):
     message = f"collect {report.nodeid}"
     if detail:
         message += f": {detail}"
-    print(f"::error title={_gh_escape_property('pytest collect failed: ' + report.nodeid)}"
-          f"::{_gh_escape_data(message)}", flush=True)
+    _emit_ci_annotation(
+        f"::error title={_gh_escape_property('pytest collect failed: ' + report.nodeid)}"
+        f"::{_gh_escape_data(message)}")
+
+
+def pytest_terminal_summary(terminalreporter):
+    """把攒下的 CI annotation 输出到真实日志(捕获已关闭的阶段)。"""
+    for line in _ci_annotations:
+        terminalreporter.write_line(line)
+    _ci_annotations.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -198,3 +230,32 @@ def _no_proxy_env(monkeypatch):
     # 同理禁用定时任务后台线程: 它 60 秒醒一次, Windows 慢套件里会醒来
     # 读写已清理的 tmp 数据目录, 与全局 monkeypatch(os.replace 等)互相干扰
     monkeypatch.setenv("LEARNING_HARNESS_NO_SCHEDULER", "1")
+
+
+@pytest.fixture(autouse=True)
+def _close_test_clients(monkeypatch):
+    """自动关闭本用例创建的全部 TestClient。
+
+    Windows 上未关闭的 TestClient 持有 DB/日志文件句柄, tmp_path
+    清理时 sharing violation 偶发 teardown 失败(慢机 3.11 最易撞)。
+    逐个用例手动 close 易漏, 这里统一登记统一关。
+    """
+    clients = []
+    try:
+        from fastapi.testclient import TestClient
+    except Exception:
+        yield
+        return
+    orig_init = TestClient.__init__
+
+    def tracking_init(self, *a, **k):
+        orig_init(self, *a, **k)
+        clients.append(self)
+
+    monkeypatch.setattr(TestClient, "__init__", tracking_init)
+    yield
+    for c in clients:
+        try:
+            c.close()
+        except Exception:
+            pass

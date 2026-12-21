@@ -170,7 +170,7 @@ def test_concurrent_instances_save_without_tmp_collision(tmp_path):
 
     def worker(n):
         try:
-            barrier.wait(timeout=30)
+            barrier.wait(timeout=60)
             Scheduler(path).add_task(f"任务{n}", interval_minutes=10, now=T0)
         except Exception as e:  # noqa: BLE001
             errors.append(e)
@@ -221,7 +221,7 @@ def test_concurrent_instances_do_not_lose_tasks(tmp_path):
 
     def worker(n):
         try:
-            barrier.wait(timeout=30)
+            barrier.wait(timeout=60)
             Scheduler(path).add_task(f"任务{n}", interval_minutes=10, now=T0)
         except Exception as e:  # noqa: BLE001
             errors.append(e)
