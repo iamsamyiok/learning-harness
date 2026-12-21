@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [0.16.0] - Unreleased
 
+### Fixed
+- Progress dashboard date label crashed on Windows with a non-Chinese locale: the label put Chinese characters inside a `strftime` format string (`%Y年%m月%d日`), and Windows CPython encodes the format string with the locale codec, so cp1252 raised `UnicodeEncodeError: 'charmap' codec can't encode '年'` (3 dashboard tests). The label is now built by string concatenation; a regression test simulates the Windows locale-codec behaviour.
+
 ### Added
 - Meta-learning of memory design, ALMA-inspired but contract-governed (borrows the idea from ALMA, arXiv 2602.07755, Apache-2.0; no code reused): a meta-reflection layer reads memory-use signals with failure attribution (not injected / injected but not followed / partially followed) and proposes bounded, step-limited retrieval/injection strategy candidates (relevance threshold, top-k, injection budget, type-priority scale, ranking weights). Candidates must win a paired evaluation (current vs candidate strategy on the same task set, hits and injection cost) before taking effect; no evaluation or no win means no change, regression keeps/rolls back to the previous strategy, and every decision is archived with a reason code in a design archive that supports weighted sampling of past designs and an evolution view. Structural suggestions (schema changes etc.) are recorded only — model-generated code is never executed, unlike ALMA's open-ended code search; admission safety clauses are never tuned. Entry points: CLI `learning-harness meta status|propose|run|archive|rollback` (`--model` adds one optional model meta-reflection call, still clamped and evaluation-gated), API `GET /api/meta` + `POST /api/meta/optimize`, a plain-language 优化学习方式 button with strategy evolution on the learning page, SDK `meta_status()` / `meta_optimize()`.
 
