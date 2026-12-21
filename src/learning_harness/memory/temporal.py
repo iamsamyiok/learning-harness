@@ -64,7 +64,7 @@ def validity_state(item: dict,
     vf_raw, vu_raw = validity_window(item)
     vf, vu = parse_ts(vf_raw), parse_ts(vu_raw)
     if (vf_raw and vf is None) or (vu_raw and vu is None) \
-            or (vf and vu and vu <= vf):
+            or (vf and vu and vu < vf):  # vu==vf: 同刻取代收口, 是 expired 不是 invalid
         return {"state": "invalid", "valid_from": vf_raw, "valid_until": vu_raw,
                 "injectable": False, "reason": "invalid_validity_window"}
     if vf and now < vf:

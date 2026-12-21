@@ -2,14 +2,10 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
-
-### Added
-- Usefulness-ranked private memory index (idea borrowed from Qwen Code v0.30.8, no code reused): memory use is recorded with `last_used_at`, decay ages from the later of creation/last use so frequently used old topics are not squeezed out for being old, retrieval utility blends verified success with usefulness (frequency + recent use, regressions penalized), and SDK `memory_index(capacity)` ranks topics by usefulness with keep/archive-candidate reason codes (eviction is a suggestion under contract governance, never a delete).
-
 ## [0.18.2] - 2026-12-21
 
 ### Added
+- Usefulness-ranked private memory index (idea borrowed from Qwen Code v0.30.8, no code reused): memory use is recorded with `last_used_at`, decay ages from the later of creation/last use so frequently used old topics are not squeezed out for being old, retrieval utility blends verified success with usefulness (frequency + recent use, regressions penalized), and SDK `memory_index(capacity)` ranks topics by usefulness with keep/archive-candidate reason codes (eviction is a suggestion under contract governance, never a delete).
 - Full-width file preview (idea borrowed from OpenCode v2.6.5, no code reused): generated HTML/Markdown/image files now open in an in-page preview panel (HTML in a sandboxed iframe, Markdown rendered safely after escaping, other text shown plainly, new-window link kept). The panel has a plain-language 全宽/恢复宽度 toggle that fills the whole window; the choice is stored in the local config (`preview_full_width`, via `POST /api/settings`) so it survives restarts, with a localStorage mirror for instant restore. Esc or 关闭 closes the panel.
 
 ## [0.18.1] - 2026-12-21
