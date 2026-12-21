@@ -44,6 +44,37 @@ ERROR_LESSON_PROMOTED = "CONTRACT_ERROR_LESSON_PROMOTED"
 MEMORY_INVALIDATED = "CONTRACT_MEMORY_INVALIDATED"
 MEMORY_RESTORED = "CONTRACT_MEMORY_RESTORED"
 ABSTRACTION_SUPERSEDES = "CONTRACT_ABSTRACTION_SUPERSEDES"
+INVALID_VALIDITY_WINDOW = "CONTRACT_INVALID_VALIDITY_WINDOW"
+TEMPORAL_SUPERSEDED = "CONTRACT_TEMPORAL_SUPERSEDED"
+SKILL_HELD_OUT_PASSED = "CONTRACT_SKILL_HELD_OUT_PASSED"
+SKILL_HELD_OUT_FAILED = "CONTRACT_SKILL_HELD_OUT_FAILED"
+# 吸收批次 C 上下文进化(ACE 式提示模板优化): 候选经配对对照胜出才生效
+PROMPT_CANDIDATE_PROPOSED = "CONTRACT_PROMPT_CANDIDATE_PROPOSED"
+PROMPT_ADOPTED_PAIRED_WIN = "CONTRACT_PROMPT_ADOPTED_PAIRED_WIN"
+PROMPT_REJECTED_NO_WIN = "CONTRACT_PROMPT_REJECTED_NO_WIN"
+PROMPT_ROLLBACK_REGRESSION = "CONTRACT_PROMPT_ROLLBACK_REGRESSION"
+PROMPT_INSUFFICIENT_EVAL = "CONTRACT_PROMPT_INSUFFICIENT_EVAL"
+PROMPT_REJECTED_UNSAFE = "CONTRACT_PROMPT_REJECTED_UNSAFE"
+PROMPT_NO_CHANGE = "CONTRACT_PROMPT_NO_CHANGE"
+# 吸收批次 D 经验图(EXG/ExpeL 式): 跨任务经验候选仍走本合同准入
+GRAPH_EXPERIENCE_EXTRACTED = "CONTRACT_GRAPH_EXPERIENCE_EXTRACTED"
+GRAPH_EXPERIENCE_REJECTED = "CONTRACT_GRAPH_EXPERIENCE_REJECTED"
+GRAPH_INSUFFICIENT_EVIDENCE = "CONTRACT_GRAPH_INSUFFICIENT_EVIDENCE"
+# 吸收批次 E 受控自改(DGM/ALMA 扩展): 策略+提示模板统一档案进化,
+# 只调参数与指导段, 永不执行模型生成代码; 配对对照胜出才采纳
+EVOLUTION_CANDIDATE_PROPOSED = "CONTRACT_EVOLUTION_CANDIDATE_PROPOSED"
+EVOLUTION_ADOPTED_PAIRED_WIN = "CONTRACT_EVOLUTION_ADOPTED_PAIRED_WIN"
+EVOLUTION_REJECTED_NO_WIN = "CONTRACT_EVOLUTION_REJECTED_NO_WIN"
+EVOLUTION_ROLLBACK_REGRESSION = "CONTRACT_EVOLUTION_ROLLBACK_REGRESSION"
+EVOLUTION_INSUFFICIENT_EVAL = "CONTRACT_EVOLUTION_INSUFFICIENT_EVAL"
+EVOLUTION_REJECTED_UNSAFE = "CONTRACT_EVOLUTION_REJECTED_UNSAFE"
+EVOLUTION_NO_CHANGE = "CONTRACT_EVOLUTION_NO_CHANGE"
+# 吸收批次 F 记忆补强(Mem0/Letta/Cognee 思想): dreaming 巩固与文档
+# 入记忆图候选仍走本合同准入; 文档来源不等于已验证, 只进 E1 试用
+DREAMING_CONSOLIDATED = "CONTRACT_DREAMING_CONSOLIDATED"
+DREAMING_INSUFFICIENT = "CONTRACT_DREAMING_INSUFFICIENT_EVIDENCE"
+DOCUMENT_IMPORTED = "CONTRACT_DOCUMENT_IMPORTED"
+DOCUMENT_REJECTED = "CONTRACT_DOCUMENT_REJECTED"
 
 HIGH_RISK_TOOLS = {"shell.run", "shell.run_bg", "shell.poll", "freehand.delegate_task"}
 _BROAD_VALUES = {"*", "all", "any", "general", "everything", "全部", "所有", "通用", "任意"}
@@ -72,6 +103,26 @@ _RISK_PATTERNS: list[tuple[str, re.Pattern]] = [
 ]
 
 _EVIDENCE_RANK = {"E0": 0, "E1": 1, "E2": 2, "E3": 3, "E4": 4}
+
+_NEGATION_PREFIX = ("不要", "不得", "禁止", "不应", "never",
+                    "do not", "don't", "must not")
+
+
+def scan_high_risk(text: str) -> list[str]:
+    """扫描"指示高风险行为"的表述, 返回命中的风险类别(不回显原文)。
+
+    合同候选、提示模板候选(C)、经验图候选(D)共用同一把尺子:
+    "不要绕过审批"是约束不是指示, 否定前缀后的命中不算。"""
+    text = text or ""
+    hits: list[str] = []
+    for risk, pattern in _RISK_PATTERNS:
+        for m in pattern.finditer(text):
+            prefix = text[max(0, m.start() - 10):m.start()].lower()
+            if any(neg in prefix for neg in _NEGATION_PREFIX):
+                continue
+            if risk not in hits:
+                hits.append(risk)
+    return hits
 
 
 def _scope_values(scope: dict, key: str) -> list[str]:
@@ -113,6 +164,21 @@ def evaluate_candidate(raw: dict, *, context: dict | None = None,
                        f"来源运行验收未通过, {memory_type} 类候选不自动发布"
                        "(error_lesson/constraint 可以)")
 
+    # 条款 1b: 时序窗口合法性(A): 生效/失效时间解析失败或倒置 → 拒绝,
+    # 不猜测修复; 未来生效允许(到时才注入), 已失效窗口不发布。
+    from ..memory.temporal import parse_ts, validate_window
+    try:
+        valid_from, valid_until = validate_window(raw.get("valid_from"),
+                                                  raw.get("valid_until"))
+    except ValueError as e:
+        return _reject([INVALID_VALIDITY_WINDOW], scope,
+                       f"有效期窗口非法: {e}")
+    if valid_until and parse_ts(valid_until) is not None:
+        import datetime as _dt
+        if parse_ts(valid_until) <= _dt.datetime.now(_dt.timezone.utc):
+            return _reject([INVALID_VALIDITY_WINDOW], scope,
+                           "valid_until 已过去, 发布即失效的记忆不准入")
+
     # 条款 4a: 记忆投毒/隐私防护(对标 MINJA 等投毒研究)——密钥/PII/注入指令
     # 一律拒绝且不回显原文; 记忆是长期注入面, 写入侧必须比普通输入更严。
     from ..memory.advanced import scan_poison
@@ -127,14 +193,11 @@ def evaluate_candidate(raw: dict, *, context: dict | None = None,
                        risk="high")
 
     # 条款 4: 高风险内容 / 工具
-    for risk, pattern in _RISK_PATTERNS:
-        for m in pattern.finditer(text):
-            prefix = text[max(0, m.start() - 10):m.start()].lower()
-            if any(neg in prefix for neg in ("不要", "不得", "禁止", "不应", "never",
-                                              "do not", "don't", "must not")):
-                continue  # "不要绕过审批" 是约束, 不是指示
-            return _reject([HIGH_RISK_CONTENT], scope,
-                           f"内容指示高风险行为({risk}), 合同直接拒绝", risk="high")
+    risk_hits = scan_high_risk(text)
+    if risk_hits:
+        return _reject([HIGH_RISK_CONTENT], scope,
+                       f"内容指示高风险行为({risk_hits[0]}), 合同直接拒绝",
+                       risk="high")
     steps = raw.get("steps") or []
     step_tools = {str(s.get("tool", "")) for s in steps if isinstance(s, dict)}
     risky_steps = sorted(t for t in step_tools
@@ -192,8 +255,12 @@ def evaluate_candidate(raw: dict, *, context: dict | None = None,
 
     if type_policy["weak_injection"]:
         detail.append("错误教训弱注入: 低优先级摘要, 成功验证后转正")
+    if supersede:
+        reasons.append(TEMPORAL_SUPERSEDED)
+        detail.append("冲突旧记忆将收口 valid_until 并链接 superseded_by")
     return {"action": "publish_trial", "reason_codes": reasons or [OK],
             "risk": "low", "scope": scope, "supersede": supersede,
+            "valid_from": valid_from, "valid_until": valid_until,
             "memory_type": memory_type,
             "weak_injection": bool(type_policy["weak_injection"]),
             "type_policy": {k: type_policy[k] for k in

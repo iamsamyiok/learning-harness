@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "learning-harness",
-  "version": "0.16.0"
+  "version": "0.17.0"
  },
  "paths": {
   "/": {
@@ -403,6 +403,435 @@
       "content": {
        "application/json": {
         "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/prompt": {
+   "get": {
+    "summary": "Prompt Status",
+    "description": "提示模板现状(C): 生效版指导 + 版本演进。",
+    "operationId": "prompt_status_api_prompt_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/prompt/optimize": {
+   "post": {
+    "summary": "Prompt Optimize",
+    "description": "优化提示词: 候选与现版同题对照(确定性验收), 胜出才生效。\n\n不带 tasks 时只提候选并存档, 不生效 —— 无对照不换模板。",
+    "operationId": "prompt_optimize_api_prompt_optimize_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PromptOptimizeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/prompt/rollback": {
+   "post": {
+    "summary": "Prompt Rollback",
+    "description": "提示词退回上一版(历史保留)。",
+    "operationId": "prompt_rollback_api_prompt_rollback_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/ReasonIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/graph": {
+   "get": {
+    "summary": "Graph Report",
+    "description": "经验图概览(D): 任务/经验/技能节点与关系。",
+    "operationId": "graph_report_api_graph_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/graph/search": {
+   "get": {
+    "summary": "Graph Search",
+    "description": "图检索: 关键词种子 + 一跳/两跳关系扩展。",
+    "operationId": "graph_search_api_graph_search_get",
+    "parameters": [
+     {
+      "name": "goal",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Goal"
+      }
+     },
+     {
+      "name": "hops",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "default": 2,
+       "title": "Hops"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/graph/extract": {
+   "post": {
+    "summary": "Graph Extract",
+    "description": "整理经验图: 跨任务经验候选, 证据达标经合同准入。",
+    "operationId": "graph_extract_api_graph_extract_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GraphExtractIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/evolve": {
+   "get": {
+    "summary": "Evolve Status",
+    "description": "受控自改现状(E): 现行基因组(参数+指导)与家谱。",
+    "operationId": "evolve_status_api_evolve_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/evolve/run": {
+   "post": {
+    "summary": "Evolve Run",
+    "description": "跑一轮受控自改: 采样父代→变异→配对对照→胜出才采纳。\n\n不带 tasks 时指导维度无对照, 含指导变异的候选不会生效\n(未对照不搭车); 参数维度用现有记忆做检索对照。",
+    "operationId": "evolve_run_api_evolve_run_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EvolveIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/evolve/rollback": {
+   "post": {
+    "summary": "Evolve Rollback",
+    "description": "统一基因组退回上一代生效版(参数+指导一起退)。",
+    "operationId": "evolve_rollback_api_evolve_rollback_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/ReasonIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/embedding": {
+   "get": {
+    "summary": "Embedding Status Endpoint",
+    "description": "嵌入通道状态(F): 配置/实际生效/回退原因, 人话 hint。",
+    "operationId": "embedding_status_endpoint_api_embedding_get",
+    "parameters": [
+     {
+      "name": "probe",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Probe"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/dream": {
+   "get": {
+    "summary": "Dream Status",
+    "description": "空闲巩固状态(F): 上次整理与开关/间隔。",
+    "operationId": "dream_status_api_dream_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/dream/run": {
+   "post": {
+    "summary": "Dream Run",
+    "description": "手动整理记忆: 跨任务经验+通用规则候选经合同准入。",
+    "operationId": "dream_run_api_dream_run_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DreamIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/documents/import": {
+   "post": {
+    "summary": "Document Import",
+    "description": "文档入记忆图(F): 切分脱敏→合同准入→经验图。",
+    "operationId": "document_import_api_documents_import_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DocumentImportIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
        }
       }
      }
@@ -1183,6 +1612,136 @@
     }
    }
   },
+  "/api/memory/{mid}/timeline": {
+   "get": {
+    "summary": "Memory Timeline",
+    "description": "时序图谱(A): 生效/版本/取代/失效演变时间线。",
+    "operationId": "memory_timeline_api_memory__mid__timeline_get",
+    "parameters": [
+     {
+      "name": "mid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Mid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/skills": {
+   "get": {
+    "summary": "List Skills",
+    "description": "技能进化(B): 版本/分层/演示教训/强度/弱技能。",
+    "operationId": "list_skills_api_skills_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/skills/{mid}/evolution": {
+   "get": {
+    "summary": "Skill Evolution",
+    "operationId": "skill_evolution_api_skills__mid__evolution_get",
+    "parameters": [
+     {
+      "name": "mid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Mid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/skills/{mid}/repair-candidate": {
+   "post": {
+    "summary": "Skill Repair Candidate",
+    "description": "只生成修复候选预览, 不发布: 保留新版须留出验证+合同准入。",
+    "operationId": "skill_repair_candidate_api_skills__mid__repair_candidate_post",
+    "parameters": [
+     {
+      "name": "mid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Mid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/memory/{mid}/rollback": {
    "post": {
     "summary": "Rollback",
@@ -1795,6 +2354,77 @@
     ],
     "title": "ConfirmIn"
    },
+   "DocumentImportIn": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name",
+      "default": "未命名文档.md"
+     },
+     "text": {
+      "type": "string",
+      "title": "Text"
+     },
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     }
+    },
+    "type": "object",
+    "required": [
+     "text"
+    ],
+    "title": "DocumentImportIn"
+   },
+   "DreamIn": {
+    "properties": {
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     }
+    },
+    "type": "object",
+    "title": "DreamIn"
+   },
+   "EvolveIn": {
+    "properties": {
+     "tasks": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tasks"
+     },
+     "variants": {
+      "type": "integer",
+      "title": "Variants",
+      "default": 3
+     },
+     "seed": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seed"
+     }
+    },
+    "type": "object",
+    "title": "EvolveIn"
+   },
    "FeedbackIn": {
     "properties": {
      "verdict": {
@@ -1805,6 +2435,17 @@
     },
     "type": "object",
     "title": "FeedbackIn"
+   },
+   "GraphExtractIn": {
+    "properties": {
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     }
+    },
+    "type": "object",
+    "title": "GraphExtractIn"
    },
    "HTTPValidationError": {
     "properties": {
@@ -1842,6 +2483,38 @@
      "to"
     ],
     "title": "PromoteIn"
+   },
+   "PromptOptimizeIn": {
+    "properties": {
+     "candidate_guidance": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Candidate Guidance"
+     },
+     "tasks": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tasks"
+     }
+    },
+    "type": "object",
+    "title": "PromptOptimizeIn"
    },
    "ReasonIn": {
     "properties": {
@@ -2143,6 +2816,17 @@
        }
       ],
       "title": "Auto Check Update"
+     },
+     "dreaming_enabled": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dreaming Enabled"
      }
     },
     "type": "object",

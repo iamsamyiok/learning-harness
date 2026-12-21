@@ -159,6 +159,17 @@ class HashEmbeddingProvider:
 _SEMANTIC_MODEL = "BAAI/bge-small-zh-v1.5"
 _semantic_model = None
 _semantic_failed = False
+_SEMANTIC_LAST: dict = {"ok": None, "detail": "not probed",
+                        "fallback_used": False}
+
+
+def semantic_installed() -> bool:
+    """fastembed 是否已安装(只查规格不导入, 不触发模型下载)。"""
+    import importlib.util
+    try:
+        return importlib.util.find_spec("fastembed") is not None
+    except (ImportError, ValueError):
+        return False
 
 
 def _load_semantic_model():
@@ -193,18 +204,63 @@ def _vec_scores(vecs: list[list[float]], count: int) -> list[float] | None:
 
 def semantic_scores(query: str, documents: list[str],
                     model=None) -> list[float]:
-    """真语义余弦相似度(0~1); 模型不可用时回退哈希信号。"""
+    """真语义余弦相似度(0~1); 模型不可用时回退哈希信号并记录状态。"""
     if not documents:
         return []
-    model = model if model is not None else _load_semantic_model()
+    injected = model is not None
+    model = model if injected else _load_semantic_model()
     if model is None:
+        _SEMANTIC_LAST.update(
+            ok=False, fallback_used=True,
+            detail="fastembed 未安装" if not semantic_installed()
+            else "本地语义模型加载失败")
         return embedding_scores(query, documents)
     try:
         vecs = [list(map(float, v)) for v in model.embed([query, *documents])]
-    except Exception:
+    except Exception as e:
+        _SEMANTIC_LAST.update(ok=False, fallback_used=True,
+                              detail=f"语义推理失败({type(e).__name__})")
         return embedding_scores(query, documents)
     scores = _vec_scores(vecs, len(documents))
-    return scores if scores is not None else embedding_scores(query, documents)
+    if scores is None:
+        _SEMANTIC_LAST.update(ok=False, fallback_used=True,
+                              detail="语义向量形状不对")
+        return embedding_scores(query, documents)
+    _SEMANTIC_LAST.update(ok=True, fallback_used=False,
+                          detail=f"ok dim={len(vecs[0])}")
+    return scores
+
+
+def semantic_probe(model=None) -> dict:
+    """探活本地语义通道: 真跑一次小嵌入, 报可用性/维度/回退。
+
+    model 可注入(测试); 不注入时走真实加载(首次会下载模型缓存)。
+    探活失败不抛错, 结论供 doctor/界面人话展示。"""
+    injected = model is not None
+    model = model if injected else _load_semantic_model()
+    if model is None:
+        detail = ("fastembed 未安装, 装上可选依赖后可用: "
+                  "pip install \"learning-harness[semantic]\""
+                  if not semantic_installed()
+                  else "本地语义模型加载失败(网络/缓存问题), 已回退哈希")
+        _SEMANTIC_LAST.update(ok=False, fallback_used=True, detail=detail)
+        return {"ok": False, "model": _SEMANTIC_MODEL, "dim": None,
+                "fallback": "hash", "detail": detail}
+    try:
+        vecs = [list(map(float, v)) for v in model.embed(["语义探活"])]
+        if not vecs or not vecs[0] or not all(
+                math.isfinite(x) for x in vecs[0]):
+            raise ValueError("bad vector")
+    except Exception as e:
+        detail = f"语义推理失败({type(e).__name__}), 已回退哈希"
+        _SEMANTIC_LAST.update(ok=False, fallback_used=True, detail=detail)
+        return {"ok": False, "model": _SEMANTIC_MODEL, "dim": None,
+                "fallback": "hash", "detail": detail}
+    _SEMANTIC_LAST.update(ok=True, fallback_used=False,
+                          detail=f"ok dim={len(vecs[0])}")
+    return {"ok": True, "model": _SEMANTIC_MODEL, "dim": len(vecs[0]),
+            "fallback": "hash",
+            "detail": f"本地语义模型可用(维度 {len(vecs[0])})"}
 
 
 class SemanticEmbeddingProvider:
@@ -309,20 +365,51 @@ def siliconflow_embed(texts: list[str],
     return vecs
 
 
-def embedding_status(mode: str = "hash") -> dict:
-    """嵌入通道状态(doctor/health 用): 不回显 key, 只报可用性与回退。"""
+def embedding_status(mode: str = "hash", probe: bool = False) -> dict:
+    """嵌入通道状态(doctor/health/界面用): 不回显 key, 只报可用性、
+    实际生效通道(effective_mode)与回退原因, 人话 hint 可直接展示。
+
+    probe=True 时真探活一次(semantic 首次探活会下载模型缓存,
+    siliconflow 会发一次小请求); 默认只报已知状态, 不产生副作用。"""
     mode = (mode or "hash").lower()
     if mode == "siliconflow":
         has_key = bool(sanitize_api_key(os.environ.get(SILICONFLOW_API_KEY_ENV, "")))
-        return {"mode": mode, "key_configured": has_key,
-                "last_probe": dict(_SF_LAST),
+        last = dict(_SF_LAST)
+        effective = "siliconflow" if has_key and last.get("ok") is not False \
+            else "hash"
+        return {"mode": mode, "effective_mode": effective,
+                "key_configured": has_key, "last_probe": last,
                 "fallback": "hash",
-                "hint": "" if has_key else "未配置 SILICONFLOW_API_KEY, 实际使用本地哈希"}
+                "hint": "" if effective == "siliconflow" else
+                ("未配置 SILICONFLOW_API_KEY, 实际使用本地哈希"
+                 if not has_key else
+                 f"硅基流动上次调用失败({last.get('detail')}), 实际回退本地哈希")}
     if mode == "semantic":
-        return {"mode": mode, "model": _SEMANTIC_MODEL,
+        installed = semantic_installed()
+        probe_result = semantic_probe() if probe else None
+        last = dict(_SEMANTIC_LAST)
+        usable = installed and not _semantic_failed \
+            and last.get("ok") is not False
+        effective = "semantic" if usable else "hash"
+        if not installed:
+            hint = ("本地语义模型未安装, 实际使用本地哈希; "
+                    "安装: pip install \"learning-harness[semantic]\"")
+        elif _semantic_failed or last.get("ok") is False:
+            hint = f"本地语义不可用({last.get('detail')}), 实际回退本地哈希"
+        elif _semantic_model is None and not probe:
+            hint = "本地语义模型已安装, 首次检索时加载(可能下载模型缓存)"
+        else:
+            hint = ""
+        return {"mode": mode, "effective_mode": effective,
+                "model": _SEMANTIC_MODEL, "installed": installed,
                 "loaded": _semantic_model is not None,
-                "failed": _semantic_failed, "fallback": "hash"}
-    return {"mode": mode, "fallback": "none" if mode == "hash" else "hash"}
+                "failed": _semantic_failed, "last_probe": last,
+                "probe": probe_result, "fallback": "hash", "hint": hint}
+    if mode == "off":
+        return {"mode": mode, "effective_mode": "off", "fallback": "none",
+                "hint": "向量信号已关闭, 只用关键词/类型/时近排序"}
+    return {"mode": "hash", "effective_mode": "hash", "fallback": "none",
+            "hint": "本地哈希向量(特征哈希, 非神经语义; 真语义可选 semantic/siliconflow)"}
 
 
 def siliconflow_scores(query: str, documents: list[str],

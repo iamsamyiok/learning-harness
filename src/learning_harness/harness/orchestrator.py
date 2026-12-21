@@ -95,11 +95,15 @@ class Budget:
 
 
 class Orchestrator:
-    def __init__(self, cfg, provider, registry, policy, on_event=None, confirm_fn=None):
+    def __init__(self, cfg, provider, registry, policy, on_event=None,
+                 confirm_fn=None, prompt_guidance: str = ""):
         self.cfg = cfg
         self.provider = provider
         self.registry = registry
         self.policy = policy
+        # 上下文进化(C): 经配对对照验证生效的指导段; 空=基线模板不变。
+        # 指导只能补充核心规则, 校验在 learning/context_evolution。
+        self.prompt_guidance = prompt_guidance or ""
         self.executor = ToolExecutor(registry, timeout_s=cfg.tool_timeout_s)
         self.on_event = on_event or (lambda event_type, payload: None)
         self.on_messages = None  # 可选: 每轮消息快照回调(用于 ask_user 恢复)
@@ -111,7 +115,16 @@ class Orchestrator:
         tools = [{"name": t["name"], "description": t["description"],
                   "arguments": t["arguments"], "risk": t["risk"]}
                  for t in self.registry.specs()]
-        return EXECUTOR_SYSTEM_PROMPT + json.dumps(tools, ensure_ascii=False, separators=(",", ":"))
+        tools_json = json.dumps(tools, ensure_ascii=False,
+                                separators=(",", ":"))
+        if not self.prompt_guidance.strip():
+            return EXECUTOR_SYSTEM_PROMPT + tools_json
+        from ..learning.context_evolution import render_guidance_block
+        core = EXECUTOR_SYSTEM_PROMPT
+        assert core.endswith("TOOLS\n")
+        return (core[:-len("TOOLS\n")]
+                + render_guidance_block(self.prompt_guidance)
+                + "\nTOOLS\n" + tools_json)
 
     # ── 模型调用: 有上限的重试 ──
     async def _call_model(self, messages: list[dict]) -> dict:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import threading
+import time
 
 
 MIGRATIONS = [
@@ -89,16 +90,50 @@ MIGRATIONS = [
     """CREATE TABLE IF NOT EXISTS file_versions (
         id TEXT PRIMARY KEY, workspace TEXT NOT NULL, rel_path TEXT NOT NULL,
         backup_path TEXT NOT NULL, run_id TEXT DEFAULT '', created_at TEXT NOT NULL);""",
+    # 吸收批次 B: 技能演示/教训分层记录(成功存演示, 失败存教训)
+    """CREATE TABLE IF NOT EXISTS skill_records (
+        id TEXT PRIMARY KEY, memory_item_id TEXT NOT NULL,
+        kind TEXT NOT NULL, layer TEXT NOT NULL DEFAULT 'general',
+        payload_json TEXT NOT NULL DEFAULT '{}', run_id TEXT DEFAULT '',
+        created_at TEXT NOT NULL);""",
+    "CREATE INDEX IF NOT EXISTS idx_skill_records_item "
+    "ON skill_records(memory_item_id, kind, created_at);",
+    # 吸收批次 D 经验图: 节点(任务/经验/技能) + 关系边, 与记忆同库同备份
+    """CREATE TABLE IF NOT EXISTS graph_nodes (
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, ref_id TEXT NOT NULL,
+        namespace TEXT NOT NULL DEFAULT 'default', title TEXT DEFAULT '',
+        summary TEXT DEFAULT '', outcome TEXT DEFAULT '',
+        payload_json TEXT DEFAULT '{}', created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL, UNIQUE(kind, ref_id, namespace));""",
+    """CREATE TABLE IF NOT EXISTS graph_edges (
+        id TEXT PRIMARY KEY, src_id TEXT NOT NULL, dst_id TEXT NOT NULL,
+        relation TEXT NOT NULL, namespace TEXT NOT NULL DEFAULT 'default',
+        weight REAL DEFAULT 1.0, evidence_json TEXT DEFAULT '{}',
+        reason_code TEXT DEFAULT '', created_at TEXT NOT NULL,
+        UNIQUE(src_id, dst_id, relation));""",
+    "CREATE INDEX IF NOT EXISTS idx_graph_nodes_kind "
+    "ON graph_nodes(namespace, kind);",
+    "CREATE INDEX IF NOT EXISTS idx_graph_edges_src "
+    "ON graph_edges(namespace, src_id);",
+    "CREATE INDEX IF NOT EXISTS idx_graph_edges_dst "
+    "ON graph_edges(namespace, dst_id);",
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)  # 迁移条数即 schema 版本; 只追加, 永不改旧条目
 
-# 给旧库补列(幂等): 记忆生命周期需要 expires_at / review_after / support 信息
+# 给旧库补列(幂等): 记忆生命周期需要 expires_at / review_after / support 信息;
+# 吸收批次 A 时序图谱: valid_from/valid_until/superseded_by/supersedes;
+# 吸收批次 B 技能进化: strength_json(艾宾浩斯强度)。旧库打开即补齐, 不丢数据。
 EXTRA_COLUMNS = {
     "memory_items": {
         "expires_at": "TEXT",
         "review_after": "TEXT",
         "support_runs_json": "TEXT DEFAULT '[]'",
+        "valid_from": "TEXT",
+        "valid_until": "TEXT",
+        "superseded_by": "TEXT",
+        "supersedes_json": "TEXT DEFAULT '[]'",
+        "strength_json": "TEXT DEFAULT '{}'",
     },
 }
 
@@ -146,16 +181,34 @@ class Database:
                 for col, decl in cols.items():
                     if col not in existing:
                         cur.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+            # 时序回填: 旧记忆以创建时刻为生效时刻(valid_from), 幂等
+            cur.execute("UPDATE memory_items SET valid_from=created_at "
+                        "WHERE valid_from IS NULL")
             self.conn.commit()
+
+    def _with_lock_retry(self, fn):
+        """Windows 文件锁/多进程并发: database is locked 时退避重试(有界)。
+
+        busy_timeout 已覆盖多数等待; 这里再兜一层短暂锁竞争, 不无限重试。"""
+        for attempt in range(6):
+            try:
+                return fn()
+            except sqlite3.OperationalError as e:
+                if "locked" not in str(e).lower() or attempt == 5:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
 
     def query(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
         with self._lock:
-            return self.conn.execute(sql, args).fetchall()
+            return self._with_lock_retry(
+                lambda: self.conn.execute(sql, args).fetchall())
 
     def execute(self, sql: str, args: tuple = ()) -> None:
         with self._lock:
-            self.conn.execute(sql, args)
-            self.conn.commit()
+            def _run():
+                self.conn.execute(sql, args)
+                self.conn.commit()
+            self._with_lock_retry(_run)
 
     def transaction(self):
         """显式事务: with db.transaction() as cur: ... (出错自动回滚)。"""

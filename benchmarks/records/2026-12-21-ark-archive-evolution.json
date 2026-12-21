@@ -1,0 +1,152 @@
+{
+ "date": "2026-12-21",
+ "version": "0.17.0",
+ "model": "deepseek-v4-flash-ga-260731",
+ "channel": "volcengine-ark deepseek-v4-flash via local surrogate proxy (openrouter/free first attempt read-timeout at 300s, no retry on that channel)",
+ "latency_s": 42.2,
+ "usage": {
+  "completion_tokens": 3183,
+  "prompt_tokens": 347,
+  "total_tokens": 3530,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 2856
+  }
+ },
+ "signals": {
+  "not_injected": 20,
+  "injected_not_followed": 0,
+  "partial": 0,
+  "verified": 17,
+  "sample": 37
+ },
+ "model_suggestion": {
+  "params": {
+   "min_relevance": 0.6,
+   "top_k": 2,
+   "budget_chars": 3500,
+   "type_priority_scale": 1.0,
+   "relevance_weight": 0.55,
+   "utility_weight": 0.06
+  },
+  "bullets": [
+   "检索前先从对话中提取 2-3 个关键意图词，用原词和同义词/上位词各检索一次，合并候选后按相关性排序。",
+   "当首轮检索未注入时，使用更宽松的 top_k 再取一个候选，并只检查 min_relevance 硬过滤，不额外做类型过滤。",
+   "在注入前用一句话复述该注入与当前用户请求的相关性；若相关性不足则不注入，避免拉低已注入样本的遵循度。"
+  ],
+  "structural": [
+   "将 acceptance_failed 的 3 个样本单独回放，检查是提示格式、截断还是上下文原因；该问题与检索参数无关，需结构层定位。",
+   "对 not_injected 样本记录检索 query、候选分数和截断原因，用于后续判断剩余召回瓶颈。"
+  ],
+  "rationale": "主要瓶颈是未注入率偏高（20/37）而注入后遵循率很好（17/17），所以小幅降低相关性门槛、扩大候选池和预算，并补充检索执行习惯，优先提升召回且不牺牲遵循度。"
+ },
+ "variants": [
+  {
+   "kind": "combined",
+   "decision": {
+    "action": "keep",
+    "reason_code": "CONTRACT_EVOLUTION_INSUFFICIENT_EVAL"
+   },
+   "verdict": "insufficient",
+   "fitness": 2.938,
+   "retrieval": {
+    "tasks": 12,
+    "current_hits": 12,
+    "candidate_hits": 15,
+    "wins": 3,
+    "losses": 0,
+    "ties": 9,
+    "cost_ratio": 1.062,
+    "verdict": "candidate_wins"
+   }
+  },
+  {
+   "kind": "params",
+   "decision": {
+    "action": "adopt",
+    "reason_code": "CONTRACT_EVOLUTION_ADOPTED_PAIRED_WIN"
+   },
+   "verdict": "candidate_wins",
+   "fitness": 2.938,
+   "retrieval": {
+    "tasks": 12,
+    "current_hits": 12,
+    "candidate_hits": 15,
+    "wins": 3,
+    "losses": 0,
+    "ties": 9,
+    "cost_ratio": 1.062,
+    "verdict": "candidate_wins"
+   }
+  },
+  {
+   "kind": "guidance",
+   "decision": {
+    "action": "keep",
+    "reason_code": "CONTRACT_EVOLUTION_INSUFFICIENT_EVAL"
+   },
+   "verdict": "insufficient",
+   "fitness": 0.0,
+   "retrieval": {
+    "tasks": null,
+    "current_hits": null,
+    "candidate_hits": null,
+    "wins": null,
+    "losses": null,
+    "ties": null,
+    "cost_ratio": null,
+    "verdict": null
+   }
+  }
+ ],
+ "decision": {
+  "action": "adopt",
+  "reason_code": "CONTRACT_EVOLUTION_ADOPTED_PAIRED_WIN"
+ },
+ "effective": {
+  "params": {
+   "min_relevance": 0.6,
+   "top_k": 2,
+   "budget_chars": 3500,
+   "type_priority_scale": 1.0,
+   "relevance_weight": 0.55,
+   "utility_weight": 0.06
+  },
+  "guidance": ""
+ },
+ "lineage_entries": 3,
+ "document_import": {
+  "chunks": 3,
+  "published": 3,
+  "rejected": 0,
+  "skipped_unsafe": 0
+ },
+ "dreaming": {
+  "candidates": 3,
+  "published": 1,
+  "preview": 2,
+  "low_utility": 0
+ },
+ "graph_nodes": {
+  "task": 0,
+  "experience": 6,
+  "skill": 0,
+  "document": 4
+ },
+ "graph_edges": {
+  "supports": 0,
+  "conflicts": 0,
+  "supersedes": 0,
+  "caused_by": 0,
+  "applies_to": 0,
+  "derived_from": 6
+ },
+ "embedding_status": {
+  "mode": "hash",
+  "effective_mode": "hash",
+  "fallback": "none"
+ },
+ "boundary": "单次免费模型自改建议 + 12 题检索配对对照(自设惯例记忆,含 9 题打平稀释成本) + 确定性文档导入/dreaming 计数;指导维度无提示对照任务集, 含指导变异按纪律未生效;只证明闭环可跑通与判定纪律, 不证明进化/巩固的普遍效果"
+}

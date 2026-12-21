@@ -190,6 +190,14 @@ class Harness:
                           ("contract_trial_max_injections", "contract_trial_ttl_days",
                            "contract_promote_verified", "contract_rollback_regressions")})
         self.expiry = ExpiryService(self.approvals, self.memory, self.proposals)
+        # 经验图(D): 与记忆同库; 初始同步建图, 失败只降级为无图扩展
+        from ..learning.experience_graph import ExperienceGraph
+        self.graph = ExperienceGraph(
+            self.db, namespace=getattr(cfg, "memory_namespace", "default"))
+        try:
+            self.graph.sync_from_db()
+        except Exception:
+            pass
         self.provider_factory = provider_factory or (
             lambda p: (FailoverChatProvider(self.cfg.providers)
                        if self.cfg.failover and len(self.cfg.providers) > 1
@@ -270,7 +278,8 @@ class Harness:
                       workspace: str | None = None, confirm_fn=None,
                       extra_messages: list[dict] | None = None,
                       freeze_memory: bool = False, event_sink=None,
-                      on_run_started=None) -> dict:
+                      on_run_started=None, prompt_guidance: str | None = None,
+                      use_graph: bool = True) -> dict:
         # freeze_memory: 配对 benchmark 专用。预注册协议要求配对阶段记忆
         # 不中途变化; learn=False 只关反思, 合同生命周期(晋级/回滚/退役)
         # 与 usage/outcome 计数仍会改状态与排序分, 使重复运行不可比。
@@ -310,15 +319,44 @@ class Harness:
                 "injected": [i["id"] for i in retrieval["injected"]],
                 "skipped": (retrieval.get("skipped") or [])[:30],
                 "error": retrieval.get("error", ""), "ranking_version": retrieval.get("ranking_version")})
+            # 经验图扩展(D): 种子+两跳关系找关联经验, 与检索同一信任
+            # 边界; 冻结/不用记忆时不扩展(配对实验条件不被污染)。
+            # 扩展注入同样累加 usage, 不绕过试用注入上限。
+            retrieval["graph_expanded"] = []
+            if use_graph and not freeze_memory:
+                try:
+                    found = self.graph.search(
+                        goal, task_type, hops=2, limit=4,
+                        exclude_memory_ids={i["id"]
+                                            for i in retrieval["injected"]},
+                        exclude_ref_ids={rid})
+                    retrieval["graph_expanded"] = found["expanded"]
+                    for item in found["expanded"]:
+                        if item.get("memory_id"):
+                            self.memory.bump_usage(item["memory_id"])
+                    if found["expanded"]:
+                        recorder("graph.retrieved", {
+                            "expanded": [i["memory_id"]
+                                         for i in found["expanded"]],
+                            "hops": found["hops"]})
+                except Exception:
+                    retrieval["graph_expanded"] = []  # 图坏了不拖垮执行
 
         retrieval_ms = int((time.monotonic() - retrieval_started) * 1000)
         registry = self._registry(workspace)
+        # 上下文进化(C): None=用档案生效版; 显式传 ""=基线(配对对照用)
+        if prompt_guidance is None:
+            from ..learning.context_evolution import active_guidance
+            prompt_guidance = active_guidance(self.data_dir)
         orchestrator = Orchestrator(self.cfg, self.provider_factory(self.cfg.executor()),
                                     registry, self._policy(registry, workspace),
-                                    on_event=recorder, confirm_fn=confirm_fn)
+                                    on_event=recorder, confirm_fn=confirm_fn,
+                                    prompt_guidance=prompt_guidance)
         snapshot = {"run_id": rid, "task_id": tid, "goal": goal, "workspace": workspace,
                     "acceptance": acceptance, "task_type": task_type or "",
                     "memory_injected": [i["id"] for i in retrieval["injected"]],
+                    "graph_injected": [i["memory_id"] for i in
+                                       retrieval.get("graph_expanded") or []],
                     "learn": learn}
         path = self._snapshot_path(rid)
 
@@ -334,6 +372,12 @@ class Harness:
 
         orchestrator.on_messages = save
         initial = [Retriever.to_prompt_message(retrieval)] if retrieval.get("injected") else []
+        if retrieval.get("graph_expanded"):
+            from ..learning.experience_graph import ExperienceGraph
+            graph_msg = ExperienceGraph.to_prompt_message(
+                retrieval["graph_expanded"])
+            if graph_msg:
+                initial.append(graph_msg)
         initial.extend(extra_messages or [])
         try:
             result = await orchestrator.run(goal, initial_messages=initial,
@@ -469,6 +513,10 @@ class Harness:
         self.runs.set_status(rid, run_status.value, f"{reason}; acceptance={evaluation['outcome']}")
         passed = evaluation["passed"]
         injected_ids = [i["id"] for i in retrieval.get("injected", [])]
+        graph_ids = [i["memory_id"] for i in
+                     retrieval.get("graph_expanded") or []
+                     if i.get("memory_id") not in injected_ids]
+        injected_ids = injected_ids + graph_ids
         contract_actions = []
         if not freeze_memory:  # benchmark 冻结: 不计数、不处置, 记忆状态保持实验开始时原样
             if passed is not None:
@@ -492,6 +540,11 @@ class Harness:
             reflection = await self.reflect_run(rid, goal, result, evaluation, recorder, workspace,
                                                 task_type)
         reflection_ms = int((time.monotonic() - reflection_started) * 1000)
+        if not freeze_memory:
+            try:
+                self.graph.sync_from_db()  # 新运行/新记忆进经验图(D)
+            except Exception:
+                pass
         total_ms = int((time.monotonic() - started) * 1000)
         # 环节耗时进日志(0.15.2): 简单任务慢在哪一步, 一眼能定位
         try:
@@ -530,7 +583,8 @@ class Harness:
                 "latency_ms": latency,
                 "timing_ms": {"retrieval_ms": retrieval_ms, "execution_ms": latency,
                               "reflection_ms": reflection_ms, "total_ms": total_ms},
-                "memory_injected": injected_ids,
+                "memory_injected": [i["id"] for i in retrieval.get("injected", [])],
+                "graph_injected": graph_ids,
                 "memory_skipped": skipped, "reflection": reflection,
                 "contract_actions": contract_actions, **guard}
 
@@ -640,7 +694,8 @@ class Harness:
         self._session_runs.pop(session_id, None)
         # 它用到了学到的东西: 记忆标题人话列表(界面可折叠显示)
         used = []
-        for mid in out.get("memory_injected") or []:
+        for mid in (out.get("memory_injected") or []) + \
+                (out.get("graph_injected") or []):
             item = self.memory.get(mid) if hasattr(self.memory, "get") else None
             if item:
                 used.append({"id": mid, "title": item.get("title", "")})

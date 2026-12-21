@@ -39,8 +39,8 @@ src/learning_harness/
   tools/          tool registry, path-safe workspace tools, calculator, executor (validation, timeouts)
   harness/        action parser, policy engine, orchestrator (the controlled loop)
   providers/      OpenAI-compatible chat adapter, SSE
-  memory/         hybrid selective retriever (relevance+BM25+recency+utility, threshold, top-k, budget, skip reasons), advanced alignment layer (poison scan, consolidation, credit, health), vector interface
-  learning/       trajectory, reflector, proposal validation, declarative skills, skill library from trajectories
+  memory/         hybrid selective retriever (relevance+BM25+recency+utility, threshold, top-k, budget, skip reasons), advanced alignment layer (poison scan, consolidation, credit, health), embedding channels + status, dreaming consolidation, document import, vector interface
+  learning/       trajectory, reflector, proposal validation, declarative skills, skill library, meta strategy (ALMA), context evolution (ACE prompt guidance), experience graph (EXG/ExpeL), archive evolution (DGM/ALMA unified genome)
   sdk.py          Python SDK facade (LearningHarness: learn/search/decisions/health/skills/curriculum/conventions)
   quickstart.py   beginner 5-minute path + starter task pack (`quickstart` command)
   mcp_server.py   MCP stdio server exposing memory search / contract learning to other agents

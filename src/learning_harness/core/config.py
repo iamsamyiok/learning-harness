@@ -259,6 +259,11 @@ class HarnessConfig(BaseModel):
     memory_embedding_base_url: str = "https://api.siliconflow.cn/v1"
     memory_embedding_timeout_s: float = 10.0      # siliconflow 请求超时(秒), 超时回退哈希
     core_memory_budget_chars: int = 1000  # core 常驻记忆块预算(仅 active 且 scope.core)
+    # 空闲 dreaming 巩固(F, Mem0/Letta 思想): serve 后台按间隔检查,
+    # 空闲够久才整理; 产物仍经学习合同, 可关。手动触发不受此开关限制。
+    dreaming_enabled: bool = True
+    dreaming_interval_hours: float = 24.0   # 两次自动整理最小间隔(小时)
+    dreaming_idle_minutes: float = 30.0     # 距最近一次运行至少空闲分钟
     reflection_enabled: bool = True
     reflection_max_calls: int = 3
     # 学习发布方式(v0.6): contract=自动学习合同(默认, 无需人工审批);
@@ -340,6 +345,20 @@ class HarnessConfig(BaseModel):
     def validate_memory_embedding_timeout(cls, value: float) -> float:
         if not 0.1 <= float(value) <= 120.0:
             raise ValueError("memory_embedding_timeout_s 必须在 0.1~120 之间")
+        return float(value)
+
+    @field_validator("dreaming_interval_hours")
+    @classmethod
+    def validate_dreaming_interval(cls, value: float) -> float:
+        if not 0.25 <= float(value) <= 24 * 30:
+            raise ValueError("dreaming_interval_hours 必须在 0.25~720 之间")
+        return float(value)
+
+    @field_validator("dreaming_idle_minutes")
+    @classmethod
+    def validate_dreaming_idle(cls, value: float) -> float:
+        if not 0.0 <= float(value) <= 24 * 60:
+            raise ValueError("dreaming_idle_minutes 必须在 0~1440 之间")
         return float(value)
 
     @field_validator("approval_policy")

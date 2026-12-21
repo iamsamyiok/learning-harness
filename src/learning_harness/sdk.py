@@ -181,6 +181,251 @@ class LearningHarness:
             self.retriever.utility_weight = eff["utility_weight"]
         return result
 
+    def prompt_status(self) -> dict:
+        """提示模板现状(C): 生效版 + 版本演进(ACE 式上下文进化)。"""
+        from .learning.context_evolution import PromptArchive, archive_path
+        archive = PromptArchive(archive_path(self.data_dir))
+        active = archive.active()
+        return {"active_version": active.get("version"),
+                "active_id": active.get("id"),
+                "guidance": archive.active_guidance(),
+                "evolution": archive.evolution()}
+
+    def prompt_optimize(self, candidate_guidance: str | None = None,
+                        signals: dict | None = None,
+                        model_suggestion: dict | None = None,
+                        tasks: list[dict] | None = None,
+                        runner=None) -> dict:
+        """跑一轮提示进化闭环: 候选→安全校验→配对对照→胜出才生效。
+
+        runner(guidance, task) 真实执行一次并返回结果 dict; 无 tasks/
+        runner 即无对照, 候选只存档不生效。"""
+        from .learning.context_evolution import (PromptArchive,
+                                                 archive_path,
+                                                 run_prompt_cycle)
+        return run_prompt_cycle(
+            PromptArchive(archive_path(self.data_dir)),
+            candidate_guidance=candidate_guidance, signals=signals,
+            model_suggestion=model_suggestion, tasks=tasks, runner=runner,
+            source="sdk")
+
+    def prompt_rollback(self) -> dict:
+        """回滚提示模板到上一版不同指导(新建版本, 历史保留)。"""
+        from .learning.context_evolution import PromptArchive, archive_path
+        archive = PromptArchive(archive_path(self.data_dir))
+        try:
+            entry = archive.rollback()
+        except ValueError as e:
+            raise LearningHarnessError(str(e)) from e
+        return {"rolled_back": True, "archive_entry": entry,
+                "guidance": archive.active_guidance()}
+
+    # ── 受控自改(E): 策略+提示统一档案进化 ──
+    def evolve_status(self) -> dict:
+        """统一进化档案现状: 现行基因组 + 家谱(E, DGM/ALMA 扩展)。"""
+        from .core.config import HarnessConfig
+        from .learning.archive_evolution import (EvolutionArchive,
+                                                 archive_path,
+                                                 current_genome)
+        from .learning.context_evolution import PromptArchive
+        from .learning.context_evolution import archive_path as prompt_path
+        from .learning.meta_strategy import MetaArchive
+        from .learning.meta_strategy import archive_path as meta_path
+        cfg = HarnessConfig(memory_namespace=self.namespace)
+        adopted = MetaArchive(meta_path(self.data_dir)).last_adopted()
+        if adopted:
+            cfg.memory_strategy = adopted.get("params") or {}
+        archive = EvolutionArchive(archive_path(self.data_dir))
+        return {"genome": current_genome(
+                    cfg, PromptArchive(prompt_path(self.data_dir))),
+                "lineage": archive.lineage()}
+
+    def evolve_run(self, *, prompt_tasks: list[dict] | None = None,
+                   prompt_runner=None, retrieval_tasks: list[dict] | None = None,
+                   model_suggestion: dict | None = None,
+                   prompt_signals: dict | None = None,
+                   variants: int = 3, seed: int | None = None) -> dict:
+        """跑一轮受控自改: 采样父代→变异→配对对照→胜出才采纳。
+
+        只调策略参数与提示指导段, 永不执行模型生成代码; 改了哪一维
+        必须在哪一维对照胜出, 未对照不搭车生效。采纳后本实例检索
+        参数同步更新; 配置持久化由调用方(CLI/API)负责。"""
+        from .core.config import HarnessConfig
+        from .learning.archive_evolution import (EvolutionArchive,
+                                                 archive_path,
+                                                 run_evolution_cycle)
+        from .learning.context_evolution import PromptArchive
+        from .learning.context_evolution import archive_path as prompt_path
+        from .learning.meta_strategy import MetaArchive
+        from .learning.meta_strategy import archive_path as meta_path
+        cfg = HarnessConfig(memory_namespace=self.namespace)
+        adopted = MetaArchive(meta_path(self.data_dir)).last_adopted()
+        if adopted:
+            cfg.memory_strategy = adopted.get("params") or {}
+        result = run_evolution_cycle(
+            cfg, EvolutionArchive(archive_path(self.data_dir)),
+            memories=self.memory.list_items(), health=self.health(),
+            prompt_signals=prompt_signals,
+            retrieval_tasks=retrieval_tasks, prompt_tasks=prompt_tasks,
+            prompt_runner=prompt_runner, model_suggestion=model_suggestion,
+            prompt_archive=PromptArchive(prompt_path(self.data_dir)),
+            variants=variants, seed=seed)
+        if result["decision"]["action"] == "adopt":
+            eff = result["effective"]["params"]
+            self.retriever.min_relevance = eff["min_relevance"]
+            self.retriever.top_k = eff["top_k"]
+            self.retriever.type_priority_scale = eff["type_priority_scale"]
+            self.retriever.relevance_weight = eff["relevance_weight"]
+            self.retriever.utility_weight = eff["utility_weight"]
+        result["config"] = cfg
+        return result
+
+    def evolve_rollback(self) -> dict:
+        """回滚统一基因组到上一代生效版(参数+指导一起退, 历史保留)。"""
+        from .core.config import HarnessConfig
+        from .learning.archive_evolution import (EvolutionArchive,
+                                                 archive_path,
+                                                 rollback_evolution)
+        from .learning.context_evolution import PromptArchive
+        from .learning.context_evolution import archive_path as prompt_path
+        cfg = HarnessConfig(memory_namespace=self.namespace)
+        try:
+            result = rollback_evolution(
+                cfg, EvolutionArchive(archive_path(self.data_dir)),
+                prompt_archive=PromptArchive(prompt_path(self.data_dir)))
+        except ValueError as e:
+            raise LearningHarnessError(str(e)) from e
+        result["config"] = cfg
+        return result
+
+    # ── 记忆补强(F): dreaming / 文档导入 / 嵌入状态 ──
+    def embedding_status(self, probe: bool = False) -> dict:
+        """嵌入通道状态: 配置模式/实际生效/回退原因(人话 hint)。"""
+        from .memory.embedding import embedding_status
+        return embedding_status(self.retriever.embedding_mode, probe=probe)
+
+    def dream_status(self) -> dict:
+        """空闲巩固状态: 上次整理时间与最近一轮摘要。"""
+        from .memory.dreaming import DreamState, dreaming_path
+        return DreamState(dreaming_path(self.data_dir)).status()
+
+    def dream(self, publish: bool = True, trigger: str = "manual") -> dict:
+        """跑一轮空闲巩固: 图提取+合并抽象候选经合同准入。
+
+        证据不足只预览; 低效用记忆只报告不处置。publish=False
+        只看候选不提交。"""
+        from .learning.experience_graph import ExperienceGraph
+        from .memory.dreaming import DreamState, dreaming_path, run_dreaming
+        graph = ExperienceGraph(self.db, namespace=self.namespace)
+        graph.sync_from_db()
+        graph_candidates = graph.extract_candidates()
+
+        def submit(candidate):
+            return self.learn_candidate(
+                candidate, passed=True,
+                valid_refs=set(candidate.get("evidence_refs") or []),
+                run_id="dreaming",
+                task_type=(candidate["scope"].get("task_types") or [""])[0]
+                if isinstance(candidate.get("scope"), dict) else "")
+
+        result = run_dreaming(
+            memories=[m for m in self.memory.list_items()
+                      if str((m.get("scope") or {}).get("namespace")
+                             or "default") == self.namespace],
+            submit=submit, graph_candidates=graph_candidates,
+            state=DreamState(dreaming_path(self.data_dir)),
+            trigger=trigger, publish=publish)
+        if publish:
+            graph.sync_from_db()
+        return result
+
+    def _submit_user_confirmed(self, candidate: dict, run_id: str) -> list[dict]:
+        """用户显式确认导入的候选提交(惯例库/文档共用): 仍过合同,
+        只进 E1 试用, 不继承已验证效力。"""
+        refs = set(candidate.get("evidence_refs") or [])
+        service = ProposalService(
+            self.proposals, self.memory, valid_refs=refs,
+            registered_tools=self.registered_tools,
+            learning_mode="contract", governance=self.governance)
+        return service.submit(
+            {"observations": [], "proposals": [candidate]}, run_id,
+            context={"passed": None, "outcome": "user_confirmed",
+                     "namespace": self.namespace})
+
+    def import_document(self, name: str, text: str,
+                        publish: bool = True) -> dict:
+        """导入 md/txt 文档: 切分脱敏→合同准入→经验图(document 节点)。
+
+        publish=False 只预览切分候选。文档内容不等于已验证事实:
+        准入后只是 E1 试用记忆。"""
+        from .learning.experience_graph import ExperienceGraph
+        from .memory.document_import import import_document
+        graph = ExperienceGraph(self.db, namespace=self.namespace)
+        try:
+            return import_document(
+                graph,
+                lambda cand: self._submit_user_confirmed(
+                    cand, "document-import"),
+                name=name, text=text, publish=publish)
+        except ValueError as e:
+            raise LearningHarnessError(str(e)) from e
+
+    def import_document_file(self, path: str,
+                             publish: bool = True) -> dict:
+        """从文件导入文档(只收 .md/.markdown/.txt, UTF-8 容错读)。"""
+        from .memory.document_import import ALLOWED_SUFFIXES
+        suffix = os.path.splitext(str(path))[1].lower()
+        if suffix not in ALLOWED_SUFFIXES:
+            raise LearningHarnessError(
+                f"只支持导入 {'/'.join(ALLOWED_SUFFIXES)} 文档, 收到: {path}")
+        try:
+            with open(path, encoding="utf-8-sig", errors="replace") as fh:
+                text = fh.read()
+        except OSError as e:
+            raise LearningHarnessError(f"文档读不了: {e}") from e
+        return self.import_document(os.path.basename(str(path)), text,
+                                    publish=publish)
+
+    def graph_report(self, sync: bool = True) -> dict:
+        """经验图概览(D): 节点/边计数 + 最近关系。"""
+        from .learning.experience_graph import ExperienceGraph
+        graph = ExperienceGraph(self.db, namespace=self.namespace)
+        if sync:
+            graph.sync_from_db()
+        return graph.report()
+
+    def graph_search(self, goal: str, task_type: str | None = None,
+                     hops: int = 2, limit: int = 8) -> dict:
+        """图检索: 关键词种子 + 一跳/两跳关系扩展。"""
+        from .learning.experience_graph import ExperienceGraph
+        graph = ExperienceGraph(self.db, namespace=self.namespace)
+        graph.sync_from_db()
+        return graph.search(goal, task_type, hops=hops, limit=limit)
+
+    def graph_extract(self, model_suggestion: dict | None = None,
+                      publish: bool = True) -> list[dict]:
+        """跨任务经验提取(D): 证据达标的候选经合同准入, 其余只预览。
+
+        publish=False 只看候选不发布; 证据不足/冲突簇永远不发布。"""
+        from .learning.experience_graph import ExperienceGraph
+        graph = ExperienceGraph(self.db, namespace=self.namespace)
+        graph.sync_from_db()
+        out = []
+        for entry in graph.extract_candidates(
+                model_suggestion=model_suggestion):
+            result = {**entry, "disposition": None}
+            if publish and entry["sufficient"]:
+                cand = entry["candidate"]
+                result["disposition"] = self.learn_candidate(
+                    cand, passed=True,
+                    valid_refs=set(cand["evidence_refs"]),
+                    run_id="experience-graph",
+                    task_type=(cand["scope"].get("task_types") or [""])[0]
+                    if isinstance(cand.get("scope"), dict) else "")
+                graph.sync_from_db()
+            out.append(result)
+        return out
+
     def health(self) -> dict:
         """学习健康指标(准入率/拒绝原因/晋级回滚/效用分布)。"""
         approvals = []
@@ -225,7 +470,7 @@ class LearningHarness:
             if supersede and entry["status"] == "monitored":
                 for rel in group["relations"]:
                     if rel["relation"] == "supersedes":
-                        self.memory.set_status(rel["target_id"], "superseded")
+                        self.memory.mark_superseded(rel["target_id"], out[0]["memory_item_id"])
                         self.approvals.create(
                             "memory", rel["target_id"], "superseded",
                             "contract",
@@ -347,7 +592,80 @@ class LearningHarness:
                 "results": results}
 
     def skills(self) -> list[dict]:
-        return skill_stats(self.memory.list_items())
+        return skill_stats(self.memory.list_items(),
+                           self.memory.skill_records())
+
+    def memory_timeline(self, item_id: str) -> dict | None:
+        """时序图谱(A): 一条记忆的生效/版本/取代/失效演变时间线。"""
+        return self.memory.timeline(item_id)
+
+    def skill_evolution(self) -> dict:
+        """技能进化(B): 版本谱系/分层演示教训/强度保留率/弱技能。"""
+        from .learning.skill_evolution import evolution_report
+        return evolution_report(self.memory.list_items(),
+                                self.memory.skill_records())
+
+    def repair_skill(self, skill_id: str, held_out_run_ids: list[str],
+                     min_samples: int = 3) -> dict:
+        """弱技能修复: 留出验证过门槛才保留新版, 且仍走合同准入。
+
+        held_out_run_ids 必须是本库里已有确定性验收结论的运行
+        (evaluations 表), 不接受调用方自报通过; 任一运行无结论/
+        未验证 → 整批不可判, 不发布, 父版保持不变。"""
+        from .governance import contract as contract_mod
+        from .learning.skill_evolution import held_out_gate, repair_candidate
+        item = self.memory.get(skill_id)
+        if not item:
+            raise LearningHarnessError(f"技能不存在: {skill_id}")
+        lessons = [r["payload"] for r in
+                   self.memory.skill_records(skill_id, kind="lesson")]
+        refs = [f"held_out:{rid}" for rid in held_out_run_ids or []]
+        candidate = repair_candidate(item, lessons, evidence_refs=refs)
+        if candidate is None:
+            return {"kept": False, "reason": "该记忆不是带步骤的技能, 无修复候选",
+                    "reason_codes": [contract_mod.SKILL_HELD_OUT_FAILED]}
+        results = []
+        for rid in held_out_run_ids or []:
+            rows = self.db.query(
+                "SELECT result_json FROM evaluations WHERE run_id=? "
+                "ORDER BY rowid DESC LIMIT 1", (rid,))
+            passed = None
+            if rows:
+                import json as _json
+                try:
+                    passed = _json.loads(rows[0][0] or "{}").get("passed")
+                except ValueError:
+                    passed = None
+            results.append({"run_id": rid, "passed": passed})
+        gate = held_out_gate(item, results, min_samples=min_samples)
+        if not gate["kept"]:
+            self.approvals.create(
+                "memory", skill_id, "skill_repair_rejected", "contract",
+                scope={"reason": gate["reason"],
+                       "reason_code": contract_mod.SKILL_HELD_OUT_FAILED,
+                       "held_out": gate})
+            return {"kept": False, "candidate": candidate, "gate": gate,
+                    "reason_codes": [contract_mod.SKILL_HELD_OUT_FAILED]}
+        out = self.learn_candidate(
+            candidate, passed=True, valid_refs=set(refs),
+            run_id="skill-repair-held-out")
+        entry = out[0] if out else {}
+        if entry.get("status") != "monitored":
+            return {"kept": False, "candidate": candidate, "gate": gate,
+                    "disposition": entry,
+                    "reason": "留出验证通过但合同未准入, 父版保持不变"}
+        new_id = entry["memory_item_id"]
+        marked = self.memory.mark_superseded(skill_id, new_id)
+        self.approvals.create(
+            "memory", skill_id, "superseded", "contract",
+            scope={"reason": "技能修复版留出验证通过并经合同准入, 取代父版",
+                   "by_memory_item_id": new_id,
+                   "valid_until": marked.get("valid_until"),
+                   "reason_code": contract_mod.SKILL_HELD_OUT_PASSED,
+                   "held_out": gate})
+        return {"kept": True, "candidate": candidate, "gate": gate,
+                "memory_item_id": new_id, "disposition": entry,
+                "reason_codes": [contract_mod.SKILL_HELD_OUT_PASSED]}
 
     def transfer(self, rule_text: str = "") -> dict:
         """中/远迁移工具箱: 概念图/跨字段验证/反事实/元学习模式。"""

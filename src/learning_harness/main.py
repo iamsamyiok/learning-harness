@@ -294,8 +294,9 @@ def cmd_doctor(args) -> None:
                   + (f"可以正常回答 ({probe['latency_ms']} ms)" if probe["ok"] else probe["error"]))
     emb = embedding_status(getattr(cfg, "memory_embedding", "hash"))
     emb_note = emb.get("hint") or (emb.get("last_probe") or {}).get("detail") or "ok"
-    print(f"  {OK if not emb.get('hint') else WARN} 记忆检索方式: {emb['mode']}"
-          f" (不可用时自动回退本地哈希; {emb_note})")
+    effective = emb.get("effective_mode") or emb["mode"]
+    print(f"  {OK if effective == emb['mode'] else WARN} 记忆检索方式: "
+          f"配置 {emb['mode']} / 实际 {effective} ({emb_note})")
     workspace = cfg.resolved_workspace()
     try:
         os.makedirs(workspace, exist_ok=True)
@@ -539,6 +540,13 @@ def cmd_revoke(args) -> None:
 def cmd_memory(args) -> None:
     h = _harness(args)
     try:
+        if getattr(args, "timeline", None):
+            timeline = h.memory.timeline(args.timeline)
+            if timeline is None:
+                _fail(f"记忆不存在: {args.timeline}")
+            print(json.dumps(timeline, ensure_ascii=False, indent=2,
+                             default=str))
+            return
         h.expiry.expire_memory()
         items = h.memory.list_items(status=args.status)
         if getattr(args, "json", False):
@@ -554,8 +562,21 @@ def cmd_memory(args) -> None:
             print(f"  {m['title']}")
             print(f"  注入 {m['usage_count']} 次 · 注入后验收通过 {m['verified_outcomes']} 次 · "
                   f"独立支持运行 {len(m['support_runs'])} 个")
+            if m.get("valid_from") or m.get("valid_until"):
+                print(f"  生效 {str(m.get('valid_from') or '')[:19]}"
+                      f" · 失效 {str(m.get('valid_until') or '长期有效')[:19]}")
+            if m.get("superseded_by"):
+                print(f"  已被 {m['superseded_by']} 取代")
+            skill = (m.get("content") or {}).get("skill") or {}
+            if skill.get("steps"):
+                from .learning.skill_evolution import retention
+                strength = m.get("strength") or {}
+                print(f"  技能 v{skill.get('version', 1)}"
+                      f" · {skill.get('layer', '')}"
+                      + (f" · 强度保留率 {retention(strength)}"
+                         if strength else ""))
             if m.get("expires_at"):
-                print(f"  有效期至 {m['expires_at']}")
+                print(f"  试用观察期至 {m['expires_at']}")
             print()
     finally:
         h.close()
@@ -632,7 +653,7 @@ def cmd_abstract(args) -> None:
             if args.supersede and out["status"] == "monitored":
                 for rel in group["relations"]:
                     if rel["relation"] == "supersedes":
-                        h.memory.set_status(rel["target_id"], "superseded")
+                        h.memory.mark_superseded(rel["target_id"], out["memory_item_id"])
                         h.approvals.create(
                             "memory", rel["target_id"], "superseded",
                             "contract",
@@ -837,6 +858,386 @@ async def _meta_model_suggestion(cfg, health: dict, current: dict):
         return parse_model_suggestion(out.get("content") or "")
     except Exception:
         return None
+
+
+
+def _prompt_signals(h) -> dict:
+    """由确定性验收记录归一提示进化信号(失败越多越该补指导)。"""
+    from .learning.context_evolution import signals_from_outcomes
+    rows = []
+    for r in h.db.query(
+            "SELECT result_json FROM evaluations "
+            "WHERE evaluator_type='deterministic' ORDER BY rowid DESC "
+            "LIMIT 100"):
+        try:
+            rows.append({"passed": json.loads(r[0] or "{}").get("passed")})
+        except ValueError:
+            continue
+    return signals_from_outcomes(rows)
+
+
+def _prompt_runner(h):
+    """配对对照执行器: 同一任务在隔离工作区真实跑一遍(关记忆/关学习,
+    只比提示模板本身); 结果交确定性验收判定。"""
+    import tempfile
+    import uuid as _uuid
+
+    def runner(guidance, task):
+        ws = os.path.join(h.data_dir, "prompt-eval",
+                          _uuid.uuid4().hex[:12])
+        os.makedirs(ws, exist_ok=True)
+        out = asyncio.run(h.execute(
+            str(task.get("goal") or ""), task.get("acceptance") or {},
+            task.get("task_type"), use_memory=False, learn=False,
+            workspace=ws, prompt_guidance=guidance, use_graph=False))
+        return {**out, "_workspace": ws}
+    return runner
+
+
+def _load_tasks_file(path):
+    with open(path, encoding="utf-8-sig") as fh:
+        data = json.load(fh)
+    tasks = data.get("tasks") if isinstance(data, dict) else data
+    if not isinstance(tasks, list) or not tasks:
+        _fail("任务集文件需要是 [{goal, acceptance}, ...] 列表")
+    return tasks
+
+
+async def _prompt_model_suggestion(cfg, signals):
+    from .learning.context_evolution import (PROMPT_MODEL_PROMPT,
+                                             parse_model_suggestion)
+    p = cfg.reflector()
+    if p is None or not p.resolved_api_key:
+        return None
+    try:
+        out = await ChatProvider(p).chat(
+            [{"role": "user", "content": PROMPT_MODEL_PROMPT + json.dumps(
+                signals, ensure_ascii=False)}])
+        return parse_model_suggestion(out.get("content") or "")
+    except Exception:
+        return None
+
+
+def cmd_prompt(args) -> None:
+    """提示模板进化(C): 现版与候选同题对照, 胜出才换, 变差自动退回。
+
+    status 看生效版与演进; propose 只提候选不生效; run 跑完整闭环
+    (--tasks 任务集 JSON 做配对对照, --candidate-file 指定候选指导,
+    --model 让模型反思提指导); archive 看版本档案; rollback 退回上一版;
+    recheck 用任务集复测现版, 回归自动回滚。"""
+    from .learning.context_evolution import (PromptArchive, archive_path,
+                                             check_regression,
+                                             propose_candidate,
+                                             run_prompt_cycle,
+                                             validate_guidance)
+    cfg = _cfg(args)
+    h = _harness(args)
+    try:
+        archive = PromptArchive(archive_path(h.data_dir))
+        action = args.prompt_cmd
+        if action == "status":
+            active = archive.active()
+            print(json.dumps({
+                "active_version": active.get("version"),
+                "guidance": archive.active_guidance(),
+                "evolution": archive.evolution()},
+                ensure_ascii=False, indent=2))
+            return
+        if action == "archive":
+            print(json.dumps(archive.versions(), ensure_ascii=False,
+                             indent=2))
+            return
+        if action == "rollback":
+            try:
+                entry = archive.rollback()
+            except ValueError as e:
+                _fail(str(e))
+            print(json.dumps({"rolled_back_to_version": entry["version"],
+                              "guidance": archive.active_guidance()},
+                             ensure_ascii=False, indent=2))
+            return
+        tasks = _load_tasks_file(args.tasks) if args.tasks else None
+        if action == "recheck":
+            if not tasks:
+                _fail("recheck 需要 --tasks 任务集文件做配对复测")
+            result = check_regression(archive, tasks, _prompt_runner(h))
+            print(json.dumps(result, ensure_ascii=False, indent=2,
+                             default=str))
+            return
+        candidate = None
+        if args.candidate_file:
+            with open(args.candidate_file, encoding="utf-8-sig") as fh:
+                candidate = fh.read()
+        signals = _prompt_signals(h)
+        suggestion = None
+        if getattr(args, "model", False) and candidate is None:
+            suggestion = asyncio.run(_prompt_model_suggestion(cfg, signals))
+        if action == "propose":
+            if candidate is not None:
+                check = validate_guidance(candidate)
+                print(json.dumps({"candidate_guidance": check["guidance"],
+                                  "validation": check},
+                                 ensure_ascii=False, indent=2))
+            else:
+                cand = propose_candidate(archive.active_guidance(), signals,
+                                         model_suggestion=suggestion)
+                print(json.dumps({"signals": signals, "candidate": cand},
+                                 ensure_ascii=False, indent=2))
+            return
+        result = run_prompt_cycle(
+            archive, candidate_guidance=candidate, signals=signals,
+            model_suggestion=suggestion, tasks=tasks,
+            runner=_prompt_runner(h) if tasks else None, source="cli")
+        ev = result["evaluation"] or {}
+        print(json.dumps({
+            "decision": result["decision"],
+            "rationale": result["rationale"],
+            "evaluation": {k: ev.get(k) for k in
+                           ("tasks", "current_passed", "candidate_passed",
+                            "wins", "losses", "ties", "verdict")},
+            "active_version": archive.active().get("version"),
+            "guidance": archive.active_guidance()},
+            ensure_ascii=False, indent=2))
+    finally:
+        h.close()
+
+
+async def _graph_model_suggestion(cfg, graph):
+    from .learning.experience_graph import (GRAPH_MODEL_PROMPT,
+                                            parse_model_candidates)
+    p = cfg.reflector()
+    if p is None or not p.resolved_api_key:
+        return None
+    nodes = [{"id": n["id"], "kind": n["kind"], "title": n["title"],
+              "summary": n["summary"][:200], "outcome": n["outcome"]}
+             for n in graph.nodes()[:60]]
+    try:
+        out = await ChatProvider(p).chat(
+            [{"role": "user", "content": GRAPH_MODEL_PROMPT + json.dumps(
+                nodes, ensure_ascii=False)}])
+        return parse_model_candidates(out.get("content") or "")
+    except Exception:
+        return None
+
+
+def cmd_graph(args) -> None:
+    """经验图(D): 任务/经验/技能的关系图, 跨任务提取可迁移经验。
+
+    show 看图概览与最近关系; extract 提取跨任务经验(证据达标经合同
+    准入, --preview 只看不发布, --model 让模型归纳); search 按目标
+    做一跳/两跳关系扩展检索(--goal 必填, --hops 1|2)。"""
+    from .learning.experience_graph import ExperienceGraph
+    from .sdk import LearningHarness
+    cfg = _cfg(args)
+    h = _harness(args)
+    try:
+        graph = ExperienceGraph(
+            h.db, namespace=getattr(cfg, "memory_namespace", "default"))
+        graph.sync_from_db()
+        if args.graph_cmd == "show":
+            print(json.dumps(graph.report(), ensure_ascii=False, indent=2))
+            return
+        if args.graph_cmd == "search":
+            if not args.goal:
+                _fail("search 需要 --goal 目标文本")
+            print(json.dumps(graph.search(args.goal, hops=args.hops),
+                             ensure_ascii=False, indent=2))
+            return
+        suggestion = None
+        if getattr(args, "model", False):
+            suggestion = asyncio.run(_graph_model_suggestion(cfg, graph))
+        sdk = LearningHarness(
+            data_dir=h.data_dir,
+            namespace=getattr(cfg, "memory_namespace", "default"))
+        try:
+            results = sdk.graph_extract(
+                model_suggestion=suggestion,
+                publish=not getattr(args, "preview", False))
+        finally:
+            sdk.close()
+        print(json.dumps(results, ensure_ascii=False, indent=2, default=str))
+    finally:
+        h.close()
+
+
+async def _evolve_model_suggestion(cfg, health, current):
+    """可选模型自改建议: 只解析已知参数与指导条目, 代码建议只记录。"""
+    from .learning.archive_evolution import (EVOLUTION_MODEL_PROMPT,
+                                             parse_model_suggestion)
+    p = cfg.reflector()
+    if p is None or not p.resolved_api_key:
+        return None
+    payload = {"current_genome": current,
+               "health": {k: health.get(k) for k in
+                          ("proposals_total", "admission_rate", "promotions",
+                           "rollbacks", "injection_verified_rate")}}
+    try:
+        out = await ChatProvider(p).chat(
+            [{"role": "user", "content": EVOLUTION_MODEL_PROMPT + json.dumps(
+                payload, ensure_ascii=False)}])
+        return parse_model_suggestion(out.get("content") or "")
+    except Exception:
+        return None
+
+
+def cmd_evolve(args) -> None:
+    """受控自改(E): 策略+提示统一档案进化, 配对对照胜出才采纳。
+
+    status 看现行基因组与家谱; propose 只生成变异候选不生效;
+    run 跑完整闭环(--tasks 给提示对照任务集, --model 让模型提
+    建议, --variants 变异个数, --seed 采样种子); archive 看统一
+    档案; lineage 看家谱; rollback 退回上一代生效基因组。
+    永不执行模型生成的代码, 只调参数与指导段。"""
+    from .learning.archive_evolution import (EvolutionArchive, archive_path,
+                                             current_genome, mutate,
+                                             rollback_evolution,
+                                             run_evolution_cycle)
+    from .learning.context_evolution import PromptArchive
+    from .learning.context_evolution import archive_path as prompt_path
+    from .learning.meta_strategy import collect_signals
+    from .memory.advanced import health_metrics
+    cfg = _cfg(args)
+    h = _harness(args)
+    try:
+        archive = EvolutionArchive(archive_path(h.data_dir))
+        prompt_archive = PromptArchive(prompt_path(h.data_dir))
+        action = args.evolve_cmd
+        if action == "status":
+            print(json.dumps({
+                "genome": current_genome(cfg, prompt_archive),
+                "lineage": archive.lineage()},
+                ensure_ascii=False, indent=2))
+            return
+        if action == "archive":
+            print(json.dumps(archive.entries(), ensure_ascii=False,
+                             indent=2))
+            return
+        if action == "lineage":
+            print(json.dumps(archive.lineage(), ensure_ascii=False,
+                             indent=2))
+            return
+        if action == "rollback":
+            try:
+                result = rollback_evolution(
+                    cfg, archive, prompt_archive=prompt_archive,
+                    save_config=lambda c: c.save(
+                        getattr(c, "_source_path", None)))
+            except ValueError as e:
+                _fail(str(e))
+            print(json.dumps(result, ensure_ascii=False, indent=2,
+                             default=str))
+            return
+        approvals = []
+        for p in h.proposals.list():
+            approvals.extend(h.approvals.all_for(p["id"]))
+        for m in h.memory.list_items():
+            approvals.extend(h.approvals.all_for(m["id"]))
+        health = health_metrics(h.proposals.list(), h.memory.list_items(),
+                                approvals)
+        current = current_genome(cfg, prompt_archive)
+        suggestion = None
+        if getattr(args, "model", False):
+            suggestion = asyncio.run(
+                _evolve_model_suggestion(cfg, health, current))
+        signals = collect_signals(health, None, h.memory.list_items())
+        prompt_signals = _prompt_signals(h)
+        if action == "propose":
+            pool = mutate(current, signals, prompt_signals,
+                          model_suggestion=suggestion,
+                          variants=args.variants)
+            print(json.dumps({"current": current, "variants": pool},
+                             ensure_ascii=False, indent=2))
+            return
+        tasks = _load_tasks_file(args.tasks) if args.tasks else None
+        result = run_evolution_cycle(
+            cfg, archive, memories=h.memory.list_items(), health=health,
+            prompt_signals=prompt_signals, prompt_tasks=tasks,
+            prompt_runner=_prompt_runner(h) if tasks else None,
+            model_suggestion=suggestion, prompt_archive=prompt_archive,
+            save_config=lambda c: c.save(getattr(c, "_source_path", None)),
+            variants=args.variants, seed=args.seed)
+        print(json.dumps({
+            "decision": result["decision"],
+            "parent_id": result["parent_id"],
+            "variants": [{
+                "kind": (v["variant"] or {}).get("kind"),
+                "decision": v["decision"],
+                "evaluation": {
+                    "verdict": (v["evaluation"] or {}).get("verdict"),
+                    "fitness": (v["evaluation"] or {}).get("fitness"),
+                    "retrieval": {k: ((v["evaluation"] or {})
+                                      .get("retrieval") or {}).get(k)
+                                  for k in ("tasks", "current_hits",
+                                            "candidate_hits", "verdict")},
+                    "prompt": {k: ((v["evaluation"] or {})
+                                   .get("prompt") or {}).get(k)
+                               for k in ("tasks", "current_passed",
+                                         "candidate_passed", "verdict")}},
+            } for v in result["variants"]],
+            "effective": result["effective"]},
+            ensure_ascii=False, indent=2))
+    finally:
+        h.close()
+
+
+def _sdk_for(args, cfg, h):
+    from .sdk import LearningHarness
+    return LearningHarness(
+        data_dir=h.data_dir,
+        namespace=getattr(cfg, "memory_namespace", "default"),
+        embedding_mode=getattr(cfg, "memory_embedding", "hash"),
+        embedding_model=getattr(cfg, "memory_embedding_model", "BAAI/bge-m3"),
+        embedding_base_url=getattr(cfg, "memory_embedding_base_url",
+                                   "https://api.siliconflow.cn/v1"),
+        embedding_timeout_s=getattr(cfg, "memory_embedding_timeout_s", 10.0))
+
+
+def cmd_dream(args) -> None:
+    """空闲记忆巩固(F): status 看上次整理; run 手动跑一轮
+    (--preview 只看候选不发布)。候选仍经学习合同准入。"""
+    cfg = _cfg(args)
+    h = _harness(args)
+    try:
+        sdk = _sdk_for(args, cfg, h)
+        try:
+            if args.dream_cmd == "status":
+                print(json.dumps({
+                    **sdk.dream_status(),
+                    "enabled": getattr(cfg, "dreaming_enabled", True),
+                    "interval_hours": getattr(
+                        cfg, "dreaming_interval_hours", 24.0),
+                    "idle_minutes": getattr(
+                        cfg, "dreaming_idle_minutes", 30.0),
+                    "embedding": sdk.embedding_status()},
+                    ensure_ascii=False, indent=2))
+                return
+            result = sdk.dream(publish=not args.preview, trigger="manual")
+            print(json.dumps(result, ensure_ascii=False, indent=2,
+                             default=str))
+        finally:
+            sdk.close()
+    finally:
+        h.close()
+
+
+def cmd_import_doc(args) -> None:
+    """文档入记忆图(F): md/txt 切分脱敏, 经合同进 E1 试用并建图。
+    --preview 只看切分候选, 不发布不建图。"""
+    from .sdk import LearningHarnessError
+    cfg = _cfg(args)
+    h = _harness(args)
+    try:
+        sdk = _sdk_for(args, cfg, h)
+        try:
+            result = sdk.import_document_file(
+                args.file, publish=not args.preview)
+        except LearningHarnessError as e:
+            _fail(str(e))
+        finally:
+            sdk.close()
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    finally:
+        h.close()
 
 
 def cmd_dashboard(args) -> None:
@@ -1330,6 +1731,8 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp = add("memory", "查看记忆库(试用 monitored / 正式 active)", cmd_memory)
     sp.add_argument("--status", help="按状态过滤: monitored / active / deprecated / rolled_back")
     sp.add_argument("--json", action="store_true", help="以 JSON 输出")
+    sp.add_argument("--timeline", metavar="ID",
+                    help="查看一条记忆的演变时间线(生效/取代/失效)")
 
     sp = add("rollback", "回滚一条记忆(保留历史版本)", cmd_rollback)
     sp.add_argument("id")
@@ -1375,6 +1778,60 @@ A local agent harness whose learning is governed by an automatic contract — no
                     help="让配置的模型做一次元反思建议(限幅, 仍需对照把关)")
     meta_sub.add_parser("archive", help="策略设计档案(全部候选/评估/判定)")
     meta_sub.add_parser("rollback", help="回滚到上一次采纳前的策略")
+
+    sp = add("prompt", "提示模板进化: 候选与现版同题对照, 胜出才生效, 变差退回",
+             cmd_prompt)
+    sp.add_argument("prompt_cmd",
+                    choices=["status", "propose", "run", "archive",
+                             "rollback", "recheck"],
+                    help="status 看生效版 / propose 提候选 / run 对照闭环 / "
+                         "archive 版本档案 / rollback 退回上一版 / "
+                         "recheck 复测现版")
+    sp.add_argument("--candidate-file", help="候选指导文本文件(UTF-8)")
+    sp.add_argument("--tasks", help="配对对照任务集 JSON: [{goal, acceptance}]")
+    sp.add_argument("--model", action="store_true",
+                    help="让配置的模型反思提指导(仍须过安全扫描与对照)")
+
+    sp = add("graph", "经验图: 任务/经验/技能关系图与跨任务经验提取", cmd_graph)
+    sp.add_argument("graph_cmd", choices=["show", "extract", "search"],
+                    help="show 图概览 / extract 提取跨任务经验 / "
+                         "search 关系扩展检索")
+    sp.add_argument("--goal", default="", help="search 的目标文本")
+    sp.add_argument("--hops", type=int, default=2, choices=[0, 1, 2],
+                    help="关系扩展跳数(默认 2)")
+    sp.add_argument("--preview", action="store_true",
+                    help="extract 只预览候选, 不发布")
+    sp.add_argument("--model", action="store_true",
+                    help="让配置的模型归纳跨任务经验(仍须引用图内成员并过合同)")
+
+    sp = add("evolve", "受控自改: 策略+提示统一档案进化, 对照胜出才采纳(不执行模型代码)",
+             cmd_evolve)
+    sp.add_argument("evolve_cmd",
+                    choices=["status", "propose", "run", "archive",
+                             "lineage", "rollback"],
+                    help="status 现行基因组+家谱 / propose 变异候选 / "
+                         "run 对照闭环 / archive 统一档案 / lineage 家谱 / "
+                         "rollback 退回上一代")
+    sp.add_argument("--tasks", help="提示对照任务集 JSON: [{goal, acceptance}]")
+    sp.add_argument("--model", action="store_true",
+                    help="让配置的模型提自改建议(限幅+安全扫描+对照把关)")
+    sp.add_argument("--variants", type=int, default=3,
+                    help="变异候选个数(1-5, 默认 3)")
+    sp.add_argument("--seed", type=int, default=None,
+                    help="档案采样父代的随机种子(可复现)")
+
+    sp = add("dream", "空闲记忆巩固: 整理跨任务经验与通用规则(经合同准入)",
+             cmd_dream)
+    sp.add_argument("dream_cmd", choices=["status", "run"],
+                    help="status 上次整理状态 / run 手动跑一轮")
+    sp.add_argument("--preview", action="store_true",
+                    help="run 只看巩固候选, 不发布")
+
+    sp = add("import-doc", "文档入记忆图: md/txt 切分脱敏, 经合同进试用记忆",
+             cmd_import_doc)
+    sp.add_argument("file", help="要导入的 .md/.markdown/.txt 文件")
+    sp.add_argument("--preview", action="store_true",
+                    help="只看切分候选, 不发布不建图")
 
     sp = add("dashboard", "学习仪表盘 JSON(学到什么/生效记忆/避免重复失败/token 趋势)", cmd_dashboard)
     sp.add_argument("--html", help="输出独立 HTML 仪表盘文件")

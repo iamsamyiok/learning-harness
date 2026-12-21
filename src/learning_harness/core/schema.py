@@ -73,6 +73,13 @@ class ProposalCandidate(BaseModel):
     steps: list[dict] = Field(default_factory=list)   # 仅 type="skill" 使用; 不声明会被 extra=ignore 静默丢掉
     reason: str = ""      # 因果层: 规则为什么成立(理解层, 可空但会标记缺失)
     boundary: str = ""    # 因果层: 规则何时不适用
+    valid_from: str | None = None    # 时序图谱(A): 生效时间 ISO, 空=发布即生效
+    valid_until: str | None = None   # 时序图谱(A): 失效时间 ISO, 空=长期有效
+    skill_version: int = 1           # 技能进化(B): 版本号
+    skill_parent_id: str = ""        # 技能进化(B): 父版技能记忆 id
+    layer: Literal["general", "task_specific"] | None = None  # 分层
+    demonstrations: list[dict] = Field(default_factory=list)  # 成功演示
+    lessons: list[dict] = Field(default_factory=list)         # 失败教训
 
 
 class ReflectionOutput(BaseModel):
