@@ -25,6 +25,7 @@ from ..application.run_service import Harness
 from ..core import errors
 from ..core.config import (PRESETS, HarnessConfig, ProviderConfig,
                            api_key_header_safe, sanitize_api_key, write_key_env)
+from ..core.activity import ActivityCenter, learning_decision_lines
 from ..core.logsys import export_text, log_event, logs_dir, read_recent, recent_errors
 from ..evaluation.metrics import compute_all_metrics
 from ..evaluation.plain_check import infer_task_type, parse_check_text
@@ -190,8 +191,17 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     h = Harness(cfg, provider_factory=provider_factory, reflector_factory=reflector_factory,
                 data_dir=data_dir)
     h.recover()
+    activity = ActivityCenter(log_fn=lambda stage, level, msg: log_event(stage, level, msg))
+    activity.publish("startup", "正在启动, 检查配置和工作文件夹", waiting_for="启动")
+    _ex = cfg.executor()
+    _cfg_ok = bool(_ex and _ex.resolved_api_key)
+    activity.publish("config",
+                     "配置检查通过, 模型已就绪" if _cfg_ok else "配置还没填好, 去设置里选渠道填 Key",
+                     done=True)
+    activity.publish("startup", "准备好了, 可以开始", done=True)
     app = FastAPI(title="learning-harness", version=__version__, docs_url="/api/docs")
     app.state.harness = h
+    app.state.activity = activity
     def _schedule_path():
         # 定时任务存本实例 data_dir, 不用全局默认目录: 多实例/测试隔离,
         # 后台线程也不会去读用户主目录的任务文件(Windows 文件锁/串扰)
@@ -214,13 +224,18 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
             idle_minutes=getattr(cfg, "dreaming_idle_minutes", 30.0),
             enabled=getattr(cfg, "dreaming_enabled", True))
         if not verdict["due"]:
+            activity.set_background("dreaming", "idle",
+                                    "空闲整理待命: " + str(verdict.get("reason_label") or "还没到时间"))
             return
+        activity.publish("dreaming", "空闲整理记忆中", waiting_for="整理记忆",
+                         background="dreaming")
         from ..sdk import LearningHarness
         sdk = LearningHarness(
             data_dir=h.data_dir,
             namespace=getattr(cfg, "memory_namespace", "default"))
         try:
             sdk.dream(trigger="idle")
+            activity.publish("dreaming", "记忆整理完了", done=True, background="dreaming")
         finally:
             sdk.close()
 
@@ -230,11 +245,22 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
             time.sleep(60)
             try:
                 def _run(task):
-                    out = asyncio.run(h.execute(task.get("prompt") or task.get("name") or ""))
+                    name = task.get("name") or "定时任务"
+                    activity.publish("scheduler", f"定时任务「{name}」正在做",
+                                     waiting_for="定时任务", background="scheduler")
+                    try:
+                        out = asyncio.run(h.execute(task.get("prompt") or name))
+                    except Exception:
+                        activity.publish("scheduler", f"定时任务「{name}」没做成, 已记日志",
+                                         done=True, level="ERROR", background="scheduler")
+                        raise
+                    activity.publish("scheduler", f"定时任务「{name}」做完了",
+                                     done=True, background="scheduler")
                     return str(out.get("reply") or out.get("status") or "完成")[:500]
                 Scheduler(_schedule_path()).run_due(_run)
+                activity.set_background("scheduler", "idle", "定时任务待命, 每分钟检查一次")
             except Exception:
-                pass
+                activity.set_background("scheduler", "idle", "定时任务检查出错, 已记日志")
             try:
                 _maybe_dream()
             except Exception as e:
@@ -441,7 +467,13 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
 
     @app.get("/api/update/check")
     def update_check(force: bool = False):
+        activity.publish("update", "正在检查有没有新版本", waiting_for="检查更新",
+                         background="update")
         result = _check_update_cached(force=force)
+        activity.publish("update",
+                         ("有新版 " + str(result.get("latest_version")) + ", 可以在设置里更新")
+                         if result.get("update_available") else "版本检查完了, 已是最新",
+                         done=True, background="update")
         result["auto_check_update"] = cfg.auto_check_update
         return result
 
@@ -449,11 +481,41 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     def update_apply():
         from ..core.config import app_dir
         from ..core.update import apply_update
+        activity.publish("update", "正在更新, 别关页面", waiting_for="更新",
+                         background="update")
         with _update_lock:
             result = apply_update(str(app_dir()), h.data_dir, cfg.source_path)
+            activity.publish("update",
+                             "更新好了, 重启后生效" if result.get("ok")
+                             else "更新没成功, 不影响使用",
+                             done=True, background="update",
+                             level="INFO" if result.get("ok") else "WARN")
             if result.get("ok"):
                 _update_cache.clear()
             return result
+
+    # ── 全过程可感知(0.18.1): 当前阶段+后台状态+事件时间线 ──
+    @app.get("/api/activity")
+    def activity_snapshot():
+        return activity.snapshot()
+
+    @app.get("/api/activity/stream")
+    def activity_stream():
+        import json as _ajson
+        def gen():
+            last = 0
+            while True:
+                snap = activity.snapshot()
+                for ev in activity.events_since(last):
+                    last = ev["seq"]
+                    yield ("event: activity\ndata: "
+                           + _ajson.dumps(ev, ensure_ascii=False) + "\n\n")
+                yield ("event: snapshot\ndata: "
+                       + _ajson.dumps(snap, ensure_ascii=False) + "\n\n")
+                time.sleep(1.0)  # 1 秒心跳: 无空白等待
+        return StreamingResponse(gen(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-store",
+                                          "X-Accel-Buffering": "no"})
 
     # ── 文件预览(0.14.1): 生成的 HTML/图片/文本点开就能看, 不用起服务器 ──
     @app.get("/preview/{path:path}")
@@ -1196,7 +1258,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         threading.Thread(target=worker, daemon=True).start()
         # 实时阶段(2026-12-21): 每个内部事件翻人话即时推, 不攒批;
         # 1 秒无事件发心跳(已用时间/卡在等什么/可停止), 界面不再只剩一个点在动。
-        from ..harness.progress import estimate_steps, format_elapsed, humanize_event
+        from ..harness.progress import (estimate_remaining_ms, estimate_steps,
+                                        format_elapsed, humanize_event)
         expected_steps = estimate_steps(text, bool(body.check_text))
 
         def stream():
@@ -1216,6 +1279,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                                      "elapsed_text": format_elapsed(elapsed_ms),
                                      "steps_done": steps_done,
                                      "expected_steps": expected_steps,
+                                     "eta_ms": estimate_remaining_ms(
+                                         elapsed_ms, steps_done, expected_steps),
                                      "can_cancel": True})
 
             yield stage_frame("status", current)  # 首事件立即发, 不等找经验
@@ -1251,6 +1316,11 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                                    "waiting_for": "总结经验", "done": False, "detail": ""}
                         yield stage_frame("status", current)
                 elif event_type == "final":
+                    for line in learning_decision_lines(payload.get("reflection")):
+                        activity.publish("learning", line, done=True)
+                        yield stage_frame("step", {"phase": "learning", "text": line,
+                                                   "waiting_for": "", "done": True,
+                                                   "detail": ""})
                     reply = payload.get("reply") or payload.get("question") or ""
                     if reply and not streamed_reply:
                         for i in range(0, len(reply), 48):
@@ -1265,6 +1335,10 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                     stage = humanize_event(event_type, payload)
                     if stage is None:
                         continue
+                    activity.publish(stage["phase"], stage["text"],
+                                     waiting_for=stage.get("waiting_for", ""),
+                                     done=stage["done"],
+                                     detail=stage.get("detail", ""))
                     if stage["done"]:
                         if stage["phase"] != "done":
                             steps_done += 1
