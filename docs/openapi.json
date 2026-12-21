@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "learning-harness",
-  "version": "0.14.1"
+  "version": "0.15.0"
  },
  "paths": {
   "/": {
@@ -315,6 +315,146 @@
       "content": {
        "application/json": {
         "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/onboarding": {
+   "get": {
+    "summary": "Onboarding",
+    "operationId": "onboarding_api_onboarding_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/schedules": {
+   "get": {
+    "summary": "List Schedules",
+    "operationId": "list_schedules_api_schedules_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Create Schedule",
+    "operationId": "create_schedule_api_schedules_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ScheduleIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/schedules/{tid}": {
+   "delete": {
+    "summary": "Delete Schedule",
+    "operationId": "delete_schedule_api_schedules__tid__delete",
+    "parameters": [
+     {
+      "name": "tid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Tid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/preferences/learn": {
+   "post": {
+    "summary": "Learn Preference",
+    "description": "普通对话偏好自动学习: 识别偏好/纠正, 经学习合同准入。",
+    "operationId": "learn_preference_api_preferences_learn_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChatIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
        }
       }
      }
@@ -1730,6 +1870,46 @@
      "goal"
     ],
     "title": "RunIn"
+   },
+   "ScheduleIn": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "prompt": {
+      "type": "string",
+      "title": "Prompt",
+      "default": ""
+     },
+     "daily_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Daily At"
+     },
+     "interval_minutes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Interval Minutes"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "title": "ScheduleIn"
    },
    "SessionIn": {
     "properties": {

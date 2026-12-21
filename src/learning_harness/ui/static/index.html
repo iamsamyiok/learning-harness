@@ -94,6 +94,7 @@ white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
   <div id="history"><div class="h-title">以前的对话</div><div id="histList"></div></div>
   <button class="side-btn" data-view="learned" onclick="showView('learned')">🧠 它学到的东西</button>
   <button class="side-btn" data-view="dashboard" onclick="showView('dashboard')">📈 学习情况</button>
+  <button class="side-btn" data-view="schedules" onclick="showView('schedules')">⏰ 定时任务</button>
   <button class="side-btn" data-view="logs" onclick="showView('logs')">🩺 日志 / 排查</button>
   <button class="side-btn" data-view="settings" onclick="showView('settings')">⚙ 设置</button>
 </aside>
@@ -110,7 +111,7 @@ white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
     <div class="thread" id="thread">
       <div class="empty-hero" id="hero">
         <h1>想让它做什么？</h1>
-        <p>直接打字说就行。它做完会自己检查、总结经验，下次做得更好。</p>
+        <p>直接打字说就行。它做完会自己检查、总结经验，下次做得更好。</p><p id="onboardingHint" class="meta"></p>
       </div>
     </div>
     <div class="thread panel hidden" id="panel-learned">
@@ -121,6 +122,12 @@ white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
     <div class="thread panel hidden" id="panel-dashboard">
       <h2>学习情况</h2><div class="sub">它最近学了什么、哪些本领在生效。</div>
       <div id="dashboard"></div>
+    </div>
+    <div class="thread panel hidden" id="panel-schedules">
+      <h2>定时任务</h2><div class="sub">到点自动做，结果记在这里。每天几点或每隔几分钟，二选一。</div>
+      <div class="row"><input id="schName" placeholder="名字，如：晨间报表"><input id="schPrompt" placeholder="要它做什么，一句话"></div>
+      <div class="row"><input id="schDaily" placeholder="每天几点，如 09:30"><input id="schInterval" placeholder="或每隔几分钟，如 60"><button class="btn" onclick="addSchedule()">添加</button></div>
+      <div id="schedules"></div>
     </div>
     <div class="thread panel hidden" id="panel-logs">
       <h2>日志 / 排查</h2>
@@ -263,11 +270,11 @@ function showView(name){
   document.querySelectorAll('.side-btn[data-view]').forEach(
     b => b.classList.toggle('on', b.dataset.view === name));
   $('thread').classList.toggle('hidden', name !== 'chat');
-  for(const v of ['learned','dashboard','logs','settings'])
+  for(const v of ['learned','dashboard','schedules','logs','settings'])
     $('panel-' + v).classList.toggle('hidden', v !== name);
   $('composer-wrap').classList.toggle('hidden', name !== 'chat');
   if(name === 'learned') loadLearned();
-  if(name === 'dashboard') loadDashboard();
+  if(name === 'dashboard') loadDashboard(); if(name === 'schedules') loadSchedules();
   if(name === 'logs') loadLogs();
   if(name === 'settings') loadSettings();
   if(innerWidth < 760) $('side').classList.add('hide');
@@ -486,8 +493,10 @@ async function loadDashboard(){
       '<span class="tag">' + esc(m.status) + '</span>' +
       '<div class="meta">用过 ' + m.injections + ' 次 · 做对 ' + m.verified +
       ' 次 · 出错 ' + m.regressions + ' 次</div></div>';
-    const a = d.avoided_repeat_failures || {};
+    const a = d.avoided_repeat_failures || {}; const pr = d.progress || {};
+    const curve = (pr.learned_by_day || []).filter(x=>x.new_count).map(x => x.label + ' 学到 ' + x.new_count + ' 条').join(' · ');
     $('dashboard').innerHTML =
+      '<h2>进步</h2><div class="meta">一共学到 ' + (pr.total_learned||0) + ' 条 · 被用 ' + (pr.used_count||0) + ' 次 · 帮上忙率 ' + (pr.helpful_rate==null?'暂无':Math.round(pr.helpful_rate*100)) + '%</div><div class="meta">' + esc(curve) + '</div>' +
       '<h2>最近学到什么</h2>' + ((d.learned_recently || []).map(item).join('') || '<div class="meta">暂无</div>') +
       '<h2>正在生效的本领</h2>' + ((d.effective_memories || []).map(item).join('') || '<div class="meta">暂无</div>') +
       '<h2>有没有少犯同样的错</h2><div class="meta">记下的教训 ' + (a.error_lessons_total || 0) +
@@ -495,6 +504,12 @@ async function loadDashboard(){
   }catch(e){ $('dashboard').innerHTML = '<div class="meta">加载失败：' + esc(e.message) + '</div>'; }
 }
 
+async function loadSchedules(){ try{ const items = await get('/api/schedules');
+  $('schedules').innerHTML = items.map(t=>'<div class="item"><span class="title">'+esc(t.name)+'</span><div class="meta">'+esc(t.prompt||'')+' · 下次 '+esc(t.next_run_at||'')+' · 上次 '+esc(t.last_status||'还没跑')+'</div><button class="btn" onclick="delSchedule(\''+t.id+'\')">删除</button></div>').join('') || '<div class="meta">暂无定时任务</div>';
+ }catch(e){ $('schedules').innerHTML='<div class="meta">加载失败：'+esc(e.message)+'</div>'; } }
+async function addSchedule(){ const body={name:$('schName').value,prompt:$('schPrompt').value,daily_at:$('schDaily').value||null,interval_minutes:$('schInterval').value?parseInt($('schInterval').value):null};
+  try{ await post('/api/schedules',body); loadSchedules(); }catch(e){ alert(e.message); } }
+async function delSchedule(id){ await fetch('/api/schedules/'+id,{method:'DELETE'}); loadSchedules(); }
 let logItems = [];
 async function loadLogs(){
   try{
@@ -581,6 +596,7 @@ async function loadMeta(){
   }catch(e){ $('meta').textContent = '连不上本地服务'; }
 }
 loadMeta(); loadHistory(); if(currentSession) openSession(currentSession); $('goal').focus();
+get('/api/onboarding').then(o=>{ if(o && !o.ready){ const el=document.getElementById('onboardingHint'); if(el) el.textContent='先完成设置: '+(o.next_hint||o.next_step||o.hint||'去设置里选渠道、填 Key、选工作文件夹'); }}).catch(()=>{});
 </script>
 </body>
 </html>

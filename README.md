@@ -417,3 +417,5 @@ plus the first paired benchmark (30/30 vs 30/30, a ceiling result, reported hone
 | [skillhub](https://github.com/iamsamyiok/skillhub) | Curated agent skills collection |
 
 All MIT-licensed, local-first, designed to run on free OpenAI-compatible models.
+
+<!-- 0.15.0: scheduled tasks, web.open_page, chat preference learning, progress dashboard, onboarding -->

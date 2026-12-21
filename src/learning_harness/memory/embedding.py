@@ -18,31 +18,94 @@ import re
 from functools import lru_cache
 
 from ..core.config import api_key_header_safe, sanitize_api_key
-from .retriever import concept_tokens, tokens
+from .retriever import CONCEPTS, concept_tokens
 
-_DIM = 256
+# 512 维(旧 256): 概念表扩充后特征更多, 升维降低哈希碰撞互相抵消。
+_DIM = 512
+
+# 停用字/词: 几乎每条记忆与查询都含, 只稀释主题信号(旧版全部计 1 分,
+# 模板句"这是用户偏好, 回复时按这个规矩来"就能把真主题挤出 top-5)。
+# 概念词豁免: "不进位/从大到小"含停用字但本身是主题词, 照常计分。
+_STOP_CHARS = set("的了是在和与及或把被让给对从到就也都还又再很更最这那哪么怎什"
+                  "吗呢吧啊我你他她它不没别个时")
+_STOP_TOKENS = {
+    "怎么", "什么", "怎样", "如何", "为什么", "这是", "这个", "那个", "还有",
+    "用户", "偏好", "规矩", "惯例", "回复", "时候", "可以", "需要", "应该",
+    "进行", "使用", "按照", "一个", "一下", "the", "and", "for", "with",
+    "that", "this", "when", "use", "using", "only", "always",
+}
+_CONCEPT_TERMS = frozenset(
+    w for en, zh in CONCEPTS.values() for w in (*en, *zh))
+_WORD = re.compile(r"[a-z0-9]+")
+_CJK_CHUNK = re.compile(r"[\u4e00-\u9fff]+")
+
+
+def _stem(word: str) -> str:
+    """英文轻量词干: formatting/formatted→format 类对齐, 不引第三方库。"""
+    for suffix in ("ing", "edly", "ed", "es", "s"):
+        if len(word) > len(suffix) + 3 and word.endswith(suffix):
+            return word[:-len(suffix)]
+    return word
+
+
+def _weighted_features(text: str) -> dict[str, float]:
+    """加权特征(差距项2): 概念×3 主导同义对齐, 词项/bigram×1,
+    概念表面词×0.5 给精确命中加成, 单字×0.2, 字 3/4-gram 降到
+    0.25/0.15(旧版每条 n-gram 与主题词同权, 长文本噪声淹没主题);
+    停用词不计分; 重复出现亚线性加权(1+0.25·ln(1+额外次数))。"""
+    text = (text or "").lower()
+    feats: dict[str, float] = {}
+
+    def add(feat: str, weight: float) -> None:
+        feats[feat] = feats.get(feat, 0.0) + weight
+
+    counts: dict[str, int] = {}
+    for word in _WORD.findall(text):
+        counts[_stem(word)] = counts.get(_stem(word), 0) + 1
+    for chunk in _CJK_CHUNK.findall(text):
+        if len(chunk) == 1:
+            counts[chunk] = counts.get(chunk, 0) + 1
+        else:
+            for i in range(len(chunk) - 1):
+                bigram = chunk[i:i + 2]
+                counts[bigram] = counts.get(bigram, 0) + 1
+        for ch in chunk:  # 单字低权: 辣/钱等单字主题不至于零信号
+            if ch not in _STOP_CHARS:
+                add(f"char:{ch}", 0.2)
+    for token, count in counts.items():
+        if token in _STOP_TOKENS:
+            continue
+        if (len(token) == 2 and token not in _CONCEPT_TERMS
+                and any(c in _STOP_CHARS for c in token)):
+            continue  # 含停用字的跨词 bigram 多为噪声(这是/件最/么时)
+        weight = 0.3 if token.isdigit() else 1.0
+        add(token, weight * (1.0 + 0.25 * math.log(count)))
+    # 概念特征: 同义改写(欠款/赤字/薪水→money/salary)靠概念对齐
+    for cid in concept_tokens(text):
+        add(f"concept:{cid}", 3.0)
+    for term in _CONCEPT_TERMS:
+        if len(term) >= 2 and term in text:
+            add(f"term:{term}", 0.5)
+    compact = re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", text)
+    for n, weight in ((3, 0.25), (4, 0.15)):
+        seen = {compact[i:i + n] for i in range(max(0, len(compact) - n + 1))}
+        for gram in seen:
+            add(f"gram{n}:{gram}", weight)
+    return feats
 
 
 def _features(text: str) -> list[str]:
-    text = (text or "").lower()
-    feats = list(tokens(text))
-    # 概念特征加权: 同义改写(欠款/赤字→money)靠概念对齐, 补哈希词项盲区
-    for cid in concept_tokens(text):
-        feats.extend([f"concept:{cid}"] * 3)
-    compact = re.sub(r"\s+", "", text)
-    for n in (3, 4):
-        feats.extend(compact[i:i + n] for i in range(max(0, len(compact) - n + 1)))
-    return feats
+    return list(_weighted_features(text))
 
 
 @lru_cache(maxsize=4096)
 def _hash_embed_cached(text: str, dim: int) -> tuple:
     vec = [0.0] * dim
-    for feat in _features(text):
+    for feat, weight in _weighted_features(text).items():
         digest = hashlib.sha256(feat.encode("utf-8")).digest()
         idx = int.from_bytes(digest[:4], "little") % dim
         sign = 1.0 if digest[4] % 2 == 0 else -1.0
-        vec[idx] += sign
+        vec[idx] += sign * weight
     norm = math.sqrt(sum(v * v for v in vec))
     if norm == 0:
         return tuple(vec)
@@ -65,6 +128,21 @@ def embedding_scores(query: str, documents: list[str]) -> list[float]:
     q = hash_embed(query)
     return [round(max(0.0, min(1.0, cosine(q, hash_embed(d)))), 3)
             for d in documents]
+
+
+def recall_at_k(cases: list[tuple[str, int]], documents: list[str],
+                k: int = 5) -> float:
+    """同义改写评测: cases=[(查询, 目标文档下标)], 返回目标进 top-k 的比例。
+
+    数据集与改进前基线见 tests/unit/test_mature_embedding.py。"""
+    if not cases:
+        return 0.0
+    hits = 0
+    for query, target in cases:
+        scores = embedding_scores(query, documents)
+        order = sorted(range(len(documents)), key=lambda i: -scores[i])
+        hits += target in order[:k]
+    return round(hits / len(cases), 3)
 
 
 class HashEmbeddingProvider:

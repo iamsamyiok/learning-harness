@@ -52,6 +52,46 @@ def run_bg(workspace_root: str, args: dict) -> str:
     return f"[shell.run_bg] job={jid} pid={proc.pid} 已提交(输出在 .lh-jobs/{jid}/)"
 
 
+def _pid_alive(pid) -> bool:
+    """进程是否还活着。Windows 上 os.kill(pid, 0) 不是探活(0=CTRL_C_EVENT,
+    会误发控制台事件或直接报错), 必须用 OpenProcess+GetExitCodeProcess。"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED
+            if not handle:
+                return False
+            try:
+                code = ctypes.c_ulong(0)
+                if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                    return False
+                return code.value == 259  # STILL_ACTIVE
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:
+            return False
+    # 子进程已退出但父进程未 wait 时是僵尸, os.kill(pid, 0) 仍成功,
+    # 会误判"运行中"直到轮询超时。先 WNOHANG 收割本进程的子进程。
+    try:
+        done, _ = os.waitpid(pid, os.WNOHANG)
+        if done == pid:
+            return False
+    except (ChildProcessError, OSError):
+        pass
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
 def resolve_in_workspace_stub():  # 占位: 下方真实引用
     pass
 
@@ -63,7 +103,8 @@ def _load(workspace_root: str, jid: str) -> tuple[str, dict]:
     if not os.path.exists(jp):
         raise ToolError(f"job 不存在: {jid}")
     import json as _json
-    return d, _json.load(open(jp, encoding="utf-8"))
+    with open(jp, encoding="utf-8") as f:
+        return d, _json.load(f)
 
 
 @tool("shell.poll",
@@ -73,19 +114,25 @@ def _load(workspace_root: str, jid: str) -> tuple[str, dict]:
 def poll(workspace_root: str, args: dict) -> str:
     jid = str(args["job"])
     d, meta = _load(workspace_root, jid)
-    running = True
-    try:
-        os.kill(meta["pid"], 0)
-    except OSError:
-        running = False
+    running = _pid_alive(meta["pid"])
     tail = max(200, min(int(args.get("tail", MAX_TAIL)), MAX_TAIL))
 
     def _tail(name):
         p = os.path.join(d, name)
         if not os.path.exists(p):
             return ""
-        data = open(p, "rb").read().decode("utf-8", errors="replace")
-        return data[-tail:]
+        # Windows: 后台进程还开着 out.log 写时, 读可能 sharing violation
+        # (PermissionError); 轮询不能因此崩, 短暂重试后返回空等下一轮
+        for attempt in range(5):
+            try:
+                with open(p, "rb") as fh:
+                    data = fh.read().decode("utf-8", errors="replace")
+                return data[-tail:]
+            except PermissionError:
+                time.sleep(0.05 * (attempt + 1))
+            except OSError:
+                return ""
+        return ""
 
     parts = [f"[shell.poll] job={jid} · {'运行中' if running else '已结束'} · "
              f"命令: {meta['command'][:120]}"]

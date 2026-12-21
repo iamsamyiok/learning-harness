@@ -7,14 +7,14 @@ from learning_harness.sdk import LearningHarness
 
 
 def mem(mid, title, status="active", mtype="convention", verified=0,
-        regressions=0, usage=0, weak=None):
+        regressions=0, usage=0, weak=None, created_at="2026-12-18T00:00:00+00:00"):
     content = {"content": title, "memory_type": mtype, "evidence_level": "E2"}
     if weak is not None:
         content["weak_injection"] = weak
     return {"id": mid, "title": title, "item_type": "rule", "status": status,
             "content": content, "verified_outcomes": verified,
             "regression_count": regressions, "usage_count": usage,
-            "support_runs": [], "created_at": "2026-12-18T00:00:00+00:00",
+            "support_runs": [], "created_at": created_at,
             "scope": {}}
 
 
@@ -40,6 +40,67 @@ def test_dashboard_sections():
     page = render_html(dash)
     assert "学习仪表盘" in page and "<script>" not in page
     assert "&lt;script&gt;" in page
+
+
+def test_progress_curve_usage_helpful_rate_and_recent():
+    memories = [
+        mem("m1", "金额惯例", verified=3, regressions=1, usage=6,
+            created_at="2026-12-18T10:00:00+00:00"),
+        mem("m2", "截断避坑", status="monitored", mtype="error_lesson",
+            verified=1, usage=2, weak=True,
+            created_at="2026-12-20T09:00:00Z"),
+        mem("m3", "已停用旧经验", status="invalidated", verified=0,
+            regressions=0, usage=1, created_at="2026-12-18T12:00:00+00:00"),
+        mem("m4", "无日期经验", mtype="preference", created_at=""),
+    ]
+    progress = build_dashboard([], memories)["progress"]
+    assert progress["has_data"] is True
+    assert progress["total_learned"] == 4
+    assert progress["usable_count"] == 3
+    assert progress["settled_count"] == 2 and progress["trial_count"] == 1
+    assert progress["used_count"] == 9
+    assert progress["memories_used_count"] == 3
+    # 帮上忙率 = 做对 4 ÷ 有明确结果 5, 不是 ÷ 被用 9 次
+    assert progress["helpful_count"] == 4
+    assert progress["judged_use_count"] == 5
+    assert progress["helpful_rate"] == 0.8
+    assert progress["helpful_rate_percent"] == 80
+    assert progress["helpful_rate_label"] == "80%"
+    assert "帮上忙率 80%" in progress["summary_label"]
+    assert "不等于这条经验导致了做对" in progress["note"]
+    # 按日曲线补齐空缺日, 累计含停用条目
+    assert [(d["date"], d["new_count"], d["cumulative_count"])
+            for d in progress["learned_by_day"]] == [
+        ("2026-12-18", 2, 2), ("2026-12-19", 0, 2), ("2026-12-20", 1, 3)]
+    assert progress["learned_by_day"][0]["label"] == "12月18日"
+    assert progress["first_learned_on"] == "2026-12-18"
+    assert progress["last_learned_on"] == "2026-12-20"
+    assert progress["undated_count"] == 1
+    # 最近学到: 只列还能用的, 人话字段, 无日期排最后
+    recent = progress["recently_learned"]
+    assert [r["id"] for r in recent] == ["m2", "m1", "m4"]
+    assert recent[0]["kind_label"] == "避坑经验"
+    assert recent[0]["status_label"] == "刚学会，还在试用"
+    assert recent[0]["learned_on"] == "2026-12-20"
+    assert recent[0]["used_count"] == 2 and recent[0]["helpful_count"] == 1
+    assert recent[0]["usage_label"] == "用过 2 次，其中 1 次做对了"
+    assert recent[2]["learned_label"] == "学到时间不详"
+    assert recent[2]["usage_label"] == "还没用上过"
+
+
+def test_progress_empty_and_no_judged_uses():
+    empty = build_dashboard([], [])["progress"]
+    assert empty["has_data"] is False
+    assert empty["total_learned"] == 0 and empty["learned_by_day"] == []
+    assert empty["recently_learned"] == []
+    assert empty["helpful_rate"] is None
+    assert empty["helpful_rate_label"] == "还没有足够数据"
+    assert "还没学到东西" in empty["empty_message"]
+    # 用过但没有明确结果: 率仍为 None, 不冒充 0%
+    progress = build_dashboard([], [mem("m1", "经验", usage=3)])["progress"]
+    assert progress["used_count"] == 3
+    assert progress["helpful_rate"] is None
+    assert "还没有能判断" in progress["summary_label"]
 
 
 def test_sdk_dashboard_and_stable_surface(tmp_path):

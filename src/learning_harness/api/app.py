@@ -89,6 +89,13 @@ class ChatIn(BaseModel):
     use_memory: bool = True
 
 
+class ScheduleIn(BaseModel):
+    name: str
+    prompt: str = ""
+    daily_at: str | None = None
+    interval_minutes: int | None = None
+
+
 class ConfirmIn(BaseModel):
     confirm_id: str
     approved: bool = False
@@ -157,6 +164,24 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     h.recover()
     app = FastAPI(title="learning-harness", version=__version__, docs_url="/api/docs")
     app.state.harness = h
+    def _schedule_path():
+        # 定时任务存本实例 data_dir, 不用全局默认目录: 多实例/测试隔离,
+        # 后台线程也不会去读用户主目录的任务文件(Windows 文件锁/串扰)
+        return os.path.join(h.data_dir, "schedules.json")
+    # 定时任务后台线程: 每分钟检查到期任务, 到点自动跑(轨迹照常进学习)
+    def _scheduler_loop():
+        from ..scheduler import Scheduler
+        while True:
+            time.sleep(60)
+            try:
+                def _run(task):
+                    out = asyncio.run(h.execute(task.get("prompt") or task.get("name") or ""))
+                    return str(out.get("reply") or out.get("status") or "完成")[:500]
+                Scheduler(_schedule_path()).run_due(_run)
+            except Exception:
+                pass
+    if os.environ.get("LEARNING_HARNESS_NO_SCHEDULER") != "1":
+        threading.Thread(target=_scheduler_loop, daemon=True).start()
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
 
     @app.middleware("http")
@@ -405,6 +430,38 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         return build_dashboard(h.proposals.list(), h.memory.list_items(),
                                approvals, runs_with_tokens(h.db))
 
+    @app.get("/api/onboarding")
+    def onboarding():
+        from ..onboarding import onboarding_status
+        return onboarding_status(h.cfg)
+
+    @app.get("/api/schedules")
+    def list_schedules():
+        from ..scheduler import Scheduler
+        return Scheduler(_schedule_path()).list_tasks()
+
+    @app.post("/api/schedules")
+    def create_schedule(body: ScheduleIn):
+        from ..scheduler import Scheduler, SchedulerError
+        try:
+            return Scheduler(_schedule_path()).add_task(body.name, body.prompt,
+                                        daily_at=body.daily_at,
+                                        interval_minutes=body.interval_minutes)
+        except SchedulerError as e:
+            raise HTTPException(400, str(e))
+
+    @app.delete("/api/schedules/{tid}")
+    def delete_schedule(tid: str):
+        from ..scheduler import Scheduler
+        return {"deleted": Scheduler(_schedule_path()).remove_task(tid)}
+
+    @app.post("/api/preferences/learn")
+    def learn_preference(body: ChatIn):
+        """普通对话偏好自动学习: 识别偏好/纠正, 经学习合同准入。"""
+        from ..learning.preference import learn_preferences_from_text
+        return learn_preferences_from_text(body.text, proposals=h.proposals,
+                                           memory=h.memory)
+
     @app.get("/api/metrics")
     def metrics():
         runs = []
@@ -635,6 +692,11 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
             raise HTTPException(400, "内容太长了, 分几次发吧(最多 20000 字)")
         if not h.sessions.get(sid):
             raise HTTPException(404, "这个对话不存在, 可能已被删除。")
+        try:
+            from ..learning.preference import learn_preferences_from_text
+            learn_preferences_from_text(text, proposals=h.proposals, memory=h.memory)
+        except Exception:
+            pass  # 偏好学习失败不挡聊天
         events: _queue.Queue = _queue.Queue()
 
         def sink(event_type, payload):

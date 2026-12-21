@@ -1,0 +1,1 @@
+{"date":"2026-12-20","model":"ark deepseek-v4-flash","tasks":10,"passed":8,"failed":["doc","readme"],"note":"10 real work tasks via CLI run, deterministic file-content check. OpenRouter free first attempt: report fail, webpage pass, convert timeout 180s (free model slow). Windows: no real machine, cp1252/cp936/path/CRLF simulation tests; GBK read fallback fixed."}
