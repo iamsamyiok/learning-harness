@@ -23,9 +23,13 @@ def test_ui_scripts_parse():
     node = shutil.which("node")
     if node:
         for i, code in enumerate(SCRIPTS):
-            r = subprocess.run([node, "--check", "-"], input=code,
-                               capture_output=True, text=True, timeout=30)
-            assert r.returncode == 0, f"script[{i}] 语法错误: {r.stderr}"
+            # 显式 utf-8 字节: Windows cp1252 下 text=True 编中文脚本会崩
+            r = subprocess.run([node, "--check", "-"],
+                               input=code.encode("utf-8"),
+                               capture_output=True, timeout=30)
+            assert r.returncode == 0, (
+                f"script[{i}] 语法错误: "
+                f"{r.stderr.decode('utf-8', 'replace')}")
     # 无 node 时至少拦住这次的元凶写法
     assert "this.open?1:''" not in HTML
 
