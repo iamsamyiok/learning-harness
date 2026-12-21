@@ -69,11 +69,37 @@ def check_update(current: str | None = None, fetcher=None) -> dict:
     return base
 
 
+def _copy_with_retry(src: str, dst: str, attempts: int = 10) -> None:
+    """复制文件, Windows sharing violation(文件正被打开)时短暂重试。
+
+    数据库文件更新时正被本进程打开, Windows 上 copy2 易抛 PermissionError;
+    重试等锁释放, 最后降级 copyfile(不复制元数据, 少一个失败面)。
+    """
+    last: OSError | None = None
+    for i in range(attempts):
+        try:
+            shutil.copy2(src, dst)
+            return
+        except PermissionError as exc:  # Windows 文件锁, 等一等再试
+            last = exc
+            time.sleep(0.05 * (i + 1))
+        except OSError:
+            break
+    try:
+        shutil.copyfile(src, dst)
+    except OSError:
+        if last is not None:
+            raise last
+        raise
+
+
 def _backup_before_update(home_dir: str, data_dir: str,
                           config_path: str | None) -> str:
     """备份配置与数据目录关键文件(config/keys/数据库/schedules)。"""
+    # 微秒+pid 保证同秒多次备份不撞同一目录(Windows 上并发写同目录易锁冲突)
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    dest = os.path.join(home_dir, "backups", f"pre-update-{stamp}")
+    dest = os.path.join(home_dir, "backups",
+                        f"pre-update-{stamp}-{os.getpid()}-{time.time_ns() % 1000000:06d}")
     os.makedirs(dest, exist_ok=True)
     candidates = []
     if config_path:
@@ -81,17 +107,27 @@ def _backup_before_update(home_dir: str, data_dir: str,
     candidates += [os.path.join(home_dir, "config.json"),
                    os.path.join(home_dir, "keys.env")]
     if data_dir and os.path.isdir(data_dir):
-        for name in os.listdir(data_dir):
-            if name.endswith((".db", ".json")):
+        for name in sorted(os.listdir(data_dir)):
+            # .db-wal/.db-shm 一并备份, 否则 WAL 未落盘数据备份不一致
+            if name.endswith((".db", ".json", ".db-wal", ".db-shm")):
                 candidates.append(os.path.join(data_dir, name))
     seen = set()
+    used_names: set[str] = set()
     for src in candidates:
         real = os.path.abspath(src)
         if real in seen or not os.path.isfile(src):
             continue
         seen.add(real)
+        name = os.path.basename(src)
+        if name in used_names:  # 同名不同目录: 加序号, 不互相覆盖
+            stem, ext = os.path.splitext(name)
+            n = 2
+            while f"{stem}-{n}{ext}" in used_names:
+                n += 1
+            name = f"{stem}-{n}{ext}"
+        used_names.add(name)
         try:
-            shutil.copy2(src, os.path.join(dest, os.path.basename(src)))
+            _copy_with_retry(src, os.path.join(dest, name))
         except OSError as exc:
             log_event("update", "WARN", f"备份 {os.path.basename(src)} 失败: {exc}",
                       code="UPDATE_BACKUP_WARN")
@@ -100,8 +136,14 @@ def _backup_before_update(home_dir: str, data_dir: str,
 
 
 def _default_runner(cmd: list[str]) -> tuple[int, str]:
+    # encoding 固定 utf-8+replace: Windows 默认 cp1252/cp936 解 pip 输出
+    # (含中文路径)会 UnicodeDecodeError; CREATE_NO_WINDOW 免弹黑窗口
+    kwargs: dict = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     proc = subprocess.run(cmd, capture_output=True, text=True,
-                          timeout=600, check=False)
+                          encoding="utf-8", errors="replace",
+                          timeout=600, check=False, **kwargs)
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 

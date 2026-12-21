@@ -82,3 +82,52 @@ def test_update_api_and_settings_toggle(tmp_path, monkeypatch):
     assert cfg.auto_check_update is False
     html = c.get("/").text
     assert "版本更新" in html and "立即更新" in html and "sideVersion" in html
+
+
+def test_backup_survives_locked_file(tmp_path, monkeypatch):
+    """Windows sharing violation: copy2 先抛 PermissionError, 重试后成功。"""
+    import shutil as _sh
+    home = tmp_path / "home"; data = tmp_path / "data"
+    home.mkdir(); data.mkdir()
+    (data / "memory.db").write_bytes(b"db")
+    (data / "memory.db-wal").write_bytes(b"wal")
+    real_copy2 = _sh.copy2
+    calls = {"n": 0}
+    def flaky(src, dst, *a, **k):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise PermissionError(13, "sharing violation")
+        return real_copy2(src, dst, *a, **k)
+    monkeypatch.setattr(upd.shutil, "copy2", flaky)
+    out = upd.apply_update(str(home), str(data), runner=lambda cmd: (0, "ok"))
+    assert out["ok"]
+    assert os.path.isfile(os.path.join(out["backup_dir"], "memory.db"))
+    assert os.path.isfile(os.path.join(out["backup_dir"], "memory.db-wal"))
+
+
+def test_backup_same_second_unique_dirs(tmp_path):
+    """同秒两次备份目录不撞(Windows 并发写同目录易锁冲突)。"""
+    d1 = upd._backup_before_update(str(tmp_path), str(tmp_path), None)
+    d2 = upd._backup_before_update(str(tmp_path), str(tmp_path), None)
+    assert d1 != d2 and os.path.isdir(d1) and os.path.isdir(d2)
+
+
+def test_default_runner_utf8_encoding(monkeypatch):
+    """pip 输出按 utf-8 解码, Windows cp1252/cp936 不崩。"""
+    seen = {}
+    class P:
+        returncode = 0
+        stdout = "ok"
+        stderr = ""
+    def fake_run(cmd, **kw):
+        seen.update(kw)
+        return P()
+    monkeypatch.setattr(upd.subprocess, "run", fake_run)
+    code, out = upd._default_runner(["python", "-m", "pip"])
+    assert code == 0 and out == "ok"
+    assert seen.get("encoding") == "utf-8" and seen.get("errors") == "replace"
+
+
+def test_suite_disables_auto_update_thread():
+    """conftest 全局禁用自动检查线程, 套件零网络不真连 PyPI。"""
+    assert os.environ.get("LEARNING_HARNESS_NO_UPDATE_CHECK") == "1"

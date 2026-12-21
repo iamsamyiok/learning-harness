@@ -98,7 +98,13 @@ def types(log):
 
 @pytest.fixture(autouse=True)
 def _no_proxy_env(monkeypatch):
-    """测试零网络: 清除宿主代理变量, 避免 httpx 解析代理/NO_PROXY 干扰 mock。"""
+    """测试零网络: 清除宿主代理变量, 避免 httpx 解析代理/NO_PROXY 干扰 mock。
+
+    同时禁用启动自动检查更新线程(0.15.1): create_app 默认会起线程真连 PyPI,
+    违反套件零网络纪律; Windows 上线程迟到写日志还会撞 tmp 清理文件锁。
+    需要测更新检查的用例自行 mock fetcher, 不靠真网络。
+    """
     for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY",
                  "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("LEARNING_HARNESS_NO_UPDATE_CHECK", "1")
