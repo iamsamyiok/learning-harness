@@ -48,7 +48,7 @@ def test_should_reflect_value_gate():
     assert should_reflect({**ok, "tool_calls": 4}, {"passed": True}, True, 3)[0] is True      # 多步任务
     assert should_reflect(ok, {"passed": False}, True, 3) == (True, "acceptance_not_passed")
     assert should_reflect(ok, {"passed": None, "outcome": "unverified"}, True, 3) \
-        == (True, "acceptance_not_passed")                                 # 没有验收标准 = 未核实, 值得反思
+        == (False, "unverified_no_reflection")  # 未核实候选合同全拒, 反思纯浪费(0.15.2)
     assert should_reflect({"status": "error", "model_calls": 0}, None, True, 3) == (False, "no_model_response")
     assert should_reflect(ok, {"passed": True}, False, 3) == (False, "reflection_disabled")
 

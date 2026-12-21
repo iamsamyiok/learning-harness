@@ -108,3 +108,6 @@ def _no_proxy_env(monkeypatch):
                  "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("LEARNING_HARNESS_NO_UPDATE_CHECK", "1")
+    # 同理禁用定时任务后台线程: 它 60 秒醒一次, Windows 慢套件里会醒来
+    # 读写已清理的 tmp 数据目录, 与全局 monkeypatch(os.replace 等)互相干扰
+    monkeypatch.setenv("LEARNING_HARNESS_NO_SCHEDULER", "1")

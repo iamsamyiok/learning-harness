@@ -2,7 +2,12 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.15.2] - Unreleased
+
+### Fixed
+- Real-interaction fixes (from a user transcript): a filled-in check standard such as "实际例子编程计算" was reported as "no check standard filled in" and discarded. Plain-check parsing now distinguishes empty / decidable / filled-but-undecidable (with a plain-language rewrite hint), and programming/calculation/example intent auto-generates a deterministic `code_example_ran` check (code file written AND actually run successfully; listing concepts no longer passes). The executor prompt likewise requires programming/calculation/example requests to write a runnable file, run it, and paste the real output even with no check standard, and simple tasks take a fast path (direct answer / write-first, no exploratory calls; tool specs sent compactly).
+- Unverified runs no longer trigger reflection: the contract auto-rejects every candidate from an unverified run, so reflecting only burned an extra model call (nearly half the wait on simple tasks) and produced "learned something unreliable, discarded" noise. Explicit acceptance failures still reflect (error lessons can be admitted). Per-stage timing (retrieval / execution / reflection / total, model and tool call counts) is logged for troubleshooting.
+- UI wording: unverified results say "已完成，未自动验证" once, in plain language, instead of repeating "没法核实（没填检查标准）/ 这条没法自动检查就不算数了". Discarded or invalid learning candidates are no longer shown in chat (still visible on the learning page), and a reflection quality gate rejects negation-only/platitude candidates ("不要只写文件" with no concrete alternative) before they reach the contract.
 
 ## [0.15.1] - 2026-12-21
 

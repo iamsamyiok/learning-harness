@@ -23,7 +23,8 @@ STRICT RULES
 6. Choose the memory type honestly: "fact" (verified fact), "convention" (project convention/rule), "procedure" (repeatable process), "error_lesson" (pitfall learned from a failure — write it as an avoidance rule), "preference" (user preference), "skill" (procedure with concrete steps). Error lessons may come from failed runs; other types need a verified success.
 7. Every proposal SHOULD carry causal structure: "reason" (why the rule holds) and "boundary" (when it does NOT apply). A rule without reason/boundary is memorization, not understanding; if you truly cannot tell, leave them empty rather than inventing.
 8. Write every proposal "title" and "content" in the SAME language as the user's goal in the trajectory (Chinese goal -> Simplified Chinese title and content). Never output English titles for a Chinese user.
-9. type "skill" REQUIRES "steps": a non-empty list of {"tool": "<exact tool name from the trajectory>", "args": {...}}. If you cannot write concrete steps, use type "rule" instead.
+9. Every proposal must be concretely actionable: say exactly what to DO next time (tool, step, format, condition). Negation-only rules ("do not just write the file") and platitudes ("be careful") are worthless — either state the concrete alternative ("write the file AND give the preview link to click") or return no proposal.
+10. type "skill" REQUIRES "steps": a non-empty list of {"tool": "<exact tool name from the trajectory>", "args": {...}}. If you cannot write concrete steps, use type "rule" instead.
 
 Reply with ONE JSON object only:
 {"summary": "...", "learning_value": "none|low|medium|high",

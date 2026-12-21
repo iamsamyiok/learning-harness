@@ -46,6 +46,7 @@ REFLECTION_REASON_LABELS = {
     "reflection_disabled": "已关掉自动总结经验",
     "reflection_budget_exhausted": "这次总结经验的次数用完了",
     "low_value_single_step": "这次任务很简单, 没有什么可学的",
+    "unverified_no_reflection": "这次没有自动验证, 先不总结经验",
     "status=waiting_user": "还在等你回答, 先不总结",
     "status=cancelled": "任务已取消, 不总结",
 }
@@ -56,7 +57,7 @@ def reflection_reason_label(reason: str) -> str:
 
 
 def should_reflect(result: dict, evaluation: dict | None, reflection_enabled: bool,
-                   budget_left: int) -> tuple[bool, str]:
+                   budget_left: int, learning_mode: str = "contract") -> tuple[bool, str]:
     """LRN-001 价值门槛: 纯文本一问一答没有可学内容; 失败/验收未过/多步工具
     值得反思。单步成功另看证据类型: file_contains 验收确定性核实了产物
     的确切内容/格式, 用户明说的项目惯例正沉淀在这类任务里(2026-12-18
@@ -71,6 +72,14 @@ def should_reflect(result: dict, evaluation: dict | None, reflection_enabled: bo
         return False, f"status={result.get('status')}"
     if not result.get("model_calls"):
         return False, "no_model_response"   # 模型一次都没应答(额度/限速/断网): 没有可反思的轨迹
+    # 0.15.2: 合同模式下未验证(passed=None)不反思(review 模式候选进
+    # 人工队列, 反思不浪费, 保持旧行为)。学习合同对 unverified 来源
+    # 的候选全部自动拒绝, 反思只多花一次模型调用(简单任务耗时近半),
+    # 还产出"学到一条不靠谱已丢掉"这种无意义展示。验收明确失败
+    # (passed=False)仍反思, 错误教训可以准入。
+    if (learning_mode != "review" and evaluation is not None
+            and evaluation.get("passed") is None):
+        return False, "unverified_no_reflection"
     passed = bool(evaluation and evaluation.get("passed"))
     if result.get("status") != "done":
         return True, "run_not_done"

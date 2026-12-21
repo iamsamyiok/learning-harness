@@ -385,5 +385,6 @@ python -m pytest tests -q
 
 [MIT](LICENSE) © 2026 iamsamyiok
 
+<!-- 0.15.2: interaction fixes - check-state, code example auto-check, faster simple tasks -->
 <!-- 0.15.1: in-UI version update check + one-click update -->
 <!-- 0.15.0: scheduled tasks, web.open_page, chat preference learning, progress dashboard, onboarding -->

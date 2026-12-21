@@ -105,8 +105,11 @@ def test_backup_survives_locked_file(tmp_path, monkeypatch):
     assert os.path.isfile(os.path.join(out["backup_dir"], "memory.db-wal"))
 
 
-def test_backup_same_second_unique_dirs(tmp_path):
-    """同秒两次备份目录不撞(Windows 并发写同目录易锁冲突)。"""
+def test_backup_same_second_unique_dirs(tmp_path, monkeypatch):
+    """同秒两次备份目录不撞。Windows 系统时钟约 15ms 一跳, 同 tick 内
+    time_ns 完全相同, 唯一化不能靠时钟微秒段, 必须靠 uuid。"""
+    monkeypatch.setattr(upd.time, "time_ns", lambda: 123456789)
+    monkeypatch.setattr(upd.time, "strftime", lambda fmt: "20261221-090000")
     d1 = upd._backup_before_update(str(tmp_path), str(tmp_path), None)
     d2 = upd._backup_before_update(str(tmp_path), str(tmp_path), None)
     assert d1 != d2 and os.path.isdir(d1) and os.path.isdir(d2)

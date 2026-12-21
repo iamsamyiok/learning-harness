@@ -6,6 +6,12 @@
 能确定性判定的转成验收项; 判不了的原样记录并说明, 绝不伪造通过——
 没有可判定项时验收为空, 结果记为未核实(unverified), 不学习。
 旧版 JSON 写法仍兼容(高级用户/脚本)。
+
+0.15.2(真实交互复盘): 用户填了「实际例子编程计算」却被告知"没填检查
+标准"。现在区分三种状态: 没填(empty)/ 能判定(decidable)/
+填了但没法自动判定(undecidable, 给改写提示)。编程/计算/例子类意图
+自动生成可判定检查: 写出代码文件且真实运行成功(code_example_ran),
+而不是把用户的话丢掉。
 """
 from __future__ import annotations
 
@@ -20,23 +26,67 @@ _QUOTED_RE = re.compile(r"[「『“\"']([^「『“\"'」』”]{1,200})[」』
 _NEG_WORDS = ("不包含", "不要出现", "不能有", "不得出现", "没有", "不出现", "别出现")
 _FILE_WORDS = ("文件", "里面", "内容", "写了", "写入")
 
+# 编程实作意图: 明确要"写代码/编程/脚本", 或"例子/示例/演示 + 计算/运行"。
+# 只说"例子"不算(写作举例不该被逼着写代码); 只问"什么是编程"也不算
+# (概念问答), 必须带实作动词或计算要求。
+_CODE_WORDS = ("编程", "代码", "脚本", "写程序", "程序实现", "code", "script")
+_EXAMPLE_WORDS = ("例子", "示例", "演示", "实际例子", "example", "demo")
+_CALC_WORDS = ("计算", "算出", "求解", "运行", "跑一下", "执行", "compute", "calculate", "run")
+_CONCEPT_ONLY = ("什么是", "是什么", "介绍一下", "有哪些", "区别", "原理")
+
+UNDECIDABLE_HINT = ("你填的检查标准没法自动判定, 这次先按未自动验证处理, "
+                   "不影响使用。下次可以这样写, 它就能自己核对: "
+                   "「文件 demo.py 存在」或「回复里包含「完成」」或"
+                   "「用编程例子实际计算」。")
+
+
+def wants_code_example(*texts: str | None) -> bool:
+    """任务/检查标准是否要求编程实作例子(写代码文件并真实运行)。"""
+    text = " ".join(t or "" for t in texts).lower()
+    if not text.strip():
+        return False
+    has_code = any(w in text for w in _CODE_WORDS)
+    has_example = any(w in text for w in _EXAMPLE_WORDS)
+    has_calc = any(w in text for w in _CALC_WORDS)
+    if has_code and (has_example or has_calc):
+        return True
+    if has_example and has_calc:
+        return True
+    # 明确实作动词 + 代码词: "帮我写个脚本处理…" "用代码实现…"
+    if has_code and any(w in text for w in ("写", "用", "实现", "做", "生成", "实际")):
+        # 纯概念问答不逼写代码: "什么是编程" / "代码有哪些风格"
+        if any(w in text for w in _CONCEPT_ONLY) and not (has_example or has_calc):
+            return False
+        return True
+    return False
+
 
 def _clauses(text: str) -> list[str]:
     parts = re.split(r"[;；\n。]+", text)
     return [p.strip(" ,，、") for p in parts if p.strip(" ,，、")]
 
 
-def parse_check_text(text: str | None) -> dict:
-    """返回 {acceptance, understood:[人话说明], undecidable:[判不了的原话]}。"""
+def parse_check_text(text: str | None, goal: str | None = None) -> dict:
+    """返回 {acceptance, understood, undecidable, state, hint}。
+
+    state: empty(没填) | decidable(能自动判定) | undecidable(填了但判不了)。
+    goal 参与意图识别: 检查标准写了编程计算意图, 或没填标准但任务本身
+    明确要求编程例子实际计算, 都自动生成 code_example_ran 检查。
+    """
     raw = (text or "").strip()
     if not raw:
-        return {"acceptance": {}, "understood": [], "undecidable": []}
+        if wants_code_example(goal):
+            return {"acceptance": {"code_example_ran": {}},
+                    "understood": ["按你的要求自动检查: 写了代码文件, 并且真实运行成功"],
+                    "undecidable": [], "state": "decidable", "hint": ""}
+        return {"acceptance": {}, "understood": [], "undecidable": [],
+                "state": "empty", "hint": ""}
     if raw.startswith("{"):
         try:
             data = json.loads(raw)
             if isinstance(data, dict):
                 return {"acceptance": data, "understood": ["按你填的检查办法核对"],
-                        "undecidable": []}
+                        "undecidable": [], "state": "decidable", "hint": ""}
         except ValueError:
             pass  # 不是合法 JSON 就按人话解析, 不报错吓用户
     acceptance: dict = {}
@@ -58,6 +108,13 @@ def parse_check_text(text: str | None) -> dict:
             last_path = path
         quoted = _QUOTED_RE.findall(clause)
         neg = any(w in clause for w in _NEG_WORDS)
+        # 编程例子实际计算: 自动转成"代码文件存在 + 真实运行成功"
+        if wants_code_example(clause) or (wants_code_example(goal) and
+                                          any(w in clause for w in _EXAMPLE_WORDS + _CALC_WORDS)):
+            if "code_example_ran" not in acceptance:
+                add("code_example_ran", {},
+                    "写了代码文件, 并且真实运行成功(不是只列概念)")
+            continue
         # 文件不存在
         if path and ("不存在" in clause or "删掉" in clause or "删除" in clause):
             add("file_not_exists", {"path": path}, f"文件 {path} 不存在")
@@ -85,15 +142,21 @@ def parse_check_text(text: str | None) -> dict:
             add("file_exists", {"path": path}, f"文件 {path} 存在")
             continue
         undecidable.append(clause)
+    if acceptance:
+        state = "decidable"
+        hint = UNDECIDABLE_HINT if undecidable else ""
+    else:
+        state = "undecidable"
+        hint = UNDECIDABLE_HINT
     return {"acceptance": acceptance, "understood": understood,
-            "undecidable": undecidable}
+            "undecidable": undecidable, "state": state, "hint": hint}
 
 
 def infer_task_type(goal: str) -> str:
     """用户不用再选类型: 按任务内容自动归类, 只用于帮它想起以前的经验。"""
     g = (goal or "").lower()
     rules = [
-        ("code_task", ("代码", "函数", "脚本", "bug", "程序", "python", "javascript")),
+        ("code_task", ("代码", "编程", "函数", "脚本", "bug", "程序", "python", "javascript")),
         ("report_task", ("报表", "报告", "汇总", "统计", "excel", "csv")),
         ("writing_task", ("写一", "文章", "文案", "邮件", "通知", "总结")),
         ("file_task", ("文件", "创建", "保存", "整理", "文件夹", ".md", ".txt")),

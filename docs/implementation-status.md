@@ -116,5 +116,6 @@ standalone build workflow is unchanged; the executable remains unsigned.
 - 成熟化加固 (0.12.0): 概念同义扩展+哈希嵌入概念特征、硅基流动重试/缓存/`embedding_status`、doctor 报告检索方式、Windows 安装指南 `docs/windows.md`。硅基流动真 API 仍未验证(无有效 key, 此前 401), mock 测试+哈希回退。
 - 通用学习 `learning/general.py` + `general` 命令/SDK `general()`: 五类学习域统一记忆类型与检索(ranking v8 同域加成)、共同原则跨类型迁移任务、间隔重复长期保留(成功延展半衰期上限4倍)。Ark 多类型对照五类全胜出(见 CHANGELOG 0.11.0), 小样本初步, 不证明通用推理/长期保留。
 
+| Interaction fixes (0.15.2) | Check-state distinction + auto code_example_ran check, unverified runs skip reflection, per-stage timing log, plain unverified wording, discarded candidates hidden in chat, vague-proposal quality gate | tests/unit/test_interaction_fixes.py |
 | Version update UI (0.15.1) | Sidebar/settings version, PyPI check (auto/manual, silent offline), one-click fixed-command update with pre-update backup | tests/unit/test_update_check.py |
 | Gap round (0.15.0) | Real tasks 8/10 Ark; synonym recall@5 1.0 hand set; preference learning; web.open_page; scheduler; progress; onboarding | tests/unit/test_scheduler.py, test_web_tools.py, test_preference_learning.py, test_onboarding.py, test_windows_simulation.py |

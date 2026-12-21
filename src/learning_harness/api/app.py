@@ -558,7 +558,7 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                 raise HTTPException(400, "只能在设置里定的文件夹里干活")
             workspace = str(target)
         # 人话检查标准 → 确定性验收; 判不了的如实带回界面, 不伪造通过
-        parsed = parse_check_text(body.check_text)
+        parsed = parse_check_text(body.check_text, goal=goal)
         acceptance = {**(body.acceptance or {}), **parsed["acceptance"]}
         task_type = body.task_type or infer_task_type(goal)
         log_event("ui", "INFO", "收到新任务", context={
@@ -577,6 +577,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                      "一直不行就打开「日志」页发给 Muse 排查。") from exc
         out = {**out, "check_understood": parsed["understood"],
                "check_undecidable": parsed["undecidable"],
+               "check_state": parsed.get("state", ""),
+               "check_hint": parsed.get("hint", ""),
                "task_type": task_type}
         stage = "acceptance" if acceptance else "system"
         log_event(stage, "INFO" if out.get("passed") is not False else "WARN",

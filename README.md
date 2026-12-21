@@ -418,5 +418,6 @@ plus the first paired benchmark (30/30 vs 30/30, a ceiling result, reported hone
 
 All MIT-licensed, local-first, designed to run on free OpenAI-compatible models.
 
+<!-- 0.15.2: interaction fixes - check-state, code example auto-check, faster simple tasks -->
 <!-- 0.15.1: in-UI version update check + one-click update -->
 <!-- 0.15.0: scheduled tasks, web.open_page, chat preference learning, progress dashboard, onboarding -->

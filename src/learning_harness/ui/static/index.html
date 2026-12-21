@@ -210,7 +210,7 @@ white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
       <div id="check-row">
         <textarea id="checkText" rows="1"
           placeholder="怎么检查做对了？直接写就行，可留空。例如：文件 notes/todo.md 存在，里面包含「买牛奶」"></textarea>
-        <div class="meta">留空也可以，只是没法核实它真做对了，它也不会从这次任务学习。</div>
+        <div class="meta">留空也可以，照常能用；填了能自动判定的标准，它做完会自己核对并学习。例如「用编程例子实际计算」。</div>
       </div>
       <div class="composer-bar">
         <button class="chip" id="checkChip" onclick="toggleCheck()">✓ 怎么检查做对了（可选）</button>
@@ -397,11 +397,13 @@ const STATUS_ZH = {active:'正在用', monitored:'先试用看看', rejected:'�
   validation_failed:'没通过检查', pending_review:'等你确认', retired:'已不用了',
   merged_support:'和以前的经验合并了', approved:'已确认', superseded:'已被新经验替代'};
 function resultHtml(out){
+  // 未自动验证只说一次、说人话: 区分没填标准 / 填了但没法自动判定
   const outcome = out.passed === true ? '<span class="tag ok">✓ 检查通过，真的做对了</span>'
     : out.passed === false ? '<span class="tag bad">✗ 检查没通过</span>'
-    : '<span class="tag">没法核实（没填检查标准）</span>';
+    : '<span class="tag">已完成，未自动验证</span>';
   let html = outcome;
-  if(out.latency_ms) html += '<span class="tag">用了 ' + (out.latency_ms/1000).toFixed(1) + ' 秒</span>';
+  const totalMs = (out.timing_ms && out.timing_ms.total_ms) || out.latency_ms;
+  if(totalMs) html += '<span class="tag">用了 ' + (totalMs/1000).toFixed(1) + ' 秒</span>';
   const usedTitles = (out.memory_used || []).map(u => u.title).filter(Boolean);
   if(usedTitles.length)
     html += '<details class="check-line"><summary>它用到了学到的东西（' + usedTitles.length +
@@ -410,8 +412,8 @@ function resultHtml(out){
     html += '<span class="tag">用上了以前的 ' + out.memory_injected.length + ' 条经验</span>';
   (out.check_understood || []).forEach(c =>
     html += '<div class="check-line">我这样检查：' + esc(c) + '</div>');
-  (out.check_undecidable || []).forEach(c =>
-    html += '<div class="check-line">这条没法自动检查，就不算数了：「' + esc(c) + '」</div>');
+  if((out.check_undecidable || []).length && out.check_hint)
+    html += '<div class="check-line">' + esc(out.check_hint) + '</div>';
   (out.checks || []).forEach(c =>
     html += '<div class="check-line">' + (c.passed ? '✓' : '✗') + ' ' + esc(c.detail) + '</div>');
   html += '<div style="margin-top:8px;white-space:pre-wrap">' + esc(out.reply || out.question || '做完了。') + '</div>';
@@ -426,13 +428,12 @@ function resultHtml(out){
   if(out.status === 'waiting_user')
     html += '<div class="check-line">它在等你回答，直接在下面回复就行。</div>';
   const refl = out.reflection || {};
-  const props = refl.proposals || [];
-  if(!props.length && refl.reason_label && out.status === 'error')
-    html += '<div class="check-line">这次没学到东西：' + esc(refl.reason_label) + '。</div>';
+  // 只展示真正学到的; 被丢掉/没通过的候选不在聊天里刷屏, 学习情况页可查
+  const props = (refl.proposals || []).filter(p =>
+    ['monitored','active','pending_review','merged_support'].includes(p.status));
   if(props.length){
-    const tag = {monitored:'先试用看看', rejected:'不靠谱，已丢掉',
-      validation_failed:'没通过检查', pending_review:'等你确认',
-      merged_support:'和以前的经验合并了'};
+    const tag = {monitored:'先试用看看', active:'正在用',
+      pending_review:'等你确认', merged_support:'和以前的经验合并了'};
     html += '<div class="check-line" style="margin-top:8px">这次它学到：</div>';
     props.forEach(p => html += '<div class="check-line">· ' + esc(zhTitle(p.title)) +
       '（' + esc(tag[p.status] || p.status) + '）</div>');
@@ -465,6 +466,10 @@ async function openSession(sid){
       if(m.role === 'user') addMsg('user', esc(m.content));
       else addMsg('assistant', resultHtml({passed: (m.meta || {}).passed,
         reply: m.content,
+        check_state: (m.meta || {}).check_state,
+        check_hint: (m.meta || {}).check_hint,
+        check_undecidable: (m.meta || {}).check_state === 'undecidable' ? [''] : [],
+        timing_ms: (m.meta || {}).timing_ms,
         artifacts: (m.meta || {}).artifacts || [],
         memory_used: ((m.meta || {}).memory_used || []).map(t => ({title: t}))}));
     });

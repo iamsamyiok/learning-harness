@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import uuid
 
 from .. import __version__
 from .logsys import log_event
@@ -96,10 +97,11 @@ def _copy_with_retry(src: str, dst: str, attempts: int = 10) -> None:
 def _backup_before_update(home_dir: str, data_dir: str,
                           config_path: str | None) -> str:
     """备份配置与数据目录关键文件(config/keys/数据库/schedules)。"""
-    # 微秒+pid 保证同秒多次备份不撞同一目录(Windows 上并发写同目录易锁冲突)
+    # uuid+pid 保证同秒多次备份不撞同一目录: Windows 系统时钟分辨率粗
+    # (约 15ms 一跳), time_ns 取微秒段同 tick 内完全相同, 不能靠它唯一化
     stamp = time.strftime("%Y%m%d-%H%M%S")
     dest = os.path.join(home_dir, "backups",
-                        f"pre-update-{stamp}-{os.getpid()}-{time.time_ns() % 1000000:06d}")
+                        f"pre-update-{stamp}-{os.getpid()}-{uuid.uuid4().hex[:8]}")
     os.makedirs(dest, exist_ok=True)
     candidates = []
     if config_path:
