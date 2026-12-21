@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "learning-harness",
-  "version": "0.18.2"
+  "version": "0.18.5"
  },
  "paths": {
   "/": {
@@ -2815,6 +2815,50 @@
        }
       ],
       "title": "Embedding Api Key"
+     },
+     "tavily_api_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tavily Api Key"
+     },
+     "exa_api_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Exa Api Key"
+     },
+     "brave_api_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Brave Api Key"
+     },
+     "jina_api_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Jina Api Key"
      },
      "language": {
       "anyOf": [

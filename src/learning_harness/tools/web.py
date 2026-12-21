@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 """web — 网络工具面: web.fetch / web.open_page(只读打开页面) + web.search(无 Key 联网搜索)。
 
-联网方案(借 Agent Reach 思想, 不借代码/不装其脚手架): 无需 API Key 即可用——
-搜索走 Bing(国内可达) → DuckDuckGo 兜底, 有 Tavily/Exa 免费 key 时优先;
-读页直连失败(403/429/5xx/JS 空壳)时降级 Jina Reader(r.jina.ai, 无 key 把
-任意 URL 转干净文本)。全部失败时人话说明, 不编造结果。
+联网方案(借 Agent Reach 思想, 不借代码/不装其脚手架): 渠道可插拔、失败换源。
+搜索: 有 Key 时 Tavily → Exa → Brave → Jina Search(设置页填 Key 即用, 都有
+免费额度); 无 Key 走 Bing(国内可达) → Exa 免 Key MCP → DuckDuckGo。
+读页直连失败/超时/403/JS 空壳时降级 Jina Reader(r.jina.ai, 无 key 可用,
+填 JINA_API_KEY 额度更高)。可靠性纪律(2026-12-21 实测教训: 单页超时
+120 秒拖垮整任务): 搜索与读页各有 15 秒总预算, 单渠道短超时快速失败换
+下一个, 绝不单工具拖死任务; 全部失败人话说明, 不编造结果。
 
 安全架构(与 shell.run 同一哲学):
 - web.fetch / web.open_page 只允许 http/https; **SSRF 硬闸**: 目标主机的所有解析 IP
@@ -26,6 +29,8 @@ import os
 import re
 import socket
 import ssl
+import threading
+import time
 from urllib.parse import quote, unquote, urljoin, urlparse
 
 import httpx
@@ -41,6 +46,28 @@ SEARCH_MAX = 10
 OPEN_DEFAULT_LINKS = 30
 OPEN_MAX_LINKS = 100
 SUMMARY_MAX_CHARS = 500
+# 联网总预算: 单次搜索/读页最多 15 秒, 渠道之间分这块预算, 快速失败换源
+SEARCH_BUDGET_S = 15.0
+OPEN_BUDGET_S = 15.0
+CHANNEL_TIMEOUT_S = 8.0     # 单渠道上限(有 Key 的 API 通常 1-3 秒)
+SEARCH_CACHE_TTL_S = 600.0  # 同一查询 10 分钟内不重复联网
+
+
+class _Deadline:
+    """一块总时间预算: remaining() 给下一个渠道能用的秒数。"""
+
+    def __init__(self, budget_s: float):
+        self.end = time.monotonic() + budget_s
+        self.budget_s = budget_s
+
+    def remaining(self) -> float:
+        return max(0.0, self.end - time.monotonic())
+
+    def slice(self, cap: float = CHANNEL_TIMEOUT_S) -> float:
+        return max(0.0, min(cap, self.remaining()))
+
+    def expired(self) -> bool:
+        return self.remaining() <= 0.3
 
 # 只读边界的人话说明: 模型和用户都看得懂, 不用猜工具会不会去登录/提交
 READ_ONLY_NOTE = "只读打开: 我只看了这个页面, 不会点击、填表、登录或提交任何东西。"
@@ -50,7 +77,7 @@ LOGIN_NOTE = ("这个页面看起来需要登录或要填表。我不会替你�
 _SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv"}
 
 
-def _http_client(timeout: int = 30, headers: dict | None = None,
+def _http_client(timeout: float = 15, headers: dict | None = None,
                  follow_redirects: bool = False) -> httpx.Client:
     """构造 httpx 客户端: 代理只取 *_PROXY 显式传入。
 
@@ -62,7 +89,10 @@ def _http_client(timeout: int = 30, headers: dict | None = None,
                   ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy",
                    "HTTP_PROXY", "http_proxy") if os.environ.get(k)), None)
     # 用系统证书库: 企业/代理环境装的根证书 certifi 不认, 会误报证书错误
-    kw = {"timeout": timeout, "follow_redirects": follow_redirects,
+    t = max(0.5, float(timeout))
+    kw = {"timeout": httpx.Timeout(connect=min(3.0, t), read=t,
+                                   write=min(3.0, t), pool=min(3.0, t)),
+          "follow_redirects": follow_redirects,
           "trust_env": False, "verify": ssl.create_default_context()}
     if headers:
         kw["headers"] = headers
@@ -126,7 +156,7 @@ def _strip_tags(s: str) -> str:
     return _html.unescape(re.sub(r"(?s)<[^>]+>", "", s)).strip()
 
 
-def _get_public(url: str) -> dict:
+def _get_public(url: str, deadline: _Deadline | None = None) -> dict:
     """只读 GET 一个公网 URL, 重定向逐跳过 SSRF 闸。fetch/open_page 共用。
 
     返回 {status, url(最终地址), content_type, text}; 重定向异常时 status 为
@@ -135,33 +165,43 @@ def _get_public(url: str) -> dict:
     _assert_public_url(url)
     headers = {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.5"}
     current = url
-    with _http_client(timeout=30, headers=headers) as client:
-        for hop in range(MAX_REDIRECTS + 1):
+    deadline = deadline or _Deadline(OPEN_BUDGET_S)
+    for hop in range(MAX_REDIRECTS + 1):
+        if deadline.expired():
+            raise ToolError(f"打开网页超时({deadline.budget_s:.0f} 秒预算用完), 已快速放弃这个来源")
+        with _http_client(timeout=deadline.slice(), headers=headers) as client:
             resp = client.get(current)
-            if resp.status_code in (301, 302, 303, 307, 308):
-                loc = resp.headers.get("location", "")
-                if not loc:
-                    return {"status": resp.status_code, "url": current, "content_type": "",
-                            "text": "", "error": "no_location"}
-                current = urljoin(current, loc)
-                _assert_public_url(current)          # 每一跳重新过 SSRF 闸
-                continue
-            return {"status": resp.status_code, "url": str(resp.url),
-                    "content_type": resp.headers.get("content-type", ""),
-                    "text": resp.text, "error": ""}
-        return {"status": resp.status_code, "url": current, "content_type": "",
-                "text": "", "error": "too_many_redirects"}
+        if resp.status_code in (301, 302, 303, 307, 308):
+            loc = resp.headers.get("location", "")
+            if not loc:
+                return {"status": resp.status_code, "url": current, "content_type": "",
+                        "text": "", "error": "no_location"}
+            current = urljoin(current, loc)
+            _assert_public_url(current)          # 每一跳重新过 SSRF 闸
+            continue
+        return {"status": resp.status_code, "url": str(resp.url),
+                "content_type": resp.headers.get("content-type", ""),
+                "text": resp.text, "error": ""}
+    return {"status": resp.status_code, "url": current, "content_type": "",
+            "text": "", "error": "too_many_redirects"}
 
 
 def _is_html(page: dict) -> bool:
     return "html" in page["content_type"] or "<html" in page["text"][:600].lower()
 
 
-def _jina_read(url: str) -> str:
-    """Jina Reader 降级读页(借 Agent Reach: r.jina.ai 无 key 转干净文本)。
-    原 URL 先过 SSRF 闸; 返回正文文本, 失败抛 ToolError 由调用方人话降级。"""
+def _jina_read(url: str, deadline: _Deadline | None = None) -> str:
+    """Jina Reader 降级读页(借 Agent Reach: r.jina.ai 无 key 转干净文本,
+    填 JINA_API_KEY 后限额更高)。原 URL 先过 SSRF 闸; 失败抛 ToolError。"""
     _assert_public_url(url)
-    with _http_client(timeout=30, headers={"User-Agent": UA},
+    deadline = deadline or _Deadline(OPEN_BUDGET_S)
+    if deadline.expired():
+        raise ToolError("读页预算用完, Jina Reader 没来得及试")
+    headers = {"User-Agent": UA, "X-Return-Format": "markdown"}
+    key = os.environ.get("JINA_API_KEY", "")
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    with _http_client(timeout=deadline.slice(10.0), headers=headers,
                       follow_redirects=True) as client:
         resp = client.get("https://r.jina.ai/" + url)
     if resp.status_code != 200 or len(resp.text.strip()) < 40:
@@ -177,6 +217,56 @@ def _needs_reader_fallback(page: dict, body: str) -> bool:
             and page["text"].lower().count("<script") >= 3)
 
 
+
+def _parse_feed(text: str, max_items: int = 20) -> str:
+    """RSS/Atom 订阅源 → 条目清单(标题/时间/链接)。新闻类任务模型常打开
+    Google News RSS, 原始 XML 又长又难读; 解析后直接可用。非订阅源返回空。"""
+    head = text[:2000].lower()
+    if "<rss" not in head and "<feed" not in head and "<rdf" not in head:
+        return ""
+    items = re.findall(r"(?is)<(?:item|entry)\b[^>]*>(.*?)</(?:item|entry)>", text)
+    if not items:
+        return ""
+    out = []
+    for it in items[:max_items]:
+        def _tag(name):
+            m = re.search(rf"(?is)<{name}\b[^>]*>(.*?)</{name}>", it)
+            if not m:
+                return ""
+            v = re.sub(r"(?s)<!\[CDATA\[(.*?)\]\]>", r"\1", m.group(1))
+            return _strip_tags(v)
+        title, link = _tag("title"), _tag("link")
+        if not link:
+            m = re.search(r"""(?is)<link\b[^>]*href\s*=\s*["']([^"']+)["']""", it)
+            link = _html.unescape(m.group(1)) if m else ""
+        when = _tag("pubDate") or _tag("published") or _tag("updated")
+        desc = _tag("description") or _tag("summary")
+        if not title and not link:
+            continue
+        line = f"- {title[:140]}"
+        if when:
+            line += f" ({when[:40]})"
+        if link:
+            line += f"\n  来源: {link}"
+        if desc:
+            line += f"\n  {desc[:200]}"
+        out.append(line)
+    return "\n".join(out)
+
+
+def _is_ssrf_error(exc: Exception) -> bool:
+    return any(k in str(exc) for k in ("SSRF", "非公网", "回环", "只允许 http"))
+
+
+def _open_failure_text(tool: str, url: str, exc: Exception, elapsed_s: float) -> str:
+    """读页全渠道失败: 人话 + 明确下一步, 让模型换源/用搜索摘要, 不重试同一网址。"""
+    reason = str(exc)[:120] or type(exc).__name__
+    return (f"[{tool}] 这个网页没打开({elapsed_s:.0f} 秒内已快速放弃, 不再等): {url}\n"
+            f"原因: {reason}\n"
+            "不要再重试这个网址。改用搜索结果里的摘要和来源作答, "
+            "或打开另一个来源; 都不够就如实告诉用户这个来源没打开。\n"
+            + READ_ONLY_NOTE)
+
 @tool("web.fetch",
       "只读抓取一个公网页面并返回正文文本(HTML 已提取, 截断到 max_chars)。只允许 http/https "
       "公网地址; 重定向逐跳校验; 不点击、不填表、不登录; 每次访问入审计时间线。"
@@ -186,18 +276,35 @@ def _needs_reader_fallback(page: dict, body: str) -> bool:
 def fetch(workspace_root: str, args: dict) -> str:
     url = str(args["url"]).strip()
     max_chars = max(200, min(int(args.get("max_chars", FETCH_DEFAULT_CHARS)), FETCH_MAX_CHARS))
-    page = _get_public(url)
+    _assert_public_url(url)               # SSRF 违规直接抛, 不降级
+    deadline = _Deadline(OPEN_BUDGET_S)
+    started = time.monotonic()
+    try:
+        page = _get_public(url, deadline)
+    except Exception as exc:
+        if _is_ssrf_error(exc):
+            raise
+        try:
+            text = _jina_read(url, deadline)
+            return (f"[web.fetch] 已打开 · {url}\n(直连没读到, "
+                    f"经 Jina Reader 读取)\n" + _clip(text, max_chars))
+        except Exception:
+            return _open_failure_text("web.fetch", url, exc,
+                                      time.monotonic() - started)
     if page["error"] == "no_location":
         return f"[web.fetch] HTTP {page['status']} 重定向但无 Location 头: {page['url']}"
     if page["error"] == "too_many_redirects":
         return f"[web.fetch] 重定向超过 {MAX_REDIRECTS} 跳, 已停止"
+    feed = _parse_feed(page["text"]) if page["status"] == 200 else ""
+    if feed:
+        return f"[web.fetch] 已打开订阅源 · {page['url']}\n" + _clip(feed, max_chars)
     if _is_html(page):
         title, body = _extract(page["text"])
     else:
         title, body = "", page["text"]
     if _needs_reader_fallback(page, body):
         try:
-            text = _jina_read(url)
+            text = _jina_read(url, deadline)
             return (f"[web.fetch] 已打开 · {url}\n(直连没读到正文, "
                     f"经 Jina Reader 读取)\n" + _clip(text, max_chars))
         except Exception:
@@ -311,7 +418,24 @@ def open_page(workspace_root: str, args: dict) -> str:
     url = str(args["url"]).strip()
     max_chars = max(200, min(int(args.get("max_chars", FETCH_DEFAULT_CHARS)), FETCH_MAX_CHARS))
     max_links = max(0, min(int(args.get("max_links", OPEN_DEFAULT_LINKS)), OPEN_MAX_LINKS))
-    page = _get_public(url)
+    _assert_public_url(url)               # SSRF 违规直接抛, 不降级
+    deadline = _Deadline(OPEN_BUDGET_S)
+    started = time.monotonic()
+    try:
+        page = _get_public(url, deadline)
+    except Exception as exc:
+        if _is_ssrf_error(exc):
+            raise
+        try:
+            text = _jina_read(url, deadline)
+            title_m = re.search(r"(?m)^Title:\s*(.+)$", text)
+            return ("[web.open_page] 已打开 · " + url + "\n"
+                    + (f"标题: {title_m.group(1).strip()[:200]}\n" if title_m else "")
+                    + "(直连没读到, 经 Jina Reader 读取)\n正文:\n"
+                    + _clip(text, max_chars) + "\n" + READ_ONLY_NOTE)
+        except Exception:
+            return _open_failure_text("web.open_page", url, exc,
+                                      time.monotonic() - started)
     if page["error"] == "no_location":
         return (f"[web.open_page] 页面没打开: 网站让你跳转(HTTP {page['status']})"
                 f"却没说跳到哪。地址: {page['url']}\n{READ_ONLY_NOTE}")
@@ -321,7 +445,7 @@ def open_page(workspace_root: str, args: dict) -> str:
     _body0 = _extract(page["text"])[1] if _is_html(page) else page["text"]
     if _needs_reader_fallback(page, _body0):
         try:
-            text = _jina_read(url)
+            text = _jina_read(url, deadline)
             title_m = re.search(r"(?m)^Title:\s*(.+)$", text)
             return ("[web.open_page] 已打开 · " + url + "\n"
                     + (f"标题: {title_m.group(1).strip()[:200]}\n" if title_m else "")
@@ -336,6 +460,10 @@ def open_page(workspace_root: str, args: dict) -> str:
         return (f"[web.open_page] HTTP {page['status']} · {page['url']}\n{hint}\n"
                 + (page["text"][:800] if page["text"] else "(无响应体)")
                 + f"\n{note}")
+    feed = _parse_feed(page["text"]) if page["status"] == 200 else ""
+    if feed:
+        return ("[web.open_page] 已打开订阅源 · " + page["url"] + "\n"
+                + _clip(feed, max_chars) + "\n" + READ_ONLY_NOTE)
     if _is_html(page):
         title, body = _extract(page["text"])
         summary = _meta_description(page["text"])[:SUMMARY_MAX_CHARS] or _summarize(body)
@@ -372,11 +500,11 @@ def _clip(text: str, limit: int) -> str:
 
 # ── 搜索: 无 Key 链 bing → duckduckgo; 有 tavily/exa 免费 key 时优先 ──
 
-def _search_tavily(query: str, n: int) -> list[dict]:
+def _search_tavily(query: str, n: int, timeout_s: float = CHANNEL_TIMEOUT_S) -> list[dict]:
     key = os.environ.get("TAVILY_API_KEY", "")
     if not key:
         raise ToolError("TAVILY_API_KEY 未设置")
-    with _http_client(timeout=30) as client:
+    with _http_client(timeout=timeout_s) as client:
         resp = client.post("https://api.tavily.com/search",
                            json={"api_key": key, "query": query, "max_results": n},
                            headers={"User-Agent": UA})
@@ -388,11 +516,11 @@ def _search_tavily(query: str, n: int) -> list[dict]:
     return out
 
 
-def _search_exa(query: str, n: int) -> list[dict]:
+def _search_exa(query: str, n: int, timeout_s: float = CHANNEL_TIMEOUT_S) -> list[dict]:
     key = os.environ.get("EXA_API_KEY", "")
     if not key:
         raise ToolError("EXA_API_KEY 未设置")
-    with _http_client(timeout=30) as client:
+    with _http_client(timeout=timeout_s) as client:
         resp = client.post("https://api.exa.ai/search",
                            json={"query": query, "numResults": n},
                            headers={"x-api-key": key, "User-Agent": UA})
@@ -400,7 +528,7 @@ def _search_exa(query: str, n: int) -> list[dict]:
     out = []
     for r in resp.json().get("results", [])[:n]:
         out.append({"title": r.get("title", ""), "url": r.get("url", ""),
-                    "snippet": (r.get("text") or "")[:300]})
+                    "snippet": (r.get("text") or " ".join(r.get("highlights") or []))[:300]})
     return out
 
 
@@ -434,12 +562,13 @@ def _parse_bing(html_text: str, n: int) -> list[dict]:
     return out
 
 
-def _search_bing(query: str, n: int) -> list[dict]:
+def _search_bing(query: str, n: int, timeout_s: float = CHANNEL_TIMEOUT_S) -> list[dict]:
     """Bing 网页搜索: 无需 Key, 国内可达(cn.bing.com 优先, 国际版兜底)。"""
     errors = []
+    per_host = max(2.0, timeout_s / 2)
     for host in ("https://cn.bing.com", "https://www.bing.com"):
         try:
-            with _http_client(timeout=20, headers={"User-Agent": UA},
+            with _http_client(timeout=per_host, headers={"User-Agent": UA},
                               follow_redirects=True) as client:
                 resp = client.get(host + "/search",
                                   params={"q": query, "setlang": "zh-CN"})
@@ -453,8 +582,8 @@ def _search_bing(query: str, n: int) -> list[dict]:
     raise ToolError("; ".join(errors))
 
 
-def _search_ddg(query: str, n: int) -> list[dict]:
-    with _http_client(timeout=20, headers={"User-Agent": UA},
+def _search_ddg(query: str, n: int, timeout_s: float = CHANNEL_TIMEOUT_S) -> list[dict]:
+    with _http_client(timeout=timeout_s, headers={"User-Agent": UA},
                       follow_redirects=True) as client:
         resp = client.post("https://html.duckduckgo.com/html/", data={"q": query})
     resp.raise_for_status()
@@ -477,35 +606,155 @@ def _search_ddg(query: str, n: int) -> list[dict]:
     return out
 
 
-def _search_chain(query: str, n: int) -> tuple[str, list[dict]]:
-    errors = []
-    for provider in ("tavily", "exa"):                 # 有免费 key 时优先
-        if os.environ.get(provider.upper() + "_API_KEY"):
+
+def _search_brave(query: str, n: int, timeout_s: float = CHANNEL_TIMEOUT_S) -> list[dict]:
+    """Brave Search API: 独立索引, 每月免费额度(需绑卡), 设置页填 BRAVE_API_KEY。"""
+    key = os.environ.get("BRAVE_API_KEY", "")
+    if not key:
+        raise ToolError("BRAVE_API_KEY 未设置")
+    with _http_client(timeout=timeout_s,
+                      headers={"User-Agent": UA, "Accept": "application/json",
+                               "X-Subscription-Token": key}) as client:
+        resp = client.get("https://api.search.brave.com/res/v1/web/search",
+                          params={"q": query, "count": n})
+    resp.raise_for_status()
+    out = []
+    for r in ((resp.json().get("web") or {}).get("results") or [])[:n]:
+        out.append({"title": _strip_tags(r.get("title", "")),
+                    "url": r.get("url", ""),
+                    "snippet": _strip_tags(r.get("description", ""))[:300]})
+    return out
+
+
+def _search_jina(query: str, n: int, timeout_s: float = CHANNEL_TIMEOUT_S) -> list[dict]:
+    """Jina Search(s.jina.ai): 搜索+正文一步到位, 新 Key 送免费 token。"""
+    key = os.environ.get("JINA_API_KEY", "")
+    if not key:
+        raise ToolError("JINA_API_KEY 未设置")
+    with _http_client(timeout=timeout_s,
+                      headers={"User-Agent": UA, "Accept": "application/json",
+                               "Authorization": f"Bearer {key}"}) as client:
+        resp = client.get("https://s.jina.ai/", params={"q": query})
+    resp.raise_for_status()
+    out = []
+    for r in (resp.json().get("data") or [])[:n]:
+        out.append({"title": r.get("title", ""), "url": r.get("url", ""),
+                    "snippet": (r.get("description") or r.get("content") or "")[:300]})
+    return out
+
+
+def _search_exa_mcp(query: str, n: int, timeout_s: float = CHANNEL_TIMEOUT_S) -> list[dict]:
+    """Exa 免 Key MCP(Agent Reach 同款渠道): 无需注册即可语义搜索,
+    有速率限制且部分网络不可达, 只作无 Key 兜底, 短超时快速失败。"""
+    import json as _json
+    payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+               "params": {"name": "web_search_exa",
+                          "arguments": {"query": query, "numResults": n}}}
+    with _http_client(timeout=timeout_s,
+                      headers={"User-Agent": UA, "Content-Type": "application/json",
+                               "Accept": "application/json, text/event-stream"}) as client:
+        resp = client.post("https://mcp.exa.ai/mcp", json=payload)
+    resp.raise_for_status()
+    text = resp.text
+    # 响应可能是 JSON 或 SSE(data: {...}); 统一抽出文本块再解析 Title/URL 行
+    chunks = []
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("data:"):
+            line = line[5:].strip()
+        if line.startswith("{"):
             try:
-                results = ({"tavily": _search_tavily, "exa": _search_exa}[provider])(query, n)
-                if results:
-                    return provider, results
-                errors.append(f"{provider}: 0 结果")
-            except Exception as e:
-                errors.append(f"{provider}: {str(e)[:80]}")
-    for provider, fn in (("bing", _search_bing), ("duckduckgo", _search_ddg)):
-        try:                                           # 无 Key 链, 空结果也降级
-            results = fn(query, n)
+                obj = _json.loads(line)
+            except ValueError:
+                continue
+            for item in ((obj.get("result") or {}).get("content") or []):
+                if isinstance(item, dict) and item.get("text"):
+                    chunks.append(item["text"])
+    blob = "\n".join(chunks) or text
+    out = []
+    for m in re.finditer(r"(?im)^Title:\s*(.+?)\s*$.*?^URL:\s*(https?://\S+)",
+                         blob, re.S):
+        out.append({"title": m.group(1).strip()[:160], "url": m.group(2).strip(),
+                    "snippet": ""})
+        if len(out) >= n:
+            break
+    if not out:
+        raise ToolError("Exa 免 Key 渠道没返回可解析结果")
+    return out
+
+
+# 联网渠道清单(设置页/doctor 人话说明): key_env 空=无需 Key
+WEB_CHANNELS = [
+    {"id": "tavily", "label": "Tavily 搜索", "key_env": "TAVILY_API_KEY",
+     "apply": "tavily.com 注册", "free": "每月 1000 次免费, 不用绑卡(推荐先填这个)"},
+    {"id": "exa", "label": "Exa 搜索", "key_env": "EXA_API_KEY",
+     "apply": "exa.ai 注册", "free": "每月约 10 美元免费额度, 不用绑卡"},
+    {"id": "brave", "label": "Brave 搜索", "key_env": "BRAVE_API_KEY",
+     "apply": "brave.com/search/api 注册", "free": "每月约 5 美元免费额度(需绑卡)"},
+    {"id": "jina", "label": "Jina 搜索+读页", "key_env": "JINA_API_KEY",
+     "apply": "jina.ai/reader 注册", "free": "新 Key 送免费额度; 不填也能读网页, 只是限速"},
+    {"id": "bing", "label": "Bing 搜索", "key_env": "",
+     "apply": "", "free": "无需 Key, 国内可达(默认渠道)"},
+    {"id": "exa_mcp", "label": "Exa 免 Key 搜索", "key_env": "",
+     "apply": "", "free": "无需 Key, 有速率限制(兜底)"},
+    {"id": "duckduckgo", "label": "DuckDuckGo 搜索", "key_env": "",
+     "apply": "", "free": "无需 Key(兜底)"},
+]
+
+
+def web_channels() -> list[dict]:
+    """各联网渠道配置状态(只报填没填, 永不回显 Key)。"""
+    return [{**c, "configured": bool(os.environ.get(c["key_env"])) if c["key_env"] else True}
+            for c in WEB_CHANNELS]
+
+_SEARCH_CACHE: dict = {}
+_SEARCH_CACHE_LOCK = threading.Lock()
+
+
+def _search_chain(query: str, n: int) -> tuple[str, list[dict]]:
+    """渠道链: 有 Key 的可靠 API 优先 → 无 Key 链; 每渠道分总预算一小块,
+    失败/超时立刻换下一个(等于自动换渠道重试), 总时长封顶 15 秒。"""
+    keyed = [("tavily", _search_tavily, "TAVILY_API_KEY"),
+             ("exa", _search_exa, "EXA_API_KEY"),
+             ("brave", _search_brave, "BRAVE_API_KEY"),
+             ("jina", _search_jina, "JINA_API_KEY")]
+    present = tuple(env for _id, _fn, env in keyed if os.environ.get(env))
+    cache_key = (query.lower(), n, present)
+    with _SEARCH_CACHE_LOCK:
+        hit = _SEARCH_CACHE.get(cache_key)
+        if hit and time.monotonic() - hit[0] < SEARCH_CACHE_TTL_S:
+            return hit[1], [dict(r) for r in hit[2]]
+    deadline = _Deadline(SEARCH_BUDGET_S)
+    errors = []
+    chain = [(pid, fn) for pid, fn, env in keyed if os.environ.get(env)]
+    chain += [("bing", _search_bing), ("exa_mcp", _search_exa_mcp),
+              ("duckduckgo", _search_ddg)]
+    for provider, fn in chain:
+        if deadline.expired():
+            errors.append("总预算用完")
+            break
+        try:
+            results = fn(query, n, deadline.slice())
             if results:
+                with _SEARCH_CACHE_LOCK:
+                    _SEARCH_CACHE[cache_key] = (time.monotonic(), provider,
+                                                [dict(r) for r in results])
                 return provider, results
             errors.append(f"{provider}: 0 结果")
         except Exception as e:
-            errors.append(f"{provider}: {str(e)[:80]}")
+            errors.append(f"{provider}: {str(e)[:60]}")
     raise ToolError("联网搜索这次没成功(各渠道都不可达: " + "; ".join(errors) +
                     ")。请如实告诉用户没查到, 不要凭记忆编造最新信息; "
-                    "可以换个说法重试, 或请用户检查网络/代理。")
+                    "可以在设置里填一个免费搜索 Key(Tavily/Exa)让联网更稳, "
+                    "或请用户检查网络/代理。")
 
 
 @tool("web.search",
       "联网搜索(无需 API Key): 查最新信息、新闻、价格、版本、事实核查时用它, "
       "不要凭记忆回答时效性问题。返回标题/URL/摘要; 重要结论再用 web.open_page "
-      "打开来源核对, 回答里标注来源 URL。免费链自动降级"
-      "(有 Tavily/Exa key 时优先 → Bing 无 key → DuckDuckGo 无 key)。",
+      "打开来源核对, 回答里标注来源 URL。渠道自动降级(有 Tavily/Exa/Brave/Jina "
+      "key 时优先 → Bing → Exa 免 key → DuckDuckGo), 单次最多 15 秒。"
+      "搜索结果够回答就立刻作答, 不要换着说法反复搜。",
       args={"query": ("str", True), "max_results": ("int", False)},
       risk="medium", side_effects=False, approval="never", idempotent=True)
 def search(workspace_root: str, args: dict) -> str:
@@ -518,5 +767,6 @@ def search(workspace_root: str, args: dict) -> str:
         out.append(f"   来源: {r['url']}")
         if r["snippet"]:
             out.append(f"   {r['snippet']}")
-    out.append("(引用时标注来源 URL; 重要结论先用 web.open_page 打开核对。)")
+    out.append("(引用时标注来源 URL。结果够回答就立刻作答, 不要再搜; "
+               "重要结论最多打开 1-2 个来源核对, 打开失败就用上面摘要, 别追着重试。)")
     return "\n".join(out)

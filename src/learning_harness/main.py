@@ -297,6 +297,17 @@ def cmd_doctor(args) -> None:
     effective = emb.get("effective_mode") or emb["mode"]
     print(f"  {OK if effective == emb['mode'] else WARN} 记忆检索方式: "
           f"配置 {emb['mode']} / 实际 {effective} ({emb_note})")
+    try:
+        from .tools.web import web_channels
+        _wc = web_channels()
+        _ready = "、".join(c["label"] for c in _wc if c["configured"])
+        _keyed = [c for c in _wc if c["key_env"] and c["configured"]]
+        print(f"  {OK} 联网渠道: {_ready} (失败自动换源, 单次最多 15 秒)")
+        if not _keyed:
+            print("  · 还没填搜索 Key: 无 Key 也能联网(Bing 等); "
+                  "设置页填 Tavily 免费 Key(tavily.com, 每月 1000 次)更稳")
+    except Exception:
+        pass
     workspace = cfg.resolved_workspace()
     try:
         os.makedirs(workspace, exist_ok=True)

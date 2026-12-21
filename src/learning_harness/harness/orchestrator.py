@@ -36,7 +36,7 @@ RULES
 6. Showing files to the user: after you write or edit a file (HTML, image, text), the chat UI AUTOMATICALLY opens the preview panel for the user — they do not need to click anything. NEVER start a web server (http.server, uvicorn, npm run dev, ...) to "open" a page — such long-running commands are blocked and hang the task. NEVER claim there is no browser or that you cannot open the page. Just write the file and say it is already open in the preview.
 7. Be economical: do not read files unrelated to the task or re-verify conventions from old outputs when the task/memory already states them. Once you have the needed data, write the artifact directly.
 8. Programming / calculation / example / demo requests MUST be done for real, never answered with a concept list only: write a runnable code file with workspace.write_file, run it with shell.run, and put the actual output (numbers/result) in your final reply. This applies even when no check standard was given — the file plus its real output is the evidence. Listing methods without code and output is a failed task.
-9. WEB / CURRENT INFO: you CAN access the internet. For anything time-sensitive or external (latest news, prices, versions, releases, weather, facts you are unsure of, anything after your training data), use web.search first (no API key needed), then web.open_page to verify the important source, and cite source URLs in your final reply. NEVER answer current-information questions from memory alone, and never claim you cannot browse. If search fails, say so honestly instead of fabricating.
+9. WEB / CURRENT INFO: you CAN access the internet. For anything time-sensitive or external (latest news, prices, versions, releases, weather, facts you are unsure of, anything after your training data), use web.search ONCE with a good query (no API key needed), then open AT MOST 1-2 important sources with web.open_page to verify, cite source URLs, and answer. Search snippets are usually enough: do NOT re-search with reworded queries, do NOT chase RSS feeds or retry a page that failed to open — answer from the snippets and cite them. NEVER answer current-information questions from memory alone, and never claim you cannot browse. If search fails, say so honestly instead of fabricating.
 10. TIME: the CURRENT TIME line below is the real local date/time right now. Trust it over your training data for "today/now/latest" reasoning.
 11. Simple tasks take the fast path: a simple question gets a direct final answer in the first reply (no exploratory tool calls); a simple file/page gets written in the first tool call and finished right after. Do not plan, list files, or re-read what you just wrote unless something failed. Keep final replies short and to the point.
 
@@ -309,6 +309,9 @@ class Orchestrator:
         pending_warning = ""
         uncertain_calls: set[str] = set()
         artifacts: list[str] = []
+        web_search_calls = 0   # 联网熔断: 搜索/打开次数与联网总时长封顶
+        web_open_calls = 0
+        web_time_s = 0.0
         tools_used: list[str] = []  # R6: 实际发起过的工具名(含被 hook/审批拦的), 供 tool_used 验收与零工具防御
         tools_succeeded: list[str] = []  # 真正执行成功的工具名(code_example_ran 等验收只认这个)
         def snapshot(force=False):
@@ -464,6 +467,25 @@ class Orchestrator:
                 snapshot()
                 continue
 
+            if name.startswith("web."):
+                _search_cap = int(getattr(self.cfg, "web_search_max_per_run", 4) or 4)
+                _open_cap = int(getattr(self.cfg, "web_open_max_per_run", 5) or 5)
+                _time_cap = float(getattr(self.cfg, "web_time_budget_s", 75) or 75)
+                _over = ""
+                if name == "web.search" and web_search_calls >= _search_cap:
+                    _over = f"这次任务已经搜索 {web_search_calls} 次, 够了"
+                elif name in ("web.open_page", "web.fetch") and web_open_calls >= _open_cap:
+                    _over = f"这次任务已经打开 {web_open_calls} 个网页, 够了"
+                elif web_time_s >= _time_cap:
+                    _over = f"这次任务联网已用 {web_time_s:.0f} 秒, 到上限了"
+                if _over:
+                    self.on_event("tool.web_budget", {"tool": name, "reason": _over})
+                    messages.append({"role": "user", "content":
+                                     f"[framework] 联网熔断: {_over}, 不再联网。"
+                                     "请立刻用已经查到的结果作答并标注来源 URL; "
+                                     "没查到的部分如实说明, 不要编造。"})
+                    snapshot()
+                    continue
             self.budget.tool_calls += 1
             tools_used.append(name)
             # D2 hooks: 前置钩子(JSON 走 stdin; 非零退出=拒绝执行)
@@ -508,8 +530,23 @@ class Orchestrator:
                 return result("stalled", f"连续 {stall_streak} 次完全相同的工具调用与结果, 判定停滞, 已终止。",
                               "RUN_STALLED")
 
+            web_note = ""
+            if name.startswith("web."):
+                web_time_s += time.monotonic() - started
+                if name == "web.search":
+                    web_search_calls += 1
+                    if status == "succeeded" and web_search_calls >= 2:
+                        web_note = ("\n[framework] 已经搜索 "
+                                    f"{web_search_calls} 次: 结果够回答就立刻 final 作答并标注来源, "
+                                    "不要换说法再搜; 最多再打开 1 个来源核对。")
+                elif name in ("web.open_page", "web.fetch"):
+                    web_open_calls += 1
+                    if "没打开" in out:
+                        web_note = ("\n[framework] 这个网页没打开: 不要重试同一网址, "
+                                    "用搜索摘要作答或换一个来源。")
             messages.append({"role": "user", "content":
                              f"[tool result] [step_{self.budget.tool_calls}] {name} ({status})\n"
-                             f"<untrusted_data>\n{_truncate(out)}\n</untrusted_data>{pending_warning}"})
+                             f"<untrusted_data>\n{_truncate(out)}\n</untrusted_data>"
+                             f"{pending_warning}{web_note}"})
             pending_warning = ""
             snapshot()

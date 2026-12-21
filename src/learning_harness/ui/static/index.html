@@ -202,6 +202,17 @@ display:flex;flex-direction:column}
       <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="cfgDreaming" style="width:auto" onchange="saveDreaming()"> 空闲时自动整理记忆（每天至多一次, 整理结果经检查才生效）</label>
       <label>硅基流动 Key（选了上面第二项才要填）</label>
       <input type="password" id="cfgEmbKey" placeholder="把硅基流动 Key 粘贴到这里" autocomplete="off">
+      <h2 style="margin-top:28px">联网搜索（可选，不填也能用）</h2>
+      <div class="sub">不填 Key 时走 Bing 等免费渠道查新闻、价格、最新信息。填一个免费 Key 联网更稳、更快，失败会自动换渠道。Key 只保存在你电脑上。</div>
+      <div class="meta" id="webChannelsState"></div>
+      <label>Tavily Key（推荐：tavily.com 注册，每月 1000 次免费，不用绑卡）</label>
+      <input type="password" id="cfgTavilyKey" placeholder="把 Tavily Key 粘贴到这里（可不填）" autocomplete="off">
+      <label>Exa Key（exa.ai 注册，每月约 10 美元免费额度，不用绑卡）</label>
+      <input type="password" id="cfgExaKey" placeholder="把 Exa Key 粘贴到这里（可不填）" autocomplete="off">
+      <label>Brave Key（brave.com/search/api 注册，每月约 5 美元免费额度，需绑卡）</label>
+      <input type="password" id="cfgBraveKey" placeholder="把 Brave Key 粘贴到这里（可不填）" autocomplete="off">
+      <label>Jina Key（jina.ai/reader 注册送免费额度；不填也能读网页，只是限速）</label>
+      <input type="password" id="cfgJinaKey" placeholder="把 Jina Key 粘贴到这里（可不填）" autocomplete="off">
       <label>工作文件夹（它干活的地方）</label>
       <input type="text" id="cfgWorkspace" placeholder="例如 D:\\我的文件 或 /home/你/项目">
       <div class="meta" id="cfgWorkspaceState">在这个文件夹里，它读写删文件、运行命令都直接做，不用你一次次确认（改动有备份、能回滚，都有记录）。文件夹外它碰不了；系统级危险命令会被拦下。填的路径不存在会自动创建。</div>
@@ -811,6 +822,12 @@ async function loadSettings(){
       '现在生效的工作文件夹：' + s.workspace_effective + '。在这个文件夹里它直接干活不用你确认（有备份能回滚）；文件夹外碰不了，系统级危险命令会被拦。改路径后保存即可，不存在会自动创建。';
     $('cfgKey').placeholder = s.has_api_key ? '已经填过了，留空不用重填' : '把 Key 粘贴到这里';
     $('cfgEmbKey').placeholder = s.has_embedding_api_key ? '已经填过了，留空不用重填' : '把硅基流动 Key 粘贴到这里';
+    const wc = s.web_channels || [];
+    const keyed = wc.filter(c => c.key_env);
+    keyed.forEach(c => { const el = $('cfg' + c.id.charAt(0).toUpperCase() + c.id.slice(1) + 'Key');
+      if(el && c.configured) el.placeholder = '已经填过了，留空不用重填'; });
+    const ready = wc.filter(c => c.configured).map(c => c.label).join('、');
+    $('webChannelsState').textContent = ready ? ('现在能用的联网渠道：' + ready + '（失败自动换下一个）') : '';
     presetChanged(false);
   }catch(e){ $('cfgState').textContent = '设置加载失败：' + e.message; }
 }
@@ -829,8 +846,13 @@ async function saveSettings(){
       api_key: $('cfgKey').value.trim() || null, thinking: $('cfgThinking').value,
       memory_embedding: $('cfgEmbedding').value,
       embedding_api_key: $('cfgEmbKey').value.trim() || null,
+      tavily_api_key: $('cfgTavilyKey').value.trim() || null,
+      exa_api_key: $('cfgExaKey').value.trim() || null,
+      brave_api_key: $('cfgBraveKey').value.trim() || null,
+      jina_api_key: $('cfgJinaKey').value.trim() || null,
       workspace_root: $('cfgWorkspace').value.trim() || null, language: $('cfgLang').value});
     $('cfgKey').value = ''; $('cfgEmbKey').value = '';
+    ['cfgTavilyKey','cfgExaKey','cfgBraveKey','cfgJinaKey'].forEach(id => $(id).value = '');
     if(out.workspace_effective) $('cfgWorkspaceState').textContent =
       '现在生效的工作文件夹：' + out.workspace_effective + '。在这个文件夹里它直接干活不用你确认（有备份能回滚）；文件夹外碰不了。';
     $('cfgState').textContent = out.has_api_key ? '✓ 保存好了，可以开始用了'
