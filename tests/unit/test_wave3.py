@@ -69,3 +69,23 @@ def test_bg_poll_reports_finished_promptly(tmp_path):
             break
         time.sleep(0.2)
     assert "已结束" in st and "done-ok" in st
+
+
+def test_bg_poll_survives_locked_log(tmp_path, monkeypatch):
+    """Windows 回归: 后台进程开着 out.log 时读日志 sharing violation
+    (PermissionError), poll 应重试/降级而不是崩。"""
+    import builtins
+    out = run_bg(str(tmp_path), {"command": "echo lock-ok"})
+    jid = out.split("job=")[1].split()[0]
+    real_open = builtins.open
+    calls = {"n": 0}
+
+    def flaky_open(path, *a, **k):
+        if str(path).endswith("out.log") and calls["n"] < 2:
+            calls["n"] += 1
+            raise PermissionError("sharing violation")
+        return real_open(path, *a, **k)
+
+    monkeypatch.setattr(builtins, "open", flaky_open)
+    st = poll(str(tmp_path), {"job": jid, "tail": 500})  # 不崩即可
+    assert "job=" in st

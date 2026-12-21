@@ -103,7 +103,8 @@ def _load(workspace_root: str, jid: str) -> tuple[str, dict]:
     if not os.path.exists(jp):
         raise ToolError(f"job 不存在: {jid}")
     import json as _json
-    return d, _json.load(open(jp, encoding="utf-8"))
+    with open(jp, encoding="utf-8") as f:
+        return d, _json.load(f)
 
 
 @tool("shell.poll",
@@ -120,8 +121,18 @@ def poll(workspace_root: str, args: dict) -> str:
         p = os.path.join(d, name)
         if not os.path.exists(p):
             return ""
-        data = open(p, "rb").read().decode("utf-8", errors="replace")
-        return data[-tail:]
+        # Windows: 后台进程还开着 out.log 写时, 读可能 sharing violation
+        # (PermissionError); 轮询不能因此崩, 短暂重试后返回空等下一轮
+        for attempt in range(5):
+            try:
+                with open(p, "rb") as fh:
+                    data = fh.read().decode("utf-8", errors="replace")
+                return data[-tail:]
+            except PermissionError:
+                time.sleep(0.05 * (attempt + 1))
+            except OSError:
+                return ""
+        return ""
 
     parts = [f"[shell.poll] job={jid} · {'运行中' if running else '已结束'} · "
              f"命令: {meta['command'][:120]}"]
