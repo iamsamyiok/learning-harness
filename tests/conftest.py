@@ -128,6 +128,61 @@ def types(log):
     return [t for t, _ in log]
 
 
+def _gh_escape_data(text: str) -> str:
+    """GitHub Actions workflow command 数据段转义(% 必须先转)。"""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _gh_escape_property(text: str) -> str:
+    """GitHub Actions workflow command 属性段转义(在数据段基础上加 : 与 ,)。"""
+    return _gh_escape_data(text).replace(":", "%3A").replace(",", "%2C")
+
+
+def pytest_runtest_logreport(report):
+    """CI 失败诊断: 把失败测试名打成 GitHub annotation(::error::)。
+
+    背景: PR #36 Windows 3.11 持续失败, 但连接器/公开页只看得到
+    "pytest · windows-latest · Python 3.11 exit code 1", 拿不到失败
+    测试名, 只能盲修。annotation 会出现在 Actions run 公开页的
+    Annotations 区, 无需登录看日志即可定位到具体测试。
+    只在 GitHub Actions 环境输出, 本地跑套件不受污染。
+    """
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    if not report.failed:
+        return
+    # report.longreprtext 首行通常是异常类型+消息; 截断防 annotation 过长
+    detail = ""
+    longrepr = getattr(report, "longreprtext", "") or ""
+    for line in longrepr.splitlines():
+        line = line.strip()
+        if line.startswith("E ") or line.startswith("E\t"):
+            detail = line[1:].strip()
+            break
+    if not detail and longrepr.strip():
+        detail = longrepr.strip().splitlines()[-1].strip()
+    message = f"{report.nodeid} [{report.when}]"
+    if detail:
+        message += f": {detail[:300]}"
+    print(f"::error title={_gh_escape_property('pytest failed: ' + report.nodeid)}"
+          f"::{_gh_escape_data(message)}", flush=True)
+
+
+def pytest_collectreport(report):
+    """收集阶段失败(import 错误等)同样打 annotation, 否则整文件挂掉也看不见名。"""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    if not report.failed:
+        return
+    longrepr = getattr(report, "longreprtext", "") or ""
+    detail = longrepr.strip().splitlines()[-1].strip()[:300] if longrepr.strip() else ""
+    message = f"collect {report.nodeid}"
+    if detail:
+        message += f": {detail}"
+    print(f"::error title={_gh_escape_property('pytest collect failed: ' + report.nodeid)}"
+          f"::{_gh_escape_data(message)}", flush=True)
+
+
 @pytest.fixture(autouse=True)
 def _no_proxy_env(monkeypatch):
     """测试零网络: 清除宿主代理变量, 避免 httpx 解析代理/NO_PROXY 干扰 mock。

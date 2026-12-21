@@ -56,6 +56,47 @@ def test_atomic_write_survives_locked_target(tmp_path, monkeypatch):
     assert not list(tmp_path.glob("*.lh-tmp"))
 
 
+def test_ci_failure_annotation_names_the_test(monkeypatch, capsys):
+    """CI 诊断回归: 失败报告在 GitHub Actions 下打 ::error:: annotation,
+    公开页可见失败测试名; 本地(无 GITHUB_ACTIONS)不输出。"""
+    import types
+
+    import conftest as root_conftest
+
+    report = types.SimpleNamespace(
+        failed=True, nodeid="tests/unit/test_x.py::test_y", when="call",
+        longreprtext="E   assert 1 == 2\ntests/unit/test_x.py:3: AssertionError")
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    root_conftest.pytest_runtest_logreport(report)
+    assert capsys.readouterr().out == ""
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    root_conftest.pytest_runtest_logreport(report)
+    out = capsys.readouterr().out
+    assert out.startswith("::error title=")
+    assert "tests/unit/test_x.py::test_y" in out
+    assert "assert 1 == 2" in out
+    # 通过的报告不打 annotation
+    report.failed = False
+    root_conftest.pytest_runtest_logreport(report)
+    assert capsys.readouterr().out == ""
+
+
+def test_ci_collect_failure_annotation(monkeypatch, capsys):
+    """收集失败(import 错误)同样打 annotation 带文件名。"""
+    import types
+
+    import conftest as root_conftest
+
+    report = types.SimpleNamespace(
+        failed=True, nodeid="tests/unit/test_broken.py",
+        longreprtext="E   ModuleNotFoundError: No module named 'fcntl'")
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    root_conftest.pytest_collectreport(report)
+    out = capsys.readouterr().out
+    assert out.startswith("::error title=")
+    assert "test_broken.py" in out
+
+
 def test_config_save_unique_tmp_no_collision(tmp_path):
     """config 保存走唯一 tmp: 同目录残留旧 .tmp 也不互相覆盖/抢锁。"""
     from learning_harness.core.config import HarnessConfig
@@ -66,3 +107,41 @@ def test_config_save_unique_tmp_no_collision(tmp_path):
     cfg.save(str(tmp_path / "config.json"))   # 连存两次不撞
     assert stale.read_text(encoding="utf-8") == "stale"
     assert not list(tmp_path.glob("*.lh-tmp"))
+
+
+def test_windows_reserved_and_ads_paths_rejected(tmp_path):
+    import pytest
+    from learning_harness.tools.workspace import ToolError, write_file
+    for bad in ("CON.txt", "a.txt:hidden", "notes/COM1", "a.txt."):
+        with pytest.raises(ToolError):
+            write_file(str(tmp_path), {"path": bad, "content": "x"})
+
+
+def test_contract_path_escape_backslash_forms():
+    from learning_harness.governance.contract import _RISK_PATTERNS
+    pat = dict(_RISK_PATTERNS)["path_escape"]
+    for text in (r"读 c:\windows\system32", r"用 ..\..\secret",
+                 r"cat .aws\credentials", "cat ../../secret"):
+        assert pat.search(text), text
+
+
+def test_plain_check_backslash_path():
+    from learning_harness.evaluation.plain_check import parse_check_text
+    out = parse_check_text(r"文件 notes\todo.md 存在")
+    assert out["state"] == "decidable"
+    assert "notes/todo.md" in str(out["acceptance"])
+
+
+def test_mcp_cmd_resolution_windows(monkeypatch):
+    import learning_harness.tools.mcp_client as mc
+    monkeypatch.setattr(mc.shutil, "which", lambda c: r"C:\node\npx.cmd")
+    assert mc._resolve_command("npx", ["-y", "srv"], os_name="nt")[:2] == ["cmd", "/c"]
+    assert mc._resolve_command("npx", [], os_name="posix") == ["npx"]
+
+
+def test_bg_job_id_traversal_rejected(tmp_path):
+    import pytest
+    from learning_harness.tools.bgshell import poll
+    from learning_harness.tools.workspace import ToolError
+    with pytest.raises(ToolError):
+        poll(str(tmp_path), {"job": "../../etc"})

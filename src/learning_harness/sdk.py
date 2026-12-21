@@ -147,6 +147,40 @@ class LearningHarness:
                         "relations": (p.get("validation") or {}).get("relations", [])})
         return out
 
+    def meta_status(self) -> dict:
+        """元策略现状: 现行参数 + 设计档案演进(ALMA 融合, 0.16.0)。"""
+        from .learning.meta_strategy import (DEFAULT_STRATEGY, MetaArchive,
+                                             archive_path)
+        archive = MetaArchive(archive_path(self.data_dir))
+        adopted = archive.last_adopted()
+        return {"strategy": (adopted or {}).get("params") or dict(DEFAULT_STRATEGY),
+                "evolution": archive.evolution()}
+
+    def meta_optimize(self, tasks: list[dict] | None = None,
+                      model_suggestion: dict | None = None) -> dict:
+        """跑一轮元策略闭环: 归因→候选→配对对照→胜出才采纳并入档。
+        无对照胜出不改现行策略; 采纳结果写入档案, 下次构造 SDK 时生效
+        需调用方把 effective 传回检索参数。"""
+        from .core.config import HarnessConfig
+        from .learning.meta_strategy import (MetaArchive, archive_path,
+                                             run_meta_cycle)
+        cfg = HarnessConfig(memory_namespace=self.namespace)
+        adopted = MetaArchive(archive_path(self.data_dir)).last_adopted()
+        if adopted:
+            cfg.memory_strategy = adopted.get("params") or {}
+        result = run_meta_cycle(
+            cfg, self.memory.list_items(), health=self.health(),
+            tasks=tasks, model_suggestion=model_suggestion,
+            archive=MetaArchive(archive_path(self.data_dir)))
+        if result["decision"]["action"] == "adopt":
+            eff = result["effective"]
+            self.retriever.min_relevance = eff["min_relevance"]
+            self.retriever.top_k = eff["top_k"]
+            self.retriever.type_priority_scale = eff["type_priority_scale"]
+            self.retriever.relevance_weight = eff["relevance_weight"]
+            self.retriever.utility_weight = eff["utility_weight"]
+        return result
+
     def health(self) -> dict:
         """学习健康指标(准入率/拒绝原因/晋级回滚/效用分布)。"""
         approvals = []

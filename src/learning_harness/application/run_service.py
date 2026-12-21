@@ -169,9 +169,15 @@ class Harness:
         self.retrieval_logs = RetrievalLogRepo(self.db)
         self.sessions = SessionRepo(self.db)
         self._session_runs: dict[str, str] = {}  # session_id -> 正在跑的 run_id(停止按钮)
+        from ..learning.meta_strategy import strategy_from_config
+        _strategy = strategy_from_config(cfg)
+        self.strategy = _strategy
         self.retriever = Retriever(self.memory, self.retrieval_logs,
-                                   min_relevance=cfg.memory_min_relevance,
-                                   top_k=cfg.memory_top_k,
+                                   min_relevance=_strategy["min_relevance"],
+                                   top_k=_strategy["top_k"],
+                                   type_priority_scale=_strategy["type_priority_scale"],
+                                   relevance_weight=_strategy["relevance_weight"],
+                                   utility_weight=_strategy["utility_weight"],
                                    namespace=getattr(cfg, "memory_namespace", "default"),
                                    embedding_mode=getattr(cfg, "memory_embedding", "hash"),
                                    embedding_model=getattr(cfg, "memory_embedding_model", "BAAI/bge-m3"),
@@ -298,7 +304,7 @@ class Harness:
         if use_memory:
             if not freeze_memory:
                 self.governance.sweep_trial()  # 过期/耗尽的试用记忆先自动退役
-            retrieval = self.retriever.retrieve(goal, task_type, self.cfg.memory_budget_chars,
+            retrieval = self.retriever.retrieve(goal, task_type, self.strategy["budget_chars"],
                                                 run_id=rid, record_usage=not freeze_memory)
             recorder("memory.retrieved", {
                 "injected": [i["id"] for i in retrieval["injected"]],

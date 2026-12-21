@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -22,6 +23,19 @@ from .workspace import tool
 
 _JSON_TYPE = {"string": "str", "number": "number", "integer": "int",
               "boolean": "bool", "array": "list", "object": "dict"}
+
+
+def _resolve_command(command: str, args: list[str],
+                     os_name: str | None = None) -> list[str]:
+    """Windows 上 npx 等是 .cmd 批处理, list 形式无 shell 直接 Popen 会
+    FileNotFoundError/WinError 193。用 shutil.which(认 PATHEXT)解析,
+    .cmd/.bat 用 cmd /c 包装。"""
+    if (os_name or os.name) != "nt":
+        return [command] + args
+    resolved = shutil.which(command) or command
+    if resolved.lower().endswith((".cmd", ".bat")):
+        return ["cmd", "/c", resolved] + args
+    return [resolved] + args
 
 
 class McpConnection:
@@ -33,10 +47,14 @@ class McpConnection:
         self.timeout_s = timeout_s
         env_full = dict(os.environ)
         env_full.update(env or {})
-        self.proc = subprocess.Popen([command] + list(args), stdin=subprocess.PIPE,
+        argv = _resolve_command(command, list(args))
+        popen_kw = {}
+        if os.name == "nt":
+            popen_kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      env=env_full, cwd=cwd, text=True, encoding="utf-8",
-                                     errors="replace", bufsize=1)
+                                     errors="replace", bufsize=1, **popen_kw)
         self._id = 0
         self._lock = threading.Lock()
         self.tools: list[dict] = []

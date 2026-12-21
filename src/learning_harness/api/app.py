@@ -475,6 +475,54 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         return build_dashboard(h.proposals.list(), h.memory.list_items(),
                                approvals, runs_with_tokens(h.db))
 
+    @app.get("/api/meta")
+    def meta_status():
+        """元策略现状: 现行参数 + 策略演进(ALMA 融合)。"""
+        from ..learning.meta_strategy import (MetaArchive, archive_path,
+                                             strategy_from_config)
+        archive = MetaArchive(archive_path(h.data_dir))
+        return {"strategy": strategy_from_config(cfg),
+                "evolution": archive.evolution()}
+
+    @app.post("/api/meta/optimize")
+    def meta_optimize():
+        """优化学习方式: 归因→候选→配对对照→胜出才生效, 全程入档。
+        不执行模型代码, 只小步调参; 无对照胜出不改现行策略。"""
+        from ..learning.meta_strategy import (MetaArchive, archive_path,
+                                             run_meta_cycle)
+        from ..memory.advanced import health_metrics
+        approvals = []
+        for prop in h.proposals.list():
+            approvals.extend(h.approvals.all_for(prop["id"]))
+        for m in h.memory.list_items():
+            approvals.extend(h.approvals.all_for(m["id"]))
+        health = health_metrics(h.proposals.list(), h.memory.list_items(),
+                                approvals)
+        result = run_meta_cycle(
+            cfg, h.memory.list_items(), health=health,
+            archive=MetaArchive(archive_path(h.data_dir)),
+            save_config=lambda c: c.save(getattr(c, "_source_path", None)))
+        if result["decision"]["action"] == "adopt":
+            eff = result["effective"]
+            h.strategy = eff
+            h.retriever.min_relevance = eff["min_relevance"]
+            h.retriever.top_k = eff["top_k"]
+            h.retriever.type_priority_scale = eff["type_priority_scale"]
+            h.retriever.relevance_weight = eff["relevance_weight"]
+            h.retriever.utility_weight = eff["utility_weight"]
+        ev = result["evaluation"] or {}
+        plain = {"adopt": "对照胜出, 新的学习方式已生效",
+                 "rollback": "对照发现变差, 已保留原来的学习方式",
+                 "keep": "这次没有更好的调整, 保持原来的学习方式"}[
+                     result["decision"]["action"]]
+        return {"plain": plain, "decision": result["decision"],
+                "changes": result["candidate"]["changes"],
+                "rationale": result["candidate"]["rationale"],
+                "evaluation": {k: ev.get(k) for k in
+                               ("tasks", "current_hits", "candidate_hits",
+                                "verdict")},
+                "strategy": result["effective"]}
+
     @app.get("/api/onboarding")
     def onboarding():
         from ..onboarding import onboarding_status

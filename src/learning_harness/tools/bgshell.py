@@ -11,7 +11,7 @@ import subprocess
 import time
 import uuid
 
-from .shell import _child_env
+from .shell import _child_env, _translate_python
 
 NL = chr(10)
 from .workspace import ToolError, tool
@@ -48,8 +48,12 @@ def run_bg(workspace_root: str, args: dict) -> str:
             continue
     out_f = open(os.path.join(jd, "out.log"), "wb")
     err_f = open(os.path.join(jd, "err.log"), "wb")
-    proc = subprocess.Popen(command, shell=True, cwd=cwd, env=_child_env(),
-                            stdout=out_f, stderr=err_f)
+    popen_kw = {}
+    if os.name == "nt":
+        popen_kw["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                                     | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    proc = subprocess.Popen(_translate_python(command), shell=True, cwd=cwd, env=_child_env(),
+                            stdout=out_f, stderr=err_f, **popen_kw)
     (out_f).close()
     (err_f).close()
     import json as _json
@@ -104,7 +108,9 @@ def resolve_in_workspace_stub():  # 占位: 下方真实引用
 
 
 def _load(workspace_root: str, jid: str) -> tuple[str, dict]:
-    from .workspace import resolve_in_workspace as _riv
+    import re as _re
+    if not _re.fullmatch(r"\d{6}-[0-9a-f]{12}", str(jid)):
+        raise ToolError(f"job 不存在: {jid}")
     d = os.path.join(_jobs_root(workspace_root), jid)
     jp = os.path.join(d, "job.json")
     if not os.path.exists(jp):

@@ -11,6 +11,7 @@ import ast
 import datetime
 import math
 import os
+import re
 import subprocess
 import time
 import uuid
@@ -19,6 +20,8 @@ from pathlib import Path
 from ..core.fsutil import atomic_write_bytes
 
 TOOLS: dict[str, dict] = {}
+_WIN_RESERVED = ({"CON", "PRN", "AUX", "NUL"}
+                 | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)})
 
 
 class ToolError(Exception):
@@ -102,9 +105,35 @@ def _backup_before_write(workspace_root: str, target: Path, args: dict) -> None:
         args["_backup_note"] = "旧版本备份失败, 这次修改无法回滚"
 
 
+def _walk_files(base: Path):
+    """遍历工作区文件: 目录排序(跨文件系统确定), 跳过符号链接文件/目录
+    (区内链接指向区外时 walk 会照读, 绕过 resolve 的逃逸校验)。"""
+    for r, ds, fs in os.walk(base):
+        ds[:] = sorted(d for d in ds
+                       if d not in (".git", "node_modules", "__pycache__",
+                                    ".venv", "__pypackages__")
+                       and not (Path(r) / d).is_symlink())
+        for f in sorted(fs):
+            p = Path(r) / f
+            if p.is_symlink():
+                continue
+            yield p
+
+
 def resolve_in_workspace(workspace_root: str, rel: str, must_exist: bool = False) -> Path:
     """把相对路径解析到授权工作区内; 拒绝目录穿越、绝对路径越界、符号链接逃逸(TOOL-005)。"""
     root = Path(workspace_root).resolve()
+    # Windows 保留名/ADS/尾随点空格: POSIX 上能建、Windows 上抛错或静默改名,
+    # 两平台统一拒绝, 行为一致且不让隐藏流绕过可见文件
+    for seg in re.split(r"[/\\]", str(rel)):
+        if not seg or seg in (".", ".."):
+            continue
+        if ":" in seg and not re.fullmatch(r"[A-Za-z]:", seg):
+            raise ToolError(f"路径不合法(不能含冒号): {rel}")
+        if seg != seg.rstrip(". "):
+            raise ToolError(f"路径不合法(不能以点或空格结尾): {rel}")
+        if seg.split(".")[0].upper() in _WIN_RESERVED:
+            raise ToolError(f"路径不合法(Windows 保留名): {rel}")
     candidate = Path(rel)
     target = (candidate if candidate.is_absolute() else root / candidate).resolve()
     if target != root and not target.is_relative_to(root):
@@ -121,17 +150,14 @@ def list_files(workspace_root: str, args: dict) -> str:
     base = resolve_in_workspace(workspace_root, args.get("subdir", "."), must_exist=True)
     limit = max(1, min(int(args.get("limit", 200)), 1000))
     out: list[str] = []
-    for r, ds, fs in os.walk(base):
-        ds[:] = [d for d in ds if d not in (".git", "node_modules", "__pycache__", ".venv")]
-        for f in sorted(fs):
-            p = Path(r) / f
-            try:
-                size = p.stat().st_size
-            except OSError:
-                continue
-            out.append(f"{p.relative_to(root).as_posix()} ({size} B)")
-            if len(out) >= limit:
-                return "\n".join(out)
+    for p in _walk_files(base):
+        try:
+            size = p.stat().st_size
+        except OSError:
+            continue
+        out.append(f"{p.relative_to(root).as_posix()} ({size} B)")
+        if len(out) >= limit:
+            return "\n".join(out)
     return "\n".join(out) if out else "(空目录)"
 
 
@@ -314,27 +340,23 @@ def grep_files(workspace_root: str, args: dict) -> str:
     glob = args.get("glob") or ""
     cap = max(1, min(int(args.get("max_results", 50)), 200))
     out: list[str] = []
-    for r, ds, fs in os.walk(base):
-        ds[:] = [d for d in ds if d not in
-                 (".git", "node_modules", "__pycache__", ".venv", "__pypackages__")]
-        for f in sorted(fs):
-            if glob and not fnmatch.fnmatch(f, glob):
-                continue
-            p = Path(r) / f
-            try:
-                with open(p, "rb") as fh:
-                    if 0 in fh.read(1024):
-                        continue                       # 二进制跳过(字节值 0 = NUL)
-                text = p.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            rel = p.relative_to(Path(workspace_root).resolve()).as_posix()
-            for ln, line in enumerate(text.splitlines(), 1):
-                if pat.search(line):
-                    out.append(f"{rel}:{ln}: {line.strip()[:200]}")
-                    if len(out) >= cap:
-                        out.append(f"[…已达上限 {cap} 条, 截断]")
-                        return chr(10).join(out)
+    for p in _walk_files(base):
+        if glob and not fnmatch.fnmatch(p.name, glob):
+            continue
+        try:
+            with open(p, "rb") as fh:
+                if 0 in fh.read(1024):
+                    continue                       # 二进制跳过(字节值 0 = NUL)
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        rel = p.relative_to(Path(workspace_root).resolve()).as_posix()
+        for ln, line in enumerate(text.splitlines(), 1):
+            if pat.search(line):
+                out.append(f"{rel}:{ln}: {line.strip()[:200]}")
+                if len(out) >= cap:
+                    out.append(f"[…已达上限 {cap} 条, 截断]")
+                    return chr(10).join(out)
     return chr(10).join(out) if out else "(无匹配)"
 
 
@@ -347,11 +369,9 @@ def find_files(workspace_root: str, args: dict) -> str:
     base = resolve_in_workspace(workspace_root, args.get("subdir", "."), must_exist=True)
     limit = max(1, min(int(args.get("limit", 100)), 500))
     out: list[str] = []
-    for r, ds, fs in os.walk(base):
-        ds[:] = [d for d in ds if d not in (".git", "node_modules", "__pycache__", ".venv")]
-        for f in sorted(fs):
-            if fnmatch.fnmatch(f, args["pattern"]):
-                out.append((Path(r) / f).relative_to(root).as_posix())
-                if len(out) >= limit:
-                    return "\n".join(out)
+    for p in _walk_files(base):
+        if fnmatch.fnmatch(p.name, args["pattern"]):
+            out.append(p.relative_to(root).as_posix())
+            if len(out) >= limit:
+                return "\n".join(out)
     return "\n".join(out) if out else "(没找到匹配的文件)"

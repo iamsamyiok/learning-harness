@@ -166,12 +166,23 @@ def serve_stdio(data_dir: str = "./data", namespace: str = "default",
                 stdin=None, stdout=None,
                 embedding_kwargs: dict | None = None) -> None:
     """逐行读 JSON-RPC 请求、逐行回响应, 直到 stdin 关闭。"""
-    stdin = stdin or sys.stdin
-    stdout = stdout or sys.stdout
+    # Windows 管道 stdin 按代码页解码会把中文 JSON 静默变乱码: 走 buffer 显式 utf-8
+    stdin = stdin or getattr(sys.stdin, "buffer", sys.stdin)
+    stdout = stdout or getattr(sys.stdout, "buffer", sys.stdout)
+    def _read_lines():
+        for raw in stdin:
+            yield raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+    def _write(text: str):
+        data = text + "\n"
+        try:
+            stdout.write(data.encode("utf-8"))
+        except TypeError:
+            stdout.write(data)
+        stdout.flush()
     server = McpServer(data_dir=data_dir, namespace=namespace,
                        **(embedding_kwargs or {}))
     try:
-        for line in stdin:
+        for line in _read_lines():
             line = line.strip()
             if not line:
                 continue
@@ -179,12 +190,10 @@ def serve_stdio(data_dir: str = "./data", namespace: str = "default",
                 message = json.loads(line)
             except ValueError:
                 response = _error(None, -32700, "parse error")
-                stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
-                stdout.flush()
+                _write(json.dumps(response, ensure_ascii=False))
                 continue
             response = server.handle(message)
             if response is not None:
-                stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
-                stdout.flush()
+                _write(json.dumps(response, ensure_ascii=False))
     finally:
         server.close()

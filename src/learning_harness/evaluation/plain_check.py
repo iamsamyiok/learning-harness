@@ -19,7 +19,7 @@ import json
 import re
 
 _PATH_RE = re.compile(
-    r"([\w.\-\u4e00-\u9fff]+(?:/[\w.\-\u4e00-\u9fff]+)*\."
+    r"([\w.\-\u4e00-\u9fff]+(?:[/\\][\w.\-\u4e00-\u9fff]+)*\."
     r"(?:md|txt|json|csv|html|py|js|ts|css|xml|ya?ml|toml|ini|log|png|jpg|pdf|docx?|xlsx?))",
     re.IGNORECASE)
 _QUOTED_RE = re.compile(r"[「『“\"']([^「『“\"'」』”]{1,200})[」』”\"']")
@@ -103,7 +103,7 @@ def parse_check_text(text: str | None, goal: str | None = None) -> dict:
     last_path = ""
     for clause in _clauses(raw):
         paths = _PATH_RE.findall(clause)
-        path = paths[0] if paths else ""
+        path = paths[0].replace("\\", "/") if paths else ""  # Windows 反斜杠路径统一
         if path:
             last_path = path
         quoted = _QUOTED_RE.findall(clause)

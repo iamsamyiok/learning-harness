@@ -747,6 +747,98 @@ def cmd_tune(args) -> None:
         h.close()
 
 
+def cmd_meta(args) -> None:
+    """元策略(ALMA 融合): 优化学习方式 —— 归因→候选→配对对照→胜出才生效。
+
+    status 看现行策略与档案; propose 只提候选不生效; run 跑完整闭环
+    (--model 让配置的模型做一次元反思建议, 仍限幅+对照把关);
+    archive 看设计档案; rollback 回到上一次采纳前的策略。"""
+    from .learning.meta_strategy import (MetaArchive, archive_path,
+                                         collect_signals, propose_candidate,
+                                         run_meta_cycle, strategy_from_config,
+                                         apply_strategy_to_config)
+    from .memory.advanced import health_metrics
+    cfg = _cfg(args)
+    h = _harness(args)
+    try:
+        archive = MetaArchive(archive_path(h.data_dir))
+        current = strategy_from_config(cfg)
+        if args.meta_cmd == "status":
+            print(json.dumps({"strategy": current,
+                              "evolution": archive.evolution()},
+                             ensure_ascii=False, indent=2))
+            return
+        if args.meta_cmd == "archive":
+            print(json.dumps(archive.list(), ensure_ascii=False, indent=2))
+            return
+        if args.meta_cmd == "rollback":
+            adopted = archive.last_adopted()
+            if not adopted:
+                _fail("没有可回滚的策略采纳记录")
+            previous = adopted.get("previous_params") or {}
+            eff = apply_strategy_to_config(cfg, previous)
+            cfg.save(getattr(cfg, "_source_path", None))
+            archive.add({"params": eff, "changes": {"rollback": True},
+                         "rationale": ["手动回滚到上一次采纳前策略"],
+                         "parent_id": adopted["id"]},
+                        None, {"action": "rollback",
+                               "reason_code": "META_ROLLBACK_REGRESSION"},
+                        current)
+            print(json.dumps({"rolled_back_to": eff},
+                             ensure_ascii=False, indent=2))
+            return
+        approvals = []
+        for p in h.proposals.list():
+            approvals.extend(h.approvals.all_for(p["id"]))
+        for m in h.memory.list_items():
+            approvals.extend(h.approvals.all_for(m["id"]))
+        health = health_metrics(h.proposals.list(), h.memory.list_items(),
+                                approvals)
+        suggestion = None
+        if getattr(args, "model", False):
+            suggestion = asyncio.run(_meta_model_suggestion(cfg, health, current))
+        if args.meta_cmd == "propose":
+            signals = collect_signals(health, None, h.memory.list_items())
+            cand = propose_candidate(current, signals,
+                                     model_suggestion=suggestion)
+            print(json.dumps({"current": current, "candidate": cand},
+                             ensure_ascii=False, indent=2))
+            return
+        result = run_meta_cycle(
+            cfg, h.memory.list_items(), health=health,
+            model_suggestion=suggestion, archive=archive,
+            save_config=lambda c: c.save(getattr(c, "_source_path", None)))
+        ev = result["evaluation"] or {}
+        print(json.dumps({
+            "decision": result["decision"], "changes": result["candidate"]["changes"],
+            "rationale": result["candidate"]["rationale"],
+            "evaluation": {k: ev.get(k) for k in
+                           ("tasks", "current_hits", "candidate_hits",
+                            "wins", "losses", "ties", "cost_ratio", "verdict")},
+            "effective": result["effective"]}, ensure_ascii=False, indent=2))
+    finally:
+        h.close()
+
+
+async def _meta_model_suggestion(cfg, health: dict, current: dict):
+    """可选模型元反思: 一次调用, 输出只解析已知参数并限幅; 失败返回 None。"""
+    from .learning.meta_strategy import META_PROMPT, parse_model_suggestion
+    p = cfg.reflector()
+    if p is None or not p.resolved_api_key:
+        return None
+    payload = {"current_strategy": current,
+               "health": {k: health.get(k) for k in
+                          ("proposals_total", "admission_rate", "promotions",
+                           "rollbacks", "injection_verified_rate")}}
+    try:
+        out = await ChatProvider(p).chat(
+            [{"role": "user", "content": META_PROMPT + json.dumps(
+                payload, ensure_ascii=False)}])
+        return parse_model_suggestion(out.get("content") or "")
+    except Exception:
+        return None
+
+
 def cmd_dashboard(args) -> None:
     """学习仪表盘(M6): 学到什么/生效记忆/避免重复失败/token 趋势。"""
     from .evaluation.dashboard import (build_dashboard, render_html,
@@ -1270,6 +1362,19 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp = add("tune", "合同自调参: 建议/受限应用(--apply)/回滚(--rollback), 全审计", cmd_tune)
     sp.add_argument("--apply", action="store_true", help="应用调参建议(钳制在安全边界内)")
     sp.add_argument("--rollback", action="store_true", help="恢复上一次调参前的参数")
+
+    sp = add("meta", "优化学习方式(ALMA 元策略): 归因→候选→配对对照→胜出才生效, 设计档案可查",
+             cmd_meta)
+    meta_sub = sp.add_subparsers(dest="meta_cmd", required=True)
+    meta_sub.add_parser("status", help="现行策略与策略演进")
+    mp = meta_sub.add_parser("propose", help="只提策略候选, 不生效")
+    mp.add_argument("--model", action="store_true",
+                    help="让配置的模型做一次元反思建议(限幅, 仍需对照把关)")
+    mp = meta_sub.add_parser("run", help="完整闭环: 候选经配对对照胜出才采纳并入档")
+    mp.add_argument("--model", action="store_true",
+                    help="让配置的模型做一次元反思建议(限幅, 仍需对照把关)")
+    meta_sub.add_parser("archive", help="策略设计档案(全部候选/评估/判定)")
+    meta_sub.add_parser("rollback", help="回滚到上一次采纳前的策略")
 
     sp = add("dashboard", "学习仪表盘 JSON(学到什么/生效记忆/避免重复失败/token 趋势)", cmd_dashboard)
     sp.add_argument("--html", help="输出独立 HTML 仪表盘文件")

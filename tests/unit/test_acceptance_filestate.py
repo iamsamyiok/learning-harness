@@ -4,9 +4,6 @@ import pytest
 
 from learning_harness.evaluation.acceptance import AcceptanceCriteria
 
-WS = "/tmp/lh_p02_ws"
-
-
 @pytest.fixture
 def ws(tmp_path):
     (tmp_path / "clean.txt").write_text("hello world", encoding="utf-8")

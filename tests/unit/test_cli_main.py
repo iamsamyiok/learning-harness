@@ -43,7 +43,7 @@ def test_every_subcommand_has_a_handler_and_harness_errors_carry_their_code(monk
     from learning_harness.core import errors
 
     sub = cli.build_parser()._subparsers._group_actions[0].choices
-    assert len(sub) == 36  # +general 通用学习  # +understand 理解层  # +transfer 中/远迁移  # +exam 失败转考题            # M2 +longitudinal; M4 +forget/restore-memory/abstract; M5 +tune; M6 +dashboard; +quickstart/mcp-server/conventions
+    assert len(sub) == 37  # +meta 元策略  # +general 通用学习  # +understand 理解层  # +transfer 中/远迁移  # +exam 失败转考题            # M2 +longitudinal; M4 +forget/restore-memory/abstract; M5 +tune; M6 +dashboard; +quickstart/mcp-server/conventions
     assert all(sp.get_default("func") is not None for sp in sub.values())   # 没有摆设的子命令
 
     def deny(args):

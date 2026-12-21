@@ -222,6 +222,8 @@ Related memories can be merged into a general rule (M4): `learning-harness abstr
 
 The practice curriculum is weighted by the actual failure distribution (M5: by reason code and memory type), and the contract can tune its own trial parameters within hard bounds: `learning-harness tune` shows the proposal, `learning-harness tune --apply` applies it with an audit record, `learning-harness tune --rollback` restores the previous parameters. Admission safety clauses are never tuned.
 
+Meta-learning of the memory design itself (0.16.0, ALMA-inspired, contract-governed): `learning-harness meta run` attributes failures (not injected / injected but not followed / partially followed), proposes a bounded retrieval/injection strategy candidate, and adopts it only if it wins a paired evaluation against the current strategy on the same tasks — otherwise nothing changes, and every candidate, evaluation and decision lands in a design archive (`learning-harness meta status|propose|archive|rollback`; the web UI learning page has a plain-language 优化学习方式 button with strategy evolution). Structural suggestions are recorded only; model-generated code is never executed.
+
 See it all in the learning dashboard (M6): `learning-harness dashboard` (JSON) or `learning-harness dashboard --html dashboard.html` — what was learned, which memories are effective, avoided repeat failures and the prompt-token trend; the web UI has the same view as a tab.
 
 ## Safety model
@@ -287,6 +289,7 @@ Each task runs twice in separate workspaces — without memory (baseline) and wi
 | `memory` · `--status monitored\|active` | List trial/promoted memory with evidence grade and usage |
 | `health` | Learning-health metrics as JSON (admission rate, rejection reasons, promotions/rollbacks, utility distribution) |
 | `curriculum --out FILE --max-tasks N` | Generate a practice curriculum with deterministic acceptance from failure patterns |
+| `meta status\|propose [--model]\|run [--model]\|archive\|rollback` | Meta-learning of memory design: attribution -> bounded candidate -> paired evaluation -> adopt only on win, design archive |
 | `dashboard [--html FILE]` · `tune [--apply\|--rollback]` · `abstract [--supersede]` · `forget ID\|--stale` · `restore-memory ID` · `skills DIR` | Learning dashboard, bounded contract self-tuning, merge abstraction, explicit forgetting, skill export |
 
 Every command also accepts `--lang zh\|en` (core CLI language; config `language` / `LEARNING_HARNESS_LANG` also work). `proposals`, `memory` and `runs` accept `--json`.

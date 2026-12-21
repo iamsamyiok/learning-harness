@@ -37,7 +37,7 @@ def test_quickstart_plan_is_five_minute_path_with_thinking_note():
 def test_quickstart_write_pack_refuses_overwrite_without_force(tmp_path):
     out = write_quickstart_pack(str(tmp_path))
     assert len(out["written"]) == 3 and not out["skipped"]
-    acc = json.loads((tmp_path / "first-task.acceptance.json").read_text())
+    acc = json.loads((tmp_path / "first-task.acceptance.json").read_text(encoding="utf-8"))
     assert acc == QUICKSTART_TASKS[0]["acceptance"]
     again = write_quickstart_pack(str(tmp_path))
     assert not again["written"] and len(again["skipped"]) == 3

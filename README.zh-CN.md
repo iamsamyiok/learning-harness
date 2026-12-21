@@ -208,6 +208,8 @@ learning-harness serve              # 自动打开浏览器 http://127.0.0.1:876
 
 练习课程按真实失败分布加权（M5：按原因码与记忆类型）；合同可在硬边界内自调试用参数：`learning-harness tune` 查看建议，`learning-harness tune --apply` 应用并留审计，`learning-harness tune --rollback` 恢复原参数。准入安全条款永不参与调参。
 
+记忆设计本身的元学习（0.16.0，借 ALMA 思想、学习合同把关）：`learning-harness meta run` 先做失败归因（未注入/注入未遵循/部分遵循），提出有界的检索/注入策略候选，只有在同一任务集的配对对照中胜过现行策略才生效——没胜出就不改，每次候选、评估与判定都进设计档案（`learning-harness meta status|propose|archive|rollback`；网页学习情况页有「优化学习方式」按钮和策略演进）。结构级建议只记录，永不执行模型生成的代码。
+
 学习仪表盘（M6）汇总一切：`learning-harness dashboard`（JSON）或 `learning-harness dashboard --html dashboard.html`——学到了什么、哪些记忆生效、避免的重复失败与 prompt token 趋势；网页界面有同名页签。
 
 ## 安全模型
@@ -273,6 +275,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `memory` · `--status monitored\|active` | 查看试用/正式记忆库（证据等级、使用情况） |
 | `health` | 学习健康指标 JSON（准入率、拒绝原因、晋级/回滚、效用分布） |
 | `curriculum --out FILE --max-tasks N` | 从失败模式自动生成带确定性验收的练习课程 |
+| `meta status\|propose [--model]\|run [--model]\|archive\|rollback` | 记忆设计元学习：归因→有界候选→配对对照→胜出才生效，设计档案可查 |
 | `dashboard [--html FILE]` · `tune [--apply\|--rollback]` · `abstract [--supersede]` · `forget ID\|--stale` · `restore-memory ID` · `skills DIR` | 学习仪表盘、受限合同自调参、合并抽象、显式遗忘、技能导出 |
 
 所有命令都接受 `--lang zh\|en`（核心界面语言；也可配 `language` 或环境变量 `LEARNING_HARNESS_LANG`）。`proposals`、`memory`、`runs` 接受 `--json`。

@@ -516,8 +516,33 @@ async function loadDashboard(){
       '<h2>最近学到什么</h2>' + ((d.learned_recently || []).map(item).join('') || '<div class="meta">暂无</div>') +
       '<h2>正在生效的本领</h2>' + ((d.effective_memories || []).map(item).join('') || '<div class="meta">暂无</div>') +
       '<h2>有没有少犯同样的错</h2><div class="meta">记下的教训 ' + (a.error_lessons_total || 0) +
-      ' 条 · 已经学会避开 ' + (a.error_lessons_promoted || 0) + ' 条</div>';
+      ' 条 · 已经学会避开 ' + (a.error_lessons_promoted || 0) + ' 条</div>' +
+      '<h2>学习方式</h2><div class="meta" id="metaBox">正在看它现在的学法…</div>' +
+      '<button class="btn" onclick="optimizeMeta()">优化学习方式</button> <span class="meta" id="metaResult"></span>';
+    loadMeta();
   }catch(e){ $('dashboard').innerHTML = '<div class="meta">加载失败：' + esc(e.message) + '</div>'; }
+}
+
+async function loadMeta(){
+  try{
+    const m = await get('/api/meta'); const s = m.strategy || {};
+    const ev = (m.evolution || []).slice(-5).reverse().map(e =>
+      esc((e.created_at||'').slice(0,10)) + ' ' +
+      (e.action==='adopt' ? '换了更好的学法' : e.action==='rollback' ? '试了发现更差, 已退回' : '试了, 保持原样') +
+      (e.tasks ? '（对照 ' + e.tasks + ' 题: 原来对 ' + e.current_hits + ' / 新法对 ' + e.candidate_hits + '）' : '')
+    ).join('<br>');
+    $('metaBox').innerHTML = '找经验的严格程度 ' + s.min_relevance + ' · 每次最多带 ' + s.top_k +
+      ' 条经验 · 经验篇幅上限 ' + s.budget_chars + ' 字' + (ev ? '<br>' + ev : '<br>还没优化过');
+  }catch(e){ const b=$('metaBox'); if(b) b.textContent='暂时看不到学习方式'; }
+}
+
+async function optimizeMeta(){
+  $('metaResult').textContent = '正在对照试两种学法…';
+  try{
+    const r = await post('/api/meta/optimize', {});
+    $('metaResult').textContent = r.plain + (r.rationale && r.rationale.length ? '（' + r.rationale.join('；') + '）' : '');
+    loadMeta();
+  }catch(e){ $('metaResult').textContent = '优化没成功：' + e.message; }
 }
 
 async function loadSchedules(){ try{ const items = await get('/api/schedules');

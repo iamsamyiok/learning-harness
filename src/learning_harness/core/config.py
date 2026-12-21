@@ -243,6 +243,11 @@ class HarnessConfig(BaseModel):
     # 选择性检索阈值: 0.34 时通用 file_task 记忆相关分地板约 0.413, 全部过阈值
     # 把 top_k 填满无关记忆(2026-12-17 AMD Hy4-flash 实测), 故默认 0.45。
     memory_min_relevance: float = 0.45
+    # 元学习策略(0.16.0 ALMA 融合): 经配对对照验证采纳的检索/注入参数
+    # {min_relevance, top_k, budget_chars, type_priority_scale,
+    #  relevance_weight, utility_weight}; 空=用上面的默认字段。
+    # 只由 meta 闭环写入(learning/meta_strategy), 手改也会被边界钳制。
+    memory_strategy: dict = Field(default_factory=dict)
     language: str = "zh"                  # 界面语言 zh | en(核心文案; --lang/环境变量优先)
     auto_check_update: bool = True        # 启动时检查 PyPI 新版(0.15.1, 可关; 无网络静默)
     # hash=本地哈希(默认) | semantic=本地语义模型(fastembed 可选依赖)
