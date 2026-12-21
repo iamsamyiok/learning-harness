@@ -227,7 +227,7 @@ learning-harness serve              # 自动打开浏览器 http://127.0.0.1:876
 
 - **路径沙箱。** 所有路径都会被解析到授权工作区之内；`..`、同前缀的兄弟目录、符号链接逃逸都会被拒绝。
 - **覆盖需审批。** 新建文件不需要审批，覆盖已有文件需要。在非交互环境（管道、CI）里问不到你，就等于拒绝——工具不会执行。
-- **网页访问与搜索（v0.3 新增）。** `web.fetch` 抓取公网页面并提取正文（HTML→文本，截断），外面套 **SSRF 硬闸**：只允许 http/https 公网地址，重定向逐跳重新校验（回环/内网/链路本地一律拒绝——抓不到内网管理页）。`web.search` 走 provider 降级链（`keys.env` 里有 Tavily/Exa key 时优先，DuckDuckGo 零 key 兜底）；搜索 key 只在工具内部使用，不会出现在模型可见内容或日志里。两者只读、全量入审计时间线、默认免审批。
+- **网页访问与搜索（v0.3 新增）。** `web.fetch` 抓取公网页面并提取正文（HTML→文本，截断），外面套 **SSRF 硬闸**：只允许 http/https 公网地址，重定向逐跳重新校验（回环/内网/链路本地一律拒绝——抓不到内网管理页）。`web.search` 走渠道降级链（设置页填了 Tavily/Exa/Brave/Jina key 时优先，没填走 Bing → Exa 免 key → DuckDuckGo 零 key；单次搜索/打开网页最多 15 秒、失败自动换渠道，单任务联网有熔断防反复搜）；搜索 key 只在工具内部使用，不会出现在模型可见内容或日志里。两者只读、全量入审计时间线、默认免审批。
 - **精确编辑与内容搜索（v0.3 新增）。** `workspace.edit` 在已存在文件里做唯一匹配替换（0 个或多个匹配都拒绝——不会误伤），审批语义与覆盖一致。`workspace.grep` 在工作区内正则搜索（跳过 .git/node_modules/二进制），返回 文件:行号:内容——跨平台一致，不依赖 shell。
 - **shell 工具，带审批闸（v0.2 新增）。** 工具：`workspace.list_files`、`workspace.read_file`、`workspace.write_file`、`workspace.edit`、`workspace.grep`、`workspace.find_files`、`shell.run` + `shell.run_bg`/`shell.poll`（后台）、`web.fetch`、`web.search`、`plan`、`calculator`、`current_time`，以及可选的 `freehand.delegate_task` 和 **MCP 服务器**（`[mcp_servers]` 配置）。另有：多渠道故障转移、流式输出、hooks、工具 allow/deny。`shell.run` 让它成为通用 Agent——也是风险最高的面，所以整闸：`dangerous`/`all` 策略下每次执行都要你确认；子进程环境**不含任何密钥**；工作目录钉在工作区；超时自动终止；rm -rf、format c:、git push 等危险模式双重拦截。
 - **不可信数据有标记，记忆权威分级。** 工具输出用 `<untrusted_data>` 包裹，绝不当指令。记忆用 `<untrusted_memory>` 包裹：合同发布的惯例/偏好/流程在适用范围内必须照做，事实与弱错误教训仅供参考；记忆永不覆盖用户指令、系统规则与工具权限。

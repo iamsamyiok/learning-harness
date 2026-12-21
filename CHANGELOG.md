@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.18.5] - 2026-12-21
+
+### Fixed
+- Web reliability overhaul (user log: one Google News RSS open timed out at 120s and dragged a news task to 154s / 9 model calls; activity polling spammed the log). Search and page-open now each have a 15s total budget split across channels with short per-channel timeouts — a slow source fails fast and the next channel is tried automatically; the tool executor caps all `web.*` tools at 20s regardless of the global tool timeout. Page-open failure (all channels) returns plain-language guidance (answer from search snippets / switch source, never retry the same URL) instead of raising after a long hang; RSS/Atom feeds are parsed into title/time/link lists. Per-run web circuit breaker: at most 4 searches / 5 page opens / 75s of web time per task (configurable), then the model must answer from what it has; the prompt now says search once, open at most 1-2 sources, snippets are usually enough. Identical searches are cached for 10 minutes. Log noise cut: activity/session polling success lines are no longer logged, and English `web.search intended/started/succeeded` tool lines are gone (plain-language stage line + full event timeline remain; terminal failures keep one plain line).
+
+### Added
+- More web channels (Agent Reach channel ideas, no code reused): Brave Search API and Jina Search join Tavily/Exa as keyed providers, Exa keyless MCP joins the no-key chain (Bing → Exa MCP → DuckDuckGo), and Jina Reader uses `JINA_API_KEY` for higher limits when present. Settings page gains a plain-language 联网搜索 section: paste a Tavily (1,000 free/month, no card), Exa (~$10 free credit/month), Brave (~$5 free credit/month, card required) or Jina (free token grant) key and it just works — keys go to local `keys.env` only, never echoed; channel status is shown in settings and `doctor`. No key still works via the free chain.
+
 ## [0.18.4] - 2026-12-21
 
 ### Fixed

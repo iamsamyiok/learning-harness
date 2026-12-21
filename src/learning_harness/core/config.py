@@ -233,6 +233,10 @@ class HarnessConfig(BaseModel):
     request_timeout_s: int = 120
     tool_timeout_s: int = 120
     run_timeout_s: int = 1800
+    # 联网熔断(0.18.5): 单任务搜索/打开次数与联网总时长封顶, 够用就答不反复搜
+    web_search_max_per_run: int = 4
+    web_open_max_per_run: int = 5
+    web_time_budget_s: int = 75
     retry_max: int = 2
     retry_backoff_s: float = 2.0
     context_limit_tokens: int = 32_000

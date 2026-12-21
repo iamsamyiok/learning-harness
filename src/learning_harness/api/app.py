@@ -73,6 +73,11 @@ class SettingsIn(BaseModel):
     memory_embedding_model: str | None = None
     memory_embedding_base_url: str | None = None
     embedding_api_key: str | None = None
+    # 联网搜索 Key(可选, 不填走无 Key 渠道; 只写 keys.env 不回显)
+    tavily_api_key: str | None = None
+    exa_api_key: str | None = None
+    brave_api_key: str | None = None
+    jina_api_key: str | None = None
     language: str | None = None
     workspace_root: str | None = None
     auto_check_update: bool | None = None
@@ -309,7 +314,11 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         ms = int((time.monotonic() - started) * 1000)
         level = "ERROR" if resp.status_code >= 500 else (
             "WARN" if resp.status_code >= 400 else "INFO")
-        if request.url.path.startswith("/api/"):
+        # 轮询接口每秒一次, 正常响应不写日志刷屏(出错/慢才记)
+        _polling = request.url.path in ("/api/activity", "/api/activity/stream",
+                                        "/api/logs", "/api/sessions")
+        if request.url.path.startswith("/api/") and not (
+                _polling and resp.status_code < 400 and ms < 1000):
             log_event("ui", level, f"{request.method} {request.url.path} "
                       f"-> {resp.status_code} ({ms}ms)",
                       code="" if resp.status_code < 400 else f"HTTP_{resp.status_code}")
@@ -360,6 +369,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         d["workspace_effective"] = cfg.resolved_workspace()
         d["has_api_key"] = bool(ex and ex.resolved_api_key)
         d["has_embedding_api_key"] = bool(os.environ.get("SILICONFLOW_API_KEY"))
+        from ..tools.web import web_channels
+        d["web_channels"] = web_channels()
         d["presets"] = {k: {"label": v["label"], "base_url": v["base_url"],
                             "model_name": v["model_name"], "key_hint": v.get("key_hint", "")}
                         for k, v in PRESETS.items()}
@@ -404,6 +415,16 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
             if not api_key_header_safe(key):
                 raise HTTPException(400, "Key 里有奇怪字符, 请只粘贴纯英文数字的 Key 本体")
             write_key_env(key_env, key)
+        for _field, _env in (("tavily_api_key", "TAVILY_API_KEY"),
+                             ("exa_api_key", "EXA_API_KEY"),
+                             ("brave_api_key", "BRAVE_API_KEY"),
+                             ("jina_api_key", "JINA_API_KEY")):
+            _val = getattr(body, _field)
+            if _val:
+                _k = sanitize_api_key(_val)
+                if not api_key_header_safe(_k):
+                    raise HTTPException(400, "联网搜索 Key 里有奇怪字符, 请只粘贴纯 Key 本体")
+                write_key_env(_env, _k)
         if body.embedding_api_key:
             ekey = sanitize_api_key(body.embedding_api_key)
             if not api_key_header_safe(ekey):

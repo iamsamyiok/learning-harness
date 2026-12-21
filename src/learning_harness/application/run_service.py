@@ -119,11 +119,15 @@ class RunRecorder:
             import sys as _sys
             _sys.stderr.write(payload.get("text", ""))
             _sys.stderr.flush()
-        if event_type.startswith("tool.execution_"):
+        if event_type in ("tool.execution_failed", "tool.execution_uncertain"):
+            # 只记终态人话一行; intended/started/succeeded 不再刷英文行
+            # (界面活动流已有人话阶段, 权威事件仍全量进时间线库)
             try:
                 from ..core.logsys import log_event
-                log_event("tool", "ERROR" if event_type.endswith("failed") else "INFO",
-                          f"{payload.get('tool','')} {event_type.rsplit('_',1)[-1]}",
+                from ..harness.progress import humanize_event
+                stage = humanize_event(event_type, payload) or {}
+                log_event("tool", "ERROR",
+                          stage.get("text") or f"{payload.get('tool','')} 没成功",
                           context={"run_id": self.run_id})
             except Exception:
                 pass
