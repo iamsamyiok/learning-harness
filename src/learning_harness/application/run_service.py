@@ -304,13 +304,27 @@ class Harness:
                 except Exception:
                     pass
             recorder.usage_total = _orig.__self__.usage_total
+        def emit_ui(event_type, payload):
+            if event_sink is not None:
+                try:
+                    event_sink(event_type, payload)
+                except Exception:
+                    pass
         if on_run_started is not None:
             on_run_started(rid)
         recorder("run.owner", {"pid": os.getpid(), "host": socket.gethostname()})
 
         retrieval = {"injected": [], "skipped": []}
         retrieval_started = time.monotonic()
-        if use_memory:
+        from ..harness.progress import is_greeting, is_simple_fast_path
+        greeting = is_greeting(goal) and not acceptance
+        simple = is_simple_fast_path(goal, bool(acceptance))
+        if use_memory and greeting:
+            # 寒暄快路径: 不找经验不扫过期, 直接答; 下个真任务照常扫/找
+            recorder("memory.retrieved", {"injected": [], "skipped": [],
+                                          "error": "", "fast_path": "greeting"})
+        elif use_memory:
+            emit_ui("phase.retrieving", {})
             if not freeze_memory:
                 self.governance.sweep_trial()  # 过期/耗尽的试用记忆先自动退役
             retrieval = self.retriever.retrieve(goal, task_type, self.strategy["budget_chars"],
@@ -323,7 +337,7 @@ class Harness:
             # 边界; 冻结/不用记忆时不扩展(配对实验条件不被污染)。
             # 扩展注入同样累加 usage, 不绕过试用注入上限。
             retrieval["graph_expanded"] = []
-            if use_graph and not freeze_memory:
+            if use_graph and not freeze_memory and not simple:
                 try:
                     found = self.graph.search(
                         goal, task_type, hops=2, limit=4,
@@ -360,9 +374,16 @@ class Harness:
                     "learn": learn}
         path = self._snapshot_path(rid)
 
-        def save(messages: list[dict]) -> None:
+        _save_state = {"last": 0.0}
+        def save(messages: list[dict], force: bool = False) -> None:
             # 快照原子写走 fsutil(唯一 tmp + Windows 锁重试); 写失败不拖垮
-            # 整个 run —— 快照是恢复辅助, 不是任务本身
+            # 整个 run —— 快照是恢复辅助, 不是任务本身。
+            # 节流 1s(2026-12-21): 每轮全量写大消息在 Windows 锁重试下是真耗时;
+            # waiting_user 恢复点 force=True 强制写, 不丢恢复状态。
+            now = time.monotonic()
+            if not force and now - _save_state["last"] < 1.0:
+                return
+            _save_state["last"] = now
             try:
                 atomic_write_text(path, json.dumps(
                     {**snapshot, "messages": messages},
@@ -455,7 +476,8 @@ class Harness:
                 result = {**result, "repair_flag": "REPAIR_FAILED"}
         return await self._finish(rid, goal, result, acceptance, workspace, retrieval, learn,
                                   recorder, started, path, task_type=task_type or "",
-                                  freeze_memory=freeze_memory, retrieval_ms=retrieval_ms)
+                                  freeze_memory=freeze_memory, retrieval_ms=retrieval_ms,
+                                  emit_ui=emit_ui)
 
     async def resume(self, run_id: str, answer: str, confirm_fn=None) -> dict:
         """RUN-007: 回答挂起的问题, 从保存的消息快照继续。"""
@@ -504,8 +526,11 @@ class Harness:
 
     async def _finish(self, rid, goal, result, acceptance, workspace, retrieval, learn,
                       recorder, started, snapshot_path, task_type: str = "",
-                      freeze_memory: bool = False, retrieval_ms: int = 0) -> dict:
+                      freeze_memory: bool = False, retrieval_ms: int = 0,
+                      emit_ui=None) -> dict:
         latency = int((time.monotonic() - started) * 1000)
+        if emit_ui is not None:
+            emit_ui("phase.checking", {})
         evaluation = AcceptanceCriteria(acceptance).evaluate(result, workspace)
         evaluation["latency_ms"] = latency
         self.evaluations.record(rid, "deterministic", acceptance, evaluation)
@@ -533,6 +558,14 @@ class Harness:
              json.dumps({"status": result["status"]}, ensure_ascii=False), utc_now()))
         recorder("evaluation.completed", {"outcome": evaluation["outcome"],
                                           "checks": evaluation["checks"], "latency_ms": latency})
+        if emit_ui is not None and result["status"] in ("done", "waiting_user"):
+            # 回复先行(2026-12-21): 检查已完成, 反思是额外模型调用, 不该挡回复。
+            # 最终 done 仍以完整 out 为准(学习结果/耗时后补), 这里只是先展示。
+            emit_ui("reply.ready", {
+                "reply": result.get("reply", ""), "question": result.get("question", ""),
+                "status": result["status"], "passed": passed,
+                "artifacts": result.get("artifacts", []),
+                "will_reflect": bool(learn)})
         reflection = {"triggered": False, "reason": "reflection_disabled",
                       "reason_label": reflection_reason_label("reflection_disabled")}
         reflection_started = time.monotonic()
@@ -694,16 +727,18 @@ class Harness:
         self._session_runs.pop(session_id, None)
         # 它用到了学到的东西: 记忆标题人话列表(界面可折叠显示)
         used = []
+        _titles = None
         for mid in (out.get("memory_injected") or []) + \
                 (out.get("graph_injected") or []):
             item = self.memory.get(mid) if hasattr(self.memory, "get") else None
             if item:
                 used.append({"id": mid, "title": item.get("title", "")})
             else:
-                for m in self.memory.list_items():
-                    if m["id"] == mid:
-                        used.append({"id": mid, "title": m.get("title", "")})
-                        break
+                if _titles is None:
+                    _titles = {m["id"]: m.get("title", "")
+                               for m in self.memory.list_items()}
+                if mid in _titles:
+                    used.append({"id": mid, "title": _titles[mid]})
         out = {**out, "session_id": session_id, "memory_used": used,
                "check_understood": parsed["understood"],
                "check_undecidable": parsed["undecidable"],

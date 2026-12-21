@@ -109,44 +109,90 @@ class Orchestrator:
         self.on_messages = None  # 可选: 每轮消息快照回调(用于 ask_user 恢复)
         self.confirm_fn = confirm_fn
         self.budget: Budget | None = None
+        self._system_prompt_cache: tuple | None = None  # (guidance, 工具名元组, prompt)
+        self._cancel_check = None  # 本轮取消检查(模型/工具等待分段轮询, 停止立刻生效)
 
     # ── 提示词 ──
     def system_prompt(self) -> str:
-        tools = [{"name": t["name"], "description": t["description"],
-                  "arguments": t["arguments"], "risk": t["risk"]}
-                 for t in self.registry.specs()]
-        tools_json = json.dumps(tools, ensure_ascii=False,
-                                separators=(",", ":"))
+        # 工具规格紧凑编码(2026-12-21 速度): name(arg:type*,opt:type) 描述,
+        # * = 必填。比 JSON 规格小约一半, 每轮都发, 直接省首字延迟与 token。
+        # 工具名/参数名/类型/必填/描述一个不少, 只是换编码。
+        cache_key = (self.prompt_guidance, tuple(self.registry.names()))
+        if self._system_prompt_cache and self._system_prompt_cache[:2] == cache_key:
+            return self._system_prompt_cache[2]
+        lines = []
+        for t in self.registry.specs():
+            args = ",".join(
+                f"{k}:{v['type']}{'*' if v['required'] else ''}"
+                for k, v in t["arguments"].items())
+            lines.append(f"{t['name']}({args}) {t['description']}")
+        tools_text = ("format: name(arg:type*=required,arg:type=optional) description\n"
+                      + "\n".join(lines))
         if not self.prompt_guidance.strip():
-            return EXECUTOR_SYSTEM_PROMPT + tools_json
-        from ..learning.context_evolution import render_guidance_block
-        core = EXECUTOR_SYSTEM_PROMPT
-        assert core.endswith("TOOLS\n")
-        return (core[:-len("TOOLS\n")]
-                + render_guidance_block(self.prompt_guidance)
-                + "\nTOOLS\n" + tools_json)
+            out = EXECUTOR_SYSTEM_PROMPT + tools_text
+        else:
+            from ..learning.context_evolution import render_guidance_block
+            core = EXECUTOR_SYSTEM_PROMPT
+            assert core.endswith("TOOLS\n")
+            out = (core[:-len("TOOLS\n")]
+                   + render_guidance_block(self.prompt_guidance)
+                   + "\nTOOLS\n" + tools_text)
+        self._system_prompt_cache = (*cache_key, out)
+        return out
 
     # ── 模型调用: 有上限的重试 ──
+    async def _await_cancellable(self, coro):
+        """分段等待: 每 0.25s 查一次取消, 点停止不用等模型超时(最长 120s)。
+        取消时真正 cancel 底层请求; 长等每 10s 发 model.waiting 让界面知道卡在哪。"""
+        task = asyncio.ensure_future(coro)
+        started = time.monotonic()
+        last_notice = started
+        try:
+            while True:
+                done, _ = await asyncio.wait({task}, timeout=0.25)
+                if task in done:
+                    return task.result()
+                if self._cancel_check and self._cancel_check():
+                    task.cancel()
+                    try:
+                        await task
+                    except (asyncio.CancelledError, Exception):
+                        pass
+                    raise errors.RUN_CANCELLED("任务已取消")
+                now = time.monotonic()
+                if now - last_notice >= 10:
+                    last_notice = now
+                    self.on_event("model.waiting",
+                                  {"elapsed_ms": int((now - started) * 1000)})
+        except asyncio.CancelledError:
+            task.cancel()
+            raise
+
     async def _call_model(self, messages: list[dict]) -> dict:
         last: Exception | None = None
         for attempt in range(self.cfg.retry_max + 1):
-            self.on_event("model.requested", {"attempt": attempt + 1,
-                                              "est_tokens": estimate_tokens(messages)})
+            self.on_event("model.requested", {
+                "attempt": attempt + 1, "turn": self.budget.turns if self.budget else 1,
+                "max_turns": self.cfg.max_turns,
+                "est_tokens": estimate_tokens(messages)})
             try:
                 if getattr(self.cfg, "stream_terminal", False) and hasattr(self.provider, "chat_stream"):
-                    resp, delta_buf = None, []
-                    async for chunk in self.provider.chat_stream(messages):
-                        if "delta" in chunk and "content" not in chunk:
-                            delta_buf.append(chunk["delta"])
-                            self.on_event("model.delta", {"text": chunk["delta"]})
-                        else:
-                            resp = chunk
-                    if resp is None:
-                        raise errors.MODEL_BAD_RESPONSE("流式响应无最终消息")
-                    resp = dict(resp)
-                    resp.setdefault("content", "".join(delta_buf))
+                    async def _stream():
+                        resp, delta_buf = None, []
+                        async for chunk in self.provider.chat_stream(messages):
+                            if "delta" in chunk and "content" not in chunk:
+                                delta_buf.append(chunk["delta"])
+                                self.on_event("model.delta", {"text": chunk["delta"]})
+                            else:
+                                resp = chunk
+                        if resp is None:
+                            raise errors.MODEL_BAD_RESPONSE("流式响应无最终消息")
+                        resp = dict(resp)
+                        resp.setdefault("content", "".join(delta_buf))
+                        return resp
+                    resp = await self._await_cancellable(_stream())
                 else:
-                    resp = await self.provider.chat(messages)
+                    resp = await self._await_cancellable(self.provider.chat(messages))
                 self.budget.model_calls += 1
                 self.on_event("model.responded", {
                     "attempt": attempt + 1, "latency_ms": resp["latency_ms"],
@@ -157,8 +203,17 @@ class Orchestrator:
                 self.on_event("model.failed", {"attempt": attempt + 1, "code": e.code,
                                                "message_safe": e.message_safe,
                                                "retryable": e.retryable})
+                if e.code == "RUN_CANCELLED":
+                    raise
                 if e.retryable and attempt < self.cfg.retry_max:
-                    await asyncio.sleep(self.cfg.retry_backoff_s * (2 ** attempt))
+                    wait_s = self.cfg.retry_backoff_s * (2 ** attempt)
+                    slept = 0.0
+                    while slept < wait_s:  # 分段退避: 停止立刻生效
+                        if self._cancel_check and self._cancel_check():
+                            raise errors.RUN_CANCELLED("任务已取消")
+                        step = min(0.25, wait_s - slept)
+                        await asyncio.sleep(step)
+                        slept += step
                     continue
                 raise
         raise last  # pragma: no cover
@@ -167,14 +222,17 @@ class Orchestrator:
     def _fit_budget(self, messages: list[dict]) -> None:
         limit = self.cfg.context_limit_tokens - self.cfg.reserved_output_tokens
         before = estimate_tokens(messages)
-        dropped = 0
-        idx = 1  # 永不动 messages[0](系统提示)
-        while estimate_tokens(messages) > limit and idx < len(messages) - 1:
+        if before <= limit:
+            return
+        est, dropped, idx = before, 0, 1  # 永不动 messages[0](系统提示)
+        while est > limit and idx < len(messages) - 1:
             content = messages[idx].get("content") or ""
             if messages[idx]["role"] == "user" and content.startswith("[tool result]"):
                 # B1(2026-12-13): 保留骨架 —— 保留前 160 字符作摘要, 全丢会让 agent"失忆"开局上下文
                 head = content[:160].replace("\n", " ")
-                messages[idx]["content"] = f"[tool result] [已压缩] {head}"
+                new = f"[tool result] [已压缩] {head}"
+                est -= (len(content) - len(new)) // 4
+                messages[idx]["content"] = new
                 dropped += 1
             idx += 1
         if dropped:
@@ -226,6 +284,7 @@ class Orchestrator:
         return None
 
     async def _loop(self, messages: list[dict], cancel_check, confirm_fn) -> dict:
+        self._cancel_check = cancel_check
         confirm = confirm_fn or self.confirm_fn
         parse_corrections = 0
         stall_streak, last_call_sig = 0, None
@@ -235,7 +294,13 @@ class Orchestrator:
         artifacts: list[str] = []
         tools_used: list[str] = []  # R6: 实际发起过的工具名(含被 hook/审批拦的), 供 tool_used 验收与零工具防御
         tools_succeeded: list[str] = []  # 真正执行成功的工具名(code_example_ran 等验收只认这个)
-        snapshot = lambda: (self.on_messages(messages) if self.on_messages else None)
+        def snapshot(force=False):
+            if not self.on_messages:
+                return
+            try:
+                self.on_messages(messages, force)
+            except TypeError:
+                self.on_messages(messages)
         snapshot()
 
         def result(status: str, reply: str = "", error_code: str = "", **extra) -> dict:
@@ -260,6 +325,9 @@ class Orchestrator:
             try:
                 resp = await self._call_model(messages)
             except errors.HarnessError as e:
+                if e.code == "RUN_CANCELLED":
+                    self.on_event("run.cancelled", {})
+                    return result("cancelled", "任务已取消", "RUN_CANCELLED")
                 self.on_event("run.failed", {"code": e.code, "message_safe": e.message_safe})
                 return result("error", f"模型调用失败: {e.message_safe}", e.code)
             usage = resp.get("usage") or {}
@@ -316,6 +384,7 @@ class Orchestrator:
                 self.on_event("run.waiting_user", {"question": action.content[:300]})
                 answer = confirm("ask_user", action.content) if confirm else None
                 if not (isinstance(answer, str) and answer.strip()):
+                    snapshot(force=True)  # 恢复靠这份快照, 节流也不能省
                     return result("waiting_user", action.content, question=action.content)
                 messages.append({"role": "user", "content": f"[user answer] {answer.strip()}"})
                 continue
@@ -396,7 +465,7 @@ class Orchestrator:
             self.on_event("tool.execution_started", {"tool": name, "call_key": call_key})
             started = time.monotonic()
             try:
-                out, _meta = self.executor.execute(name, args)
+                out, _meta = self.executor.execute(name, args, cancel_check=cancel_check)
                 status = "succeeded"
             except ToolUncertain as e:
                 out, status = str(e), "uncertain"
