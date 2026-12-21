@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import threading
 import time
@@ -73,6 +74,7 @@ class SettingsIn(BaseModel):
     language: str | None = None
     workspace_root: str | None = None
     auto_check_update: bool | None = None
+    dreaming_enabled: bool | None = None
 
 
 class SessionIn(BaseModel):
@@ -137,6 +139,31 @@ def _public_out(out: dict) -> dict:
     return out
 
 
+class PromptOptimizeIn(BaseModel):
+    candidate_guidance: str | None = None
+    tasks: list[dict] | None = None
+
+
+class GraphExtractIn(BaseModel):
+    preview: bool = False
+
+
+class EvolveIn(BaseModel):
+    tasks: list[dict] | None = None
+    variants: int = 3
+    seed: int | None = None
+
+
+class DreamIn(BaseModel):
+    preview: bool = False
+
+
+class DocumentImportIn(BaseModel):
+    name: str = "未命名文档.md"
+    text: str
+    preview: bool = False
+
+
 class PromoteIn(BaseModel):
     to: str
     experiment: str | None = None
@@ -169,7 +196,34 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         # 定时任务存本实例 data_dir, 不用全局默认目录: 多实例/测试隔离,
         # 后台线程也不会去读用户主目录的任务文件(Windows 文件锁/串扰)
         return os.path.join(h.data_dir, "schedules.json")
-    # 定时任务后台线程: 每分钟检查到期任务, 到点自动跑(轨迹照常进学习)
+    # 定时任务后台线程: 每分钟检查到期任务, 到点自动跑(轨迹照常进学习);
+    # 同一循环顺带检查空闲 dreaming(F): 到间隔且用户空闲够久才整理,
+    # 产物经合同准入; 失败只记日志不拖垮服务。
+    def _maybe_dream():
+        import datetime as _dt
+        from ..memory.dreaming import DreamState, dreaming_path, should_dream
+        state = DreamState(dreaming_path(h.data_dir))
+        rows = h.db.query(
+            "SELECT MAX(started_at) FROM runs")
+        last_activity = rows[0][0] if rows else None
+        verdict = should_dream(
+            _dt.datetime.now(_dt.timezone.utc),
+            last_run_at=state.status()["last_run_at"],
+            last_activity_at=last_activity,
+            interval_hours=getattr(cfg, "dreaming_interval_hours", 24.0),
+            idle_minutes=getattr(cfg, "dreaming_idle_minutes", 30.0),
+            enabled=getattr(cfg, "dreaming_enabled", True))
+        if not verdict["due"]:
+            return
+        from ..sdk import LearningHarness
+        sdk = LearningHarness(
+            data_dir=h.data_dir,
+            namespace=getattr(cfg, "memory_namespace", "default"))
+        try:
+            sdk.dream(trigger="idle")
+        finally:
+            sdk.close()
+
     def _scheduler_loop():
         from ..scheduler import Scheduler
         while True:
@@ -181,6 +235,12 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                 Scheduler(_schedule_path()).run_due(_run)
             except Exception:
                 pass
+            try:
+                _maybe_dream()
+            except Exception as e:
+                log_event("dreaming", "ERROR",
+                          f"空闲整理失败: {type(e).__name__}: {e}",
+                          code="DREAMING_FAILED")
     if os.environ.get("LEARNING_HARNESS_NO_SCHEDULER") != "1":
         threading.Thread(target=_scheduler_loop, daemon=True).start()
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
@@ -280,11 +340,17 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     def save_settings(body: SettingsIn):
         """网页里直接配置, 不用回黑窗口。Key 只进 keys.env, 不回显。"""
         # 只改自动检查开关时不要求模型配置齐全
-        if (body.auto_check_update is not None and not body.preset
-                and not body.base_url and not body.model_name and not body.api_key):
-            cfg.auto_check_update = bool(body.auto_check_update)
+        if ((body.auto_check_update is not None
+                or body.dreaming_enabled is not None)
+                and not body.preset and not body.base_url
+                and not body.model_name and not body.api_key):
+            if body.auto_check_update is not None:
+                cfg.auto_check_update = bool(body.auto_check_update)
+            if body.dreaming_enabled is not None:
+                cfg.dreaming_enabled = bool(body.dreaming_enabled)
             cfg.save(cfg.source_path)
             return {"saved": True, "auto_check_update": cfg.auto_check_update,
+                    "dreaming_enabled": cfg.dreaming_enabled,
                     "version": __version__}
         preset = PRESETS.get(body.preset or "", {})
         ex = cfg.executor()
@@ -327,6 +393,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
             cfg.language = "en" if body.language.startswith("en") else "zh"
         if body.auto_check_update is not None:
             cfg.auto_check_update = bool(body.auto_check_update)
+        if body.dreaming_enabled is not None:
+            cfg.dreaming_enabled = bool(body.dreaming_enabled)
         if body.workspace_root:
             cfg.workspace_root = body.workspace_root.strip()
             try:
@@ -523,6 +591,264 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                                 "verdict")},
                 "strategy": result["effective"]}
 
+    @app.get("/api/prompt")
+    def prompt_status():
+        """提示模板现状(C): 生效版指导 + 版本演进。"""
+        from ..learning.context_evolution import PromptArchive, archive_path
+        archive = PromptArchive(archive_path(h.data_dir))
+        active = archive.active()
+        return {"active_version": active.get("version"),
+                "guidance": archive.active_guidance(),
+                "evolution": archive.evolution()}
+
+    @app.post("/api/prompt/optimize")
+    def prompt_optimize(body: PromptOptimizeIn):
+        """优化提示词: 候选与现版同题对照(确定性验收), 胜出才生效。
+
+        不带 tasks 时只提候选并存档, 不生效 —— 无对照不换模板。"""
+        import uuid as _uuid
+        from ..learning.context_evolution import (PromptArchive,
+                                                 archive_path,
+                                                 run_prompt_cycle,
+                                                 signals_from_outcomes)
+        rows = []
+        for r in h.db.query(
+                "SELECT result_json FROM evaluations "
+                "WHERE evaluator_type='deterministic' "
+                "ORDER BY rowid DESC LIMIT 100"):
+            try:
+                rows.append({"passed": json.loads(
+                    r[0] or "{}").get("passed")})
+            except ValueError:
+                continue
+
+        def runner(guidance, task):
+            ws = os.path.join(h.data_dir, "prompt-eval",
+                              _uuid.uuid4().hex[:12])
+            os.makedirs(ws, exist_ok=True)
+            out = asyncio.run(h.execute(
+                str(task.get("goal") or ""), task.get("acceptance") or {},
+                task.get("task_type"), use_memory=False, learn=False,
+                workspace=ws, prompt_guidance=guidance, use_graph=False))
+            return {**out, "_workspace": ws}
+
+        archive = PromptArchive(archive_path(h.data_dir))
+        result = run_prompt_cycle(
+            archive, candidate_guidance=body.candidate_guidance,
+            signals=signals_from_outcomes(rows), tasks=body.tasks,
+            runner=runner if body.tasks else None, source="api")
+        ev = result["evaluation"] or {}
+        plain = {"adopt": "对照胜出, 新的提示词已生效",
+                 "rollback": "对照发现变差, 已保留原来的提示词",
+                 "keep": "这次没有更好的提示词, 保持原样"}[
+                     result["decision"]["action"]]
+        if not body.tasks and result["decision"]["action"] == "keep":
+            plain = "已提出候选并存档; 没有对照任务集, 不会直接换提示词"
+        return {"plain": plain, "decision": result["decision"],
+                "rationale": result["rationale"],
+                "evaluation": {k: ev.get(k) for k in
+                               ("tasks", "current_passed",
+                                "candidate_passed", "verdict")},
+                "active_version": archive.active().get("version"),
+                "guidance": archive.active_guidance()}
+
+    @app.post("/api/prompt/rollback")
+    def prompt_rollback(body: ReasonIn | None = None):
+        """提示词退回上一版(历史保留)。"""
+        from ..learning.context_evolution import PromptArchive, archive_path
+        archive = PromptArchive(archive_path(h.data_dir))
+        try:
+            entry = archive.rollback()
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"plain": "提示词已退回上一版",
+                "active_version": entry["version"],
+                "guidance": archive.active_guidance()}
+
+    @app.get("/api/graph")
+    def graph_report():
+        """经验图概览(D): 任务/经验/技能节点与关系。"""
+        h.graph.sync_from_db()
+        return h.graph.report()
+
+    @app.get("/api/graph/search")
+    def graph_search(goal: str = "", hops: int = 2):
+        """图检索: 关键词种子 + 一跳/两跳关系扩展。"""
+        h.graph.sync_from_db()
+        return h.graph.search(goal, hops=max(0, min(int(hops), 2)))
+
+    @app.post("/api/graph/extract")
+    def graph_extract(body: GraphExtractIn):
+        """整理经验图: 跨任务经验候选, 证据达标经合同准入。"""
+        from ..sdk import LearningHarness
+        sdk = LearningHarness(
+            data_dir=h.data_dir,
+            namespace=getattr(cfg, "memory_namespace", "default"))
+        try:
+            results = sdk.graph_extract(publish=not body.preview)
+        finally:
+            sdk.close()
+        published = sum(
+            1 for r in results
+            if (r.get("disposition") or [{}])[0].get("status") == "monitored")
+        return {"plain": (f"整理出 {len(results)} 条跨任务经验候选, "
+                          f"{published} 条已通过合同进入试用"),
+                "candidates": results}
+
+    @app.get("/api/evolve")
+    def evolve_status():
+        """受控自改现状(E): 现行基因组(参数+指导)与家谱。"""
+        from ..learning.archive_evolution import (EvolutionArchive,
+                                                 archive_path,
+                                                 current_genome)
+        from ..learning.context_evolution import PromptArchive
+        from ..learning.context_evolution import archive_path as prompt_path
+        archive = EvolutionArchive(archive_path(h.data_dir))
+        return {"genome": current_genome(
+                    cfg, PromptArchive(prompt_path(h.data_dir))),
+                "lineage": archive.lineage()}
+
+    @app.post("/api/evolve/run")
+    def evolve_run(body: EvolveIn):
+        """跑一轮受控自改: 采样父代→变异→配对对照→胜出才采纳。
+
+        不带 tasks 时指导维度无对照, 含指导变异的候选不会生效
+        (未对照不搭车); 参数维度用现有记忆做检索对照。"""
+        import uuid as _uuid
+        from ..learning.archive_evolution import (EvolutionArchive,
+                                                 archive_path,
+                                                 run_evolution_cycle)
+        from ..learning.context_evolution import (PromptArchive,
+                                                 signals_from_outcomes)
+        from ..learning.context_evolution import archive_path as prompt_path
+        from ..memory.advanced import health_metrics
+        approvals = []
+        for prop in h.proposals.list():
+            approvals.extend(h.approvals.all_for(prop["id"]))
+        for m in h.memory.list_items():
+            approvals.extend(h.approvals.all_for(m["id"]))
+        health = health_metrics(h.proposals.list(), h.memory.list_items(),
+                                approvals)
+        rows = []
+        for r in h.db.query(
+                "SELECT result_json FROM evaluations "
+                "WHERE evaluator_type='deterministic' "
+                "ORDER BY rowid DESC LIMIT 100"):
+            try:
+                rows.append({"passed": json.loads(
+                    r[0] or "{}").get("passed")})
+            except ValueError:
+                continue
+
+        def runner(guidance, task):
+            ws = os.path.join(h.data_dir, "prompt-eval",
+                              _uuid.uuid4().hex[:12])
+            os.makedirs(ws, exist_ok=True)
+            out = asyncio.run(h.execute(
+                str(task.get("goal") or ""), task.get("acceptance") or {},
+                task.get("task_type"), use_memory=False, learn=False,
+                workspace=ws, prompt_guidance=guidance, use_graph=False))
+            return {**out, "_workspace": ws}
+
+        archive = EvolutionArchive(archive_path(h.data_dir))
+        result = run_evolution_cycle(
+            cfg, archive, memories=h.memory.list_items(), health=health,
+            prompt_signals=signals_from_outcomes(rows),
+            prompt_tasks=body.tasks,
+            prompt_runner=runner if body.tasks else None,
+            prompt_archive=PromptArchive(prompt_path(h.data_dir)),
+            save_config=lambda c: c.save(getattr(c, "_source_path", None)),
+            variants=max(1, min(int(body.variants or 3), 5)),
+            seed=body.seed)
+        if result["decision"]["action"] == "adopt":
+            eff = result["effective"]["params"]
+            h.strategy = eff
+            h.retriever.min_relevance = eff["min_relevance"]
+            h.retriever.top_k = eff["top_k"]
+            h.retriever.type_priority_scale = eff["type_priority_scale"]
+            h.retriever.relevance_weight = eff["relevance_weight"]
+            h.retriever.utility_weight = eff["utility_weight"]
+        plain = {"adopt": "对照胜出, 新一代学习方式已生效",
+                 "rollback": "对照发现变差, 已保留原来的学习方式",
+                 "keep": "这次变异没有胜过现行方式, 保持原样(已入档)"}[
+                     result["decision"]["action"]]
+        return {"plain": plain, "decision": result["decision"],
+                "parent_id": result["parent_id"],
+                "variants": [{
+                    "kind": (v["variant"] or {}).get("kind"),
+                    "decision": v["decision"],
+                    "verdict": (v["evaluation"] or {}).get("verdict"),
+                    "fitness": (v["evaluation"] or {}).get("fitness")}
+                    for v in result["variants"]],
+                "effective": result["effective"],
+                "lineage": archive.lineage()}
+
+    @app.post("/api/evolve/rollback")
+    def evolve_rollback(body: ReasonIn | None = None):
+        """统一基因组退回上一代生效版(参数+指导一起退)。"""
+        from ..learning.archive_evolution import (EvolutionArchive,
+                                                 archive_path,
+                                                 rollback_evolution)
+        from ..learning.context_evolution import PromptArchive
+        from ..learning.context_evolution import archive_path as prompt_path
+        try:
+            result = rollback_evolution(
+                cfg, EvolutionArchive(archive_path(h.data_dir)),
+                prompt_archive=PromptArchive(prompt_path(h.data_dir)),
+                save_config=lambda c: c.save(
+                    getattr(c, "_source_path", None)))
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        eff = result["effective"]["params"]
+        h.strategy = eff
+        h.retriever.min_relevance = eff["min_relevance"]
+        h.retriever.top_k = eff["top_k"]
+        return {"plain": "已退回上一代学习方式", **result}
+
+    @app.get("/api/embedding")
+    def embedding_status_endpoint(probe: bool = False):
+        """嵌入通道状态(F): 配置/实际生效/回退原因, 人话 hint。"""
+        from ..memory.embedding import embedding_status
+        return embedding_status(
+            getattr(cfg, "memory_embedding", "hash"), probe=probe)
+
+    @app.get("/api/dream")
+    def dream_status():
+        """空闲巩固状态(F): 上次整理与开关/间隔。"""
+        from ..memory.dreaming import DreamState, dreaming_path
+        return {**DreamState(dreaming_path(h.data_dir)).status(),
+                "enabled": getattr(cfg, "dreaming_enabled", True),
+                "interval_hours": getattr(cfg, "dreaming_interval_hours",
+                                          24.0),
+                "idle_minutes": getattr(cfg, "dreaming_idle_minutes", 30.0)}
+
+    @app.post("/api/dream/run")
+    def dream_run(body: DreamIn):
+        """手动整理记忆: 跨任务经验+通用规则候选经合同准入。"""
+        from ..sdk import LearningHarness
+        sdk = LearningHarness(
+            data_dir=h.data_dir,
+            namespace=getattr(cfg, "memory_namespace", "default"))
+        try:
+            return sdk.dream(publish=not body.preview, trigger="manual")
+        finally:
+            sdk.close()
+
+    @app.post("/api/documents/import")
+    def document_import(body: DocumentImportIn):
+        """文档入记忆图(F): 切分脱敏→合同准入→经验图。"""
+        from ..sdk import LearningHarness, LearningHarnessError
+        sdk = LearningHarness(
+            data_dir=h.data_dir,
+            namespace=getattr(cfg, "memory_namespace", "default"))
+        try:
+            return sdk.import_document(body.name, body.text,
+                                       publish=not body.preview)
+        except LearningHarnessError as e:
+            raise HTTPException(400, str(e)) from e
+        finally:
+            sdk.close()
+
     @app.get("/api/onboarding")
     def onboarding():
         from ..onboarding import onboarding_status
@@ -705,6 +1031,47 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     @app.get("/api/memory/{mid}/versions")
     def memory_versions(mid: str):
         return h.memory.versions(mid)
+
+    @app.get("/api/memory/{mid}/timeline")
+    def memory_timeline(mid: str):
+        """时序图谱(A): 生效/版本/取代/失效演变时间线。"""
+        timeline = h.memory.timeline(mid)
+        if timeline is None:
+            raise HTTPException(404, "这条记忆不存在。")
+        return timeline
+
+    @app.get("/api/skills")
+    def list_skills():
+        """技能进化(B): 版本/分层/演示教训/强度/弱技能。"""
+        from ..learning.skill_evolution import evolution_report
+        from ..learning.skill_library import skill_stats
+        records = h.memory.skill_records()
+        return {"skills": skill_stats(h.memory.list_items(), records),
+                "evolution": evolution_report(h.memory.list_items(), records)}
+
+    @app.get("/api/skills/{mid}/evolution")
+    def skill_evolution(mid: str):
+        from ..learning.skill_evolution import evolution_report
+        item = h.memory.get(mid)
+        if not item:
+            raise HTTPException(404, "这个技能不存在。")
+        report = evolution_report([item], h.memory.skill_records(mid))
+        return {**report, "timeline": h.memory.timeline(mid)}
+
+    @app.post("/api/skills/{mid}/repair-candidate")
+    def skill_repair_candidate(mid: str):
+        """只生成修复候选预览, 不发布: 保留新版须留出验证+合同准入。"""
+        from ..learning.skill_evolution import repair_candidate
+        item = h.memory.get(mid)
+        if not item:
+            raise HTTPException(404, "这个技能不存在。")
+        lessons = [r["payload"] for r in
+                   h.memory.skill_records(mid, kind="lesson")]
+        candidate = repair_candidate(item, lessons)
+        if candidate is None:
+            raise HTTPException(400, "这条记忆不是带步骤的技能。")
+        return {"candidate": candidate, "held_out_required": True,
+                "note": "候选未发布; 留出确定性验收过门槛并经合同准入才保留"}
 
     @app.post("/api/memory/{mid}/rollback")
     def rollback(mid: str, body: ReasonIn):

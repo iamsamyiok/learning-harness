@@ -79,6 +79,7 @@ learning-harness approve PROPOSAL_ID --note "manual override"   # not required b
 learning-harness reject PROPOSAL_ID --reason "…"
 learning-harness revoke PROPOSAL_ID --reason "…"      # undo an approval; memory stops being injected
 learning-harness memory                      # list memory with evidence grade and usage
+learning-harness memory --timeline MEMORY_ID # validity window + supersede evolution timeline (JSON)
 learning-harness tune                      # contract self-tuning proposal (bounded, small-step)
 learning-harness tune --apply              # apply with audit record
 learning-harness tune --rollback           # restore previous parameters
@@ -87,6 +88,24 @@ learning-harness meta propose [--model]    # propose a bounded strategy candidat
 learning-harness meta run [--model]        # attribution -> candidate -> paired evaluation -> adopt only on win
 learning-harness meta archive              # strategy design archive (candidates/evaluations/decisions)
 learning-harness meta rollback             # restore strategy from before last adoption
+learning-harness prompt status             # active prompt guidance + version evolution
+learning-harness prompt propose [--model] [--candidate-file FILE]  # propose guidance candidate (no effect)
+learning-harness prompt run [--model] [--candidate-file FILE] [--tasks tasks.json]  # paired deterministic evaluation, adopt only on win
+learning-harness prompt archive            # prompt template version archive
+learning-harness prompt rollback           # restore previous prompt guidance version
+learning-harness prompt recheck --tasks tasks.json  # re-evaluate active template, auto-rollback on regression
+learning-harness graph show                # experience graph overview (task/experience/skill nodes + relations)
+learning-harness graph extract [--preview] [--model]  # cross-task experience extraction via contract
+learning-harness graph search --goal "..." --hops 2  # one/two-hop relation expansion search
+learning-harness evolve status             # unified genome (strategy params + prompt guidance) + lineage
+learning-harness evolve propose [--model] [--variants 3]  # mutation variants, no effect
+learning-harness evolve run [--model] [--tasks tasks.json] [--variants 3] [--seed 7]  # sample parent -> mutate -> paired eval per changed dimension -> adopt only on win; model code never executed
+learning-harness evolve archive            # unified evolution archive (all variants/decisions)
+learning-harness evolve lineage            # family tree: generation/parent/fitness
+learning-harness evolve rollback           # restore previous adopted genome
+learning-harness dream status              # idle consolidation state + embedding channel status
+learning-harness dream run [--preview]     # manual memory consolidation via contract (preview = candidates only)
+learning-harness import-doc FILE [--preview]  # import md/txt into memory graph: split, redact, contract-admit as E1 trial
 learning-harness dashboard                 # learning dashboard JSON (learned/effective/avoided failures/token trend)
 learning-harness dashboard --html dashboard.html
 learning-harness health                      # learning-health metrics JSON (admission rate, rejection reasons, utility)
@@ -145,7 +164,7 @@ learning-harness conventions import --file conventions.json  # dry-run; add --co
 
 ## HTTP API (local only)
 
-Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/openapi.json`. Main endpoints: `GET /api/settings`, `GET /api/logs`, `GET /api/logs/export`, `GET /api/tools`, `GET /api/metrics`, `GET /api/health`, `GET /api/curriculum`, `GET /api/dashboard`, `GET /api/meta`, `POST /api/meta/optimize`, `GET|POST /api/runs`, `GET /api/runs/{id}` (+ `/events`, `/replay`), `POST /api/runs/{id}/cancel|resume|feedback`, `GET /api/proposals`, `POST /api/proposals/{id}/approve|reject|revoke`, `GET /api/memory`, `POST /api/memory/{id}/rollback|retire|promote`, `POST /api/export`.
+Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/openapi.json`. Main endpoints: `GET /api/settings`, `GET /api/logs`, `GET /api/logs/export`, `GET /api/tools`, `GET /api/metrics`, `GET /api/health`, `GET /api/curriculum`, `GET /api/dashboard`, `GET /api/meta`, `POST /api/meta/optimize`, `GET /api/prompt`, `POST /api/prompt/optimize|rollback`, `GET /api/graph`, `GET /api/graph/search`, `POST /api/graph/extract`, `GET /api/evolve`, `POST /api/evolve/run|rollback`, `GET /api/embedding`, `GET /api/dream`, `POST /api/dream/run`, `POST /api/documents/import`, `GET|POST /api/runs`, `GET /api/runs/{id}` (+ `/events`, `/replay`), `POST /api/runs/{id}/cancel|resume|feedback`, `GET /api/proposals`, `POST /api/proposals/{id}/approve|reject|revoke`, `GET /api/memory`, `POST /api/memory/{id}/rollback|retire|promote`, `POST /api/export`.
 
 ## Known limitations (v0.8.3)
 

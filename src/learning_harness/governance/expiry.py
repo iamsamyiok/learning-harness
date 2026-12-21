@@ -59,6 +59,7 @@ class ExpiryService:
                 age = _age_s(item["expires_at"])
                 if age is not None and age >= 0:
                     self.memory.set_status(item["id"], "deprecated")
+                    self.memory.end_validity(item["id"])
                     self.approvals.create("memory", item["id"], "deprecated", "contract",
                                           scope={"reason": "expired",
                                                  "reason_code": "CONTRACT_TRIAL_EXPIRED"})

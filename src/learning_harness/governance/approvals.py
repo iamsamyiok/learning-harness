@@ -98,6 +98,7 @@ class GovernanceService:
             self._new_version(item_id, {"revoked": True, "reason": reason,
                                         "revoked_by_approval_of": pid})
             self.memory.set_status(item_id, "rolled_back")
+            self.memory.end_validity(item_id)
         self.proposals.set_status(pid, ProposalStatus.ROLLED_BACK.value,
                                   {**prop["validation"], "revoked_reason": reason})
         return {"proposal_id": pid, "revoked": True, "memory_item_id": item_id}
@@ -115,6 +116,7 @@ class GovernanceService:
                                               "reason_code": reason_code,
                                               "rolled_back_from_version": self.memory.current_version(item_id)})
         self.memory.set_status(item_id, "rolled_back")
+        self.memory.end_validity(item_id)
         self.approvals.create("memory", item_id, "rolled_back", actor,
                               scope={"reason": reason, "reason_code": reason_code})
         return {"memory_item_id": item_id, "rolled_back": True, "new_version": version}
@@ -126,6 +128,7 @@ class GovernanceService:
         if not item or item["status"] not in INJECTABLE:
             raise errors.PROPOSAL_EVIDENCE_INVALID(f"状态不符, 无法退役: {item_id}")
         self.memory.set_status(item_id, "deprecated")
+        self.memory.end_validity(item_id)
         self.approvals.create("memory", item_id, "deprecated", actor,
                               scope={"reason": reason, "reason_code": reason_code})
         return {"memory_item_id": item_id, "status": "deprecated"}
@@ -143,6 +146,7 @@ class GovernanceService:
             "invalidated": True, "invalidated_reason": reason,
             "previous_status": item["status"]})
         self.memory.set_status(item_id, "invalidated")
+        self.memory.end_validity(item_id)
         self.approvals.create(
             "memory", item_id, "invalidated", actor,
             scope={"reason": reason,
@@ -163,6 +167,7 @@ class GovernanceService:
         self._new_version(item_id, {"invalidated": False,
                                     "restored_to": prev})
         self.memory.set_status(item_id, prev)
+        self.memory.set_validity(item_id, valid_until=None)
         self.approvals.create(
             "memory", item_id, "restored", actor,
             scope={"reason_code": contract_mod.MEMORY_RESTORED,
@@ -225,8 +230,9 @@ class GovernanceService:
         passed=None(unverified)不触发任何处置——没有证据就不奖惩。"""
         actions: list[dict] = []
         if passed is None:
-            return actions
+            return actions  # 未验证: 强度不增强, 不存演示/教训, 不奖惩
         for item_id in item_ids:
+            self._record_skill_outcome(item_id, passed, run_id, actions)
             item = self.memory.get(item_id)
             if not item or item["status"] not in INJECTABLE:
                 continue
@@ -293,6 +299,41 @@ class GovernanceService:
                                 "run_id": run_id})
         return actions
 
+    def _record_skill_outcome(self, item_id: str, passed: bool,
+                              run_id: str, actions: list[dict]) -> None:
+        """技能进化(B): 确定性结果 → 强度更新 + 演示/教训分层记录。
+
+        只对技能类记忆; 失败时定位弱技能并提示修复候选可用,
+        但修复版不自动发布(须留出验证 + 合同准入)。"""
+        item = self.memory.get(item_id)
+        if not item:
+            return
+        from ..learning.skill_evolution import (
+            demonstration_record, is_skill, lesson_record, skill_meta,
+            weak_reasons)
+        if not is_skill(item):
+            return
+        self.memory.update_strength(item_id, passed, source="acceptance")
+        meta = skill_meta(item)
+        if passed:
+            self.memory.add_skill_record(item_id, demonstration_record(
+                goal=item.get("title", ""), steps=meta["steps"],
+                run_id=run_id, layer=meta["layer"]), run_id=run_id)
+        else:
+            self.memory.add_skill_record(item_id, lesson_record(
+                detail="技能注入后确定性验收未通过, 需定位弱点",
+                run_id=run_id, layer=meta["layer"],
+                tools=[str(st.get("tool")) for st in meta["steps"]
+                       if isinstance(st, dict)]), run_id=run_id)
+            reasons = weak_reasons(self.memory.get(item_id) or item)
+            if reasons:
+                actions.append({"memory_item_id": item_id,
+                                "action": "skill_weak_detected",
+                                "weak_reasons": reasons,
+                                "repair_candidate_available": True,
+                                "held_out_required": True,
+                                "run_id": run_id})
+
     def sweep_trial(self) -> list[dict]:
         """清理过期/耗尽的试用记忆(检索前调用), 全部留审计。"""
         actions: list[dict] = []
@@ -326,6 +367,14 @@ class GovernanceService:
         其它判定(天花板/不确定/探索性/无法评估)不奖惩——证据不足。"""
         verdict = str(report.get("verdict", ""))
         actions: list[dict] = []
+        if verdict.startswith(("退化", "初步有效")):
+            from ..learning.skill_evolution import is_skill
+            for _iid in sorted(set(item_ids)):
+                _item = self.memory.get(_iid)
+                if _item and is_skill(_item):
+                    self.memory.update_strength(
+                        _iid, verdict.startswith("初步有效"),
+                        source="benchmark")
         for item_id in sorted(set(item_ids)):
             item = self.memory.get(item_id)
             if not item or item["status"] not in INJECTABLE:
@@ -375,11 +424,19 @@ class GovernanceService:
         from ..memory.typing import canonical_type, policy_for
         memory_type = (decision or {}).get("memory_type") \
             or payload.get("memory_type") or canonical_type(prop["proposal_type"])
+        valid_from = (decision or {}).get("valid_from") \
+            or payload.get("valid_from")
+        valid_until = (decision or {}).get("valid_until") \
+            or payload.get("valid_until")
         content = {"content": payload.get("content", ""),
                    "evidence_level": payload.get("evidence_level", "E1"),
                    "approved_by_approval_id": approval_id,
                    "memory_type": memory_type,
-                   "skill": payload.get("skill")}
+                   "skill": payload.get("skill"),
+                   "valid_from": valid_from, "valid_until": valid_until,
+                   "skill_version": payload.get("skill_version"),
+                   "skill_parent_id": payload.get("skill_parent_id", ""),
+                   "layer": payload.get("layer")}
         if actor != "user":
             content["source"] = actor
         if trial:
@@ -402,10 +459,27 @@ class GovernanceService:
                     "weak_injection", pol["weak_injection"])),
                 "contract_reason_codes": (decision or {}).get("reason_codes", []),
             })
+        strength = None
+        if payload.get("skill"):
+            from ..learning.skill_evolution import initial_strength
+            # 合同试用发布来自确定性验收通过的运行: 初始强度记一次通过;
+            # 人工 approve 不冒充验证通过。
+            strength = initial_strength(verified=(actor == "contract"))
+            content["strength"] = strength
         self.memory.upsert_item(
             item_id, prop["proposal_type"], "monitored" if trial else "active",
             str(payload.get("title", ""))[:200], scope, version, content,
-            list(prop.get("source_refs", [])), expires_at=expires_at)
+            list(prop.get("source_refs", [])), expires_at=expires_at,
+            valid_from=valid_from, valid_until=valid_until,
+            strength=strength if strength is not None
+            else self.memory._KEEP)
+        if payload.get("skill"):
+            for rec in (payload.get("demonstrations") or []):
+                self.memory.add_skill_record(
+                    item_id, {**rec, "kind": "demonstration"})
+            for rec in (payload.get("lessons") or []):
+                self.memory.add_skill_record(
+                    item_id, {**rec, "kind": "lesson"})
         return item_id
 
     def _new_version(self, item_id: str, overlay: dict) -> int:

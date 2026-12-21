@@ -548,6 +548,14 @@ class Retriever:
                 if item_ns != want_ns:
                     skipped.append({"id": it["id"], "reason": "namespace_mismatch"})
                     continue
+                # 时序图谱(A): 未生效/已失效/窗口非法一律不注入,
+                # core 常驻也不能绕过有效期(fail-closed)。
+                from .temporal import validity_state
+                _validity = validity_state(it)
+                if not _validity["injectable"]:
+                    skipped.append({"id": it["id"],
+                                    "reason": _validity["reason"]})
+                    continue
                 # core 常驻块(Letta 式): 仅 active + scope.core, 绕过相关性
                 # 但仍受命名空间/过期/预算约束; 试用记忆不能常驻。
                 if (it.get("status") == "active"
@@ -746,6 +754,7 @@ class Retriever:
             content.get("evidence_level", ""),
             f"验证通过 {verified} 次" if verified else "",
             f"成功率 {verified}/{verified + regressions}" if (verified + regressions) else "",
+            f"有效至 {str(it.get('valid_until'))[:10]}" if it.get("valid_until") else "",
         ] if x)
         body = str(content.get("content", ""))
         skill = content.get("skill") or {}

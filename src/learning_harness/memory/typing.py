@@ -129,7 +129,14 @@ def decay_factor(item: dict, now: datetime.datetime | None = None) -> float:
     from ..learning.general import effective_half_life
     half = effective_half_life(half, int(item.get("verified_outcomes") or 0),
                                int(item.get("regression_count") or 0))
-    return round(math.pow(0.5, age_days / half), 4)
+    factor = math.pow(0.5, age_days / half)
+    # 技能进化(B): 艾宾浩斯强度保留率调制衰减——久未确定性通过的技能
+    # 排序自然沉底; 无强度记录的旧记忆行为不变。
+    strength = item.get("strength") or (item.get("content") or {}).get("strength")
+    if strength:
+        from ..learning.skill_evolution import retention
+        factor *= 0.5 + 0.5 * retention(strength, now)
+    return round(factor, 4)
 
 
 def type_summary(memories: list[dict]) -> dict:

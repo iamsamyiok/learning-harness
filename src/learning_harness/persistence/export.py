@@ -53,7 +53,7 @@ def redact(obj):
 
 TABLES = ("tasks", "runs", "events", "model_calls", "tool_calls", "tool_observations",
           "memory_items", "memory_versions", "learning_proposals", "approvals",
-          "evaluations", "retrieval_logs", "experiments")
+          "evaluations", "retrieval_logs", "experiments", "skill_records")
 
 
 class DataExporter:

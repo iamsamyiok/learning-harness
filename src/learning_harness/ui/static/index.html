@@ -179,6 +179,8 @@ white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
         <option value="semantic">记得更准（本机模型，要另外安装）</option>
         <option value="off">不记</option>
       </select>
+      <div class="meta" id="embState"></div>
+      <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="cfgDreaming" style="width:auto" onchange="saveDreaming()"> 空闲时自动整理记忆（每天至多一次, 整理结果经检查才生效）</label>
       <label>硅基流动 Key（选了上面第二项才要填）</label>
       <input type="password" id="cfgEmbKey" placeholder="把硅基流动 Key 粘贴到这里" autocomplete="off">
       <label>工作文件夹（它干活的地方）</label>
@@ -486,6 +488,12 @@ async function loadLearned(){
       '<div class="title">' + esc(zhTitle(m.title)) + '</div>' +
       '<div class="meta">' + esc((m.content || {}).content || '') + '</div>' +
       '<div class="meta">用过 ' + m.usage_count + ' 次 · 做对 ' + m.verified_outcomes + ' 次</div>' +
+      '<div class="meta">生效 ' + esc(String(m.valid_from || '').slice(0, 10)) +
+      ' · ' + (m.valid_until ? '失效 ' + esc(String(m.valid_until).slice(0, 10)) : '长期有效') +
+      (m.superseded_by ? ' · 已被新经验取代' : '') +
+      (((m.content || {}).skill || {}).steps ? ' · 技能 v' + (((m.content || {}).skill || {}).version || 1) : '') +
+      '</div><div class="row"><button class="btn" onclick="memTimeline(\'' + m.id + '\')">看演变</button></div>' +
+      '<div class="meta" id="tl-' + m.id + '"></div>' +
       ((m.status === 'active' || m.status === 'monitored')
         ? '<div class="row"><button class="btn danger" onclick="memAction(\'rollback\',\'' + m.id + '\')">忘掉它</button></div>' : '') +
       '</div>').join('');
@@ -495,6 +503,14 @@ async function loadLearned(){
       '<div class="meta">' + esc((p.payload || {}).content || '') + '</div></div>').join('');
     $('learned').innerHTML = html || '<div class="meta">它还没学到东西。让它做几个任务后再来看。</div>';
   }catch(e){ $('learned').innerHTML = '<div class="meta">加载失败：' + esc(e.message) + '</div>'; }
+}
+async function memTimeline(id){
+  const box = $('tl-' + id); if(!box) return;
+  try{
+    const tl = await get('/api/memory/' + id + '/timeline');
+    box.innerHTML = (tl.events || []).map(e =>
+      esc(String(e.at || '').slice(0, 10)) + ' ' + esc(e.detail || e.kind)).join('<br>');
+  }catch(e){ box.textContent = '演变记录加载失败'; }
 }
 async function memAction(action, id){
   try{ await post('/api/memory/' + id + '/' + action, {reason: 'via web ui'}); }
@@ -518,8 +534,18 @@ async function loadDashboard(){
       '<h2>有没有少犯同样的错</h2><div class="meta">记下的教训 ' + (a.error_lessons_total || 0) +
       ' 条 · 已经学会避开 ' + (a.error_lessons_promoted || 0) + ' 条</div>' +
       '<h2>学习方式</h2><div class="meta" id="metaBox">正在看它现在的学法…</div>' +
-      '<button class="btn" onclick="optimizeMeta()">优化学习方式</button> <span class="meta" id="metaResult"></span>';
-    loadMeta();
+      '<button class="btn" onclick="optimizeMeta()">优化学习方式</button> <span class="meta" id="metaResult"></span>' +
+      '<h2>提示词</h2><div class="meta" id="promptBox">正在看它现在的提示词…</div>' +
+      '<button class="btn" onclick="optimizePrompt()">试着优化提示词</button> <span class="meta" id="promptResult"></span>' +
+      '<h2>经验图</h2><div class="meta" id="graphBox">正在看任务和经验的关系…</div>' +
+      '<button class="btn" onclick="extractGraph()">整理跨任务经验</button> <span class="meta" id="graphResult"></span>' +
+      '<h2>自我进化</h2><div class="meta" id="evolveBox">正在看它进化到第几代…</div>' +
+      '<button class="btn" onclick="runEvolve()">试着进化一代</button> <button class="btn ghost" onclick="rollbackEvolve()">退回上一代</button> <span class="meta" id="evolveResult"></span>' +
+      '<h2>整理记忆</h2><div class="meta" id="dreamBox">正在看上次整理…</div>' +
+      '<button class="btn" onclick="runDream()">现在整理一次</button> <span class="meta" id="dreamResult"></span>' +
+      '<h2>把文档教给它</h2><div class="meta">选一个 md/txt 文档, 它会切分、脱敏, 经检查后记进经验图(先试用, 不直接当真理)。</div>' +
+      '<input type="file" id="docFile" accept=".md,.markdown,.txt"> <button class="btn" onclick="importDoc()">导入文档</button> <span class="meta" id="docResult"></span>';
+    loadMeta(); loadPrompt(); loadGraph(); loadEvolve(); loadDream();
   }catch(e){ $('dashboard').innerHTML = '<div class="meta">加载失败：' + esc(e.message) + '</div>'; }
 }
 
@@ -536,6 +562,99 @@ async function loadMeta(){
   }catch(e){ const b=$('metaBox'); if(b) b.textContent='暂时看不到学习方式'; }
 }
 
+async function loadPrompt(){
+  try{
+    const m = await get('/api/prompt');
+    const ev = (m.evolution || []).slice(-5).reverse().map(e =>
+      esc((e.created_at||'').slice(0,10)) + ' 第' + e.version + '版 ' +
+      (e.action==='adopt' ? '对照胜出, 已生效' : e.action==='rollback' ? '已退回上一版' : '试了, 保持原样') +
+      (e.tasks ? '（对照 ' + e.tasks + ' 题: 原来对 ' + e.current_passed + ' / 新版对 ' + e.candidate_passed + '）' : '')
+    ).join('<br>');
+    $('promptBox').innerHTML = (m.guidance ? '现在的补充指导: ' + esc(m.guidance) : '现在用的是基础提示词, 还没有进化出的补充指导') +
+      (ev ? '<br>' + ev : '<br>还没优化过');
+  }catch(e){ const b=$('promptBox'); if(b) b.textContent='暂时看不到提示词'; }
+}
+
+async function optimizePrompt(){
+  $('promptResult').textContent = '正在根据失败记录提候选…';
+  try{
+    const r = await post('/api/prompt/optimize', {});
+    $('promptResult').textContent = r.plain + (r.rationale && r.rationale.length ? '（' + r.rationale.join('；') + '）' : '');
+    loadPrompt();
+  }catch(e){ $('promptResult').textContent = '优化没成功：' + e.message; }
+}
+
+async function loadGraph(){
+  try{
+    const g = await get('/api/graph'); const n = g.nodes || {}; const e = g.edges || {};
+    const rel = {supports:'支持', conflicts:'冲突', supersedes:'取代', caused_by:'源于任务', applies_to:'曾用于任务', derived_from:'来自文档'};
+    const recent = (g.recent_relations || []).slice(0,5).map(r =>
+      esc(r.src_title || r.src_kind) + ' —' + (rel[r.relation] || r.relation) + '→ ' + esc(r.dst_title || r.dst_kind)
+    ).join('<br>');
+    $('graphBox').innerHTML = '任务 ' + (n.task||0) + ' 个 · 经验 ' + (n.experience||0) + ' 条 · 技能 ' + (n.skill||0) +
+      ' 个 · 文档 ' + (n.document||0) + ' 段 · 关系 ' + Object.values(e).reduce((a,b)=>a+b,0) + ' 条' + (recent ? '<br>' + recent : '<br>做几个任务后, 这里会出现关系');
+  }catch(e){ const b=$('graphBox'); if(b) b.textContent='暂时看不到经验图'; }
+}
+
+async function extractGraph(){
+  $('graphResult').textContent = '正在整理…';
+  try{
+    const r = await post('/api/graph/extract', {});
+    $('graphResult').textContent = r.plain;
+    loadGraph();
+  }catch(e){ $('graphResult').textContent = '整理没成功：' + e.message; }
+}
+
+async function loadEvolve(){
+  try{
+    const m = await get('/api/evolve'); const lin = m.lineage || [];
+    const recent = lin.slice(-5).reverse().map(e =>
+      '第' + e.generation + '代 ' + (e.action==='adopt' ? '对照胜出, 已生效' : e.action==='rollback' ? '已退回上一代' : '试了, 保持原样')).join('<br>');
+    $('evolveBox').innerHTML = '学习方式和提示词一起进化, 每代都要同题对照胜出才生效' + (recent ? '<br>' + recent : '<br>还没进化过');
+  }catch(e){ const b=$('evolveBox'); if(b) b.textContent='暂时看不到进化记录'; }
+}
+async function runEvolve(){
+  $('evolveResult').textContent = '正在变异并同题对照…';
+  try{ const r = await post('/api/evolve/run', {}); $('evolveResult').textContent = r.plain; loadEvolve(); loadMeta(); loadPrompt(); }
+  catch(e){ $('evolveResult').textContent = '进化没成功：' + e.message; }
+}
+async function rollbackEvolve(){
+  try{ const r = await post('/api/evolve/rollback', {}); $('evolveResult').textContent = r.plain; loadEvolve(); }
+  catch(e){ $('evolveResult').textContent = e.message; }
+}
+async function loadDream(){
+  try{
+    const m = await get('/api/dream');
+    $('dreamBox').textContent = (m.enabled ? '空闲时会自动整理' : '自动整理已关') +
+      (m.last_run_at ? ' · 上次整理 ' + String(m.last_run_at).slice(0,16).replace('T',' ') : ' · 还没整理过');
+  }catch(e){ const b=$('dreamBox'); if(b) b.textContent='暂时看不到整理状态'; }
+}
+async function runDream(){
+  $('dreamResult').textContent = '正在整理…';
+  try{ const r = await post('/api/dream/run', {}); $('dreamResult').textContent = r.plain; loadDream(); loadGraph(); }
+  catch(e){ $('dreamResult').textContent = '整理没成功：' + e.message; }
+}
+async function importDoc(){
+  const f = $('docFile').files[0];
+  if(!f){ $('docResult').textContent = '先选一个文档'; return; }
+  $('docResult').textContent = '正在导入…';
+  try{
+    const text = await f.text();
+    const r = await post('/api/documents/import', {name: f.name, text: text});
+    $('docResult').textContent = r.plain; loadGraph();
+  }catch(e){ $('docResult').textContent = '导入没成功：' + e.message; }
+}
+async function saveDreaming(){
+  try{ await post('/api/settings', {dreaming_enabled: $('cfgDreaming').checked}); $('cfgState').textContent = '已保存'; }
+  catch(e){ $('cfgState').textContent = '保存没成功：' + e.message; }
+}
+async function loadEmbedding(){
+  try{
+    const m = await get('/api/embedding');
+    const names = {hash:'简单记住', semantic:'本机语义模型', siliconflow:'硅基流动语义', off:'不记'};
+    $('embState').textContent = '现在实际用的是: ' + (names[m.effective_mode] || m.effective_mode) + (m.hint ? '（' + m.hint + '）' : '');
+  }catch(e){}
+}
 async function optimizeMeta(){
   $('metaResult').textContent = '正在对照试两种学法…';
   try{
@@ -587,6 +706,8 @@ async function loadSettings(){
     $('cfgBaseUrl').value = p.base_url || ''; $('cfgModel').value = p.model_name || '';
     $('cfgThinking').value = p.thinking || 'auto';
     $('cfgEmbedding').value = s.memory_embedding || 'hash';
+    $('cfgDreaming').checked = s.dreaming_enabled !== false;
+    loadEmbedding();
     $('cfgWorkspace').value = s.workspace_root || ''; $('cfgLang').value = s.language || 'zh';
     if(s.workspace_effective) $('cfgWorkspaceState').textContent =
       '现在生效的工作文件夹：' + s.workspace_effective + '。在这个文件夹里它直接干活不用你确认（有备份能回滚）；文件夹外碰不了，系统级危险命令会被拦。改路径后保存即可，不存在会自动创建。';

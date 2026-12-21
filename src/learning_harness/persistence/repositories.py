@@ -227,23 +227,53 @@ class MemoryRepo:
         self.db = db
 
     # ── 写入(版本化 + FTS 同步) ──
+    _KEEP = object()  # 时序/强度字段哨兵: 不传=保留已有值, 传 None=显式清空
+
     def upsert_item(self, item_id: str, item_type: str, status: str, title: str, scope: dict,
                     version: int, content: dict, evidence: list,
-                    expires_at: str | None = None) -> None:
+                    expires_at: str | None = None,
+                    valid_from=_KEEP, valid_until=_KEEP,
+                    superseded_by=_KEEP, supersedes=_KEEP,
+                    strength=_KEEP) -> None:
         now = utc_now()
         version_id = f"mv_{item_id}_{version}"
+        content = dict(content or {})
         with self.db.transaction() as cur:
-            exists = cur.execute("SELECT 1 FROM memory_items WHERE id=?", (item_id,)).fetchone()
-            if exists:
+            row = cur.execute(
+                "SELECT valid_from, valid_until, superseded_by, supersedes_json, "
+                "strength_json, created_at FROM memory_items WHERE id=?",
+                (item_id,)).fetchone()
+            if row:
+                vf = row[0] if valid_from is self._KEEP else valid_from
+                vu = row[1] if valid_until is self._KEEP else valid_until
+                sb = row[2] if superseded_by is self._KEEP else superseded_by
+                sup = _loads(row[3], []) if supersedes is self._KEEP else supersedes
+                stg = _loads(row[4], {}) if strength is self._KEEP else strength
+                vf = vf or row[5] or now
                 cur.execute(
                     "UPDATE memory_items SET item_type=?, status=?, scope_json=?, "
-                    "current_version_id=?, title=?, expires_at=? WHERE id=?",
-                    (item_type, status, _dumps(scope), version_id, title, expires_at, item_id))
+                    "current_version_id=?, title=?, expires_at=?, valid_from=?, "
+                    "valid_until=?, superseded_by=?, supersedes_json=?, "
+                    "strength_json=? WHERE id=?",
+                    (item_type, status, _dumps(scope), version_id, title, expires_at,
+                     vf, vu, sb, _dumps(sup or []), _dumps(stg or {}), item_id))
             else:
+                vf = now if valid_from is self._KEEP else (valid_from or now)
+                vu = None if valid_until is self._KEEP else valid_until
+                sb = None if superseded_by is self._KEEP else superseded_by
+                sup = [] if supersedes is self._KEEP else supersedes
+                stg = {} if strength is self._KEEP else strength
                 cur.execute(
-                    "INSERT INTO memory_items(id, item_type, status, scope_json, current_version_id, "
-                    "title, expires_at, created_at) VALUES(?,?,?,?,?,?,?,?)",
-                    (item_id, item_type, status, _dumps(scope), version_id, title, expires_at, now))
+                    "INSERT INTO memory_items(id, item_type, status, scope_json, "
+                    "current_version_id, title, expires_at, created_at, valid_from, "
+                    "valid_until, superseded_by, supersedes_json, strength_json) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (item_id, item_type, status, _dumps(scope), version_id, title,
+                     expires_at, now, vf, vu, sb, _dumps(sup or []),
+                     _dumps(stg or {})))
+            # 版本内容镜像时序字段: 时间线/导出不依赖列是否齐全
+            content.update({"valid_from": vf, "valid_until": vu,
+                            "superseded_by": sb, "supersedes": list(sup or [])})
             cur.execute(
                 "INSERT OR IGNORE INTO memory_versions(id, memory_item_id, version, content_json, "
                 "evidence_json, created_at) VALUES(?,?,?,?,?,?)",
@@ -299,13 +329,154 @@ class MemoryRepo:
         d = dict(row)
         d["scope"] = _loads(d.pop("scope_json"), {})
         d["support_runs"] = _loads(d.pop("support_runs_json", "[]"), [])
+        d["supersedes"] = _loads(d.pop("supersedes_json", "[]"), [])
+        d["strength"] = _loads(d.pop("strength_json", "{}"), {})
         d.pop("current_version_id", None)
         if "_content_json" in d:  # JOIN 路径: 一次查询带回当前版本(去 N+1)
             d["content"] = _loads(d.pop("_content_json"), {})
             d["evidence"] = _loads(d.pop("_evidence_json"), [])
         else:
             d["content"], d["evidence"] = {}, []
+        # 时序列是权威值(迁移后恒存在): valid_until=None 表示长期有效/
+        # 已恢复, 不能被版本内容里的旧镜像盖回; 仅 valid_from 缺失时
+        # 以创建时间兜底(旧行)。
+        content = d["content"] or {}
+        d["valid_from"] = d.get("valid_from") or content.get("valid_from") \
+            or d.get("created_at")
+        if "valid_until" not in d:
+            d["valid_until"] = content.get("valid_until")
+        if "superseded_by" not in d:
+            d["superseded_by"] = content.get("superseded_by")
+        if not d["supersedes"]:
+            d["supersedes"] = list(content.get("supersedes") or [])
+        if not d["strength"]:
+            d["strength"] = dict(content.get("strength") or {})
         return d
+
+    # ── 时序图谱(A) ──
+    def mark_superseded(self, old_id: str, by_id: str,
+                        at: str | None = None) -> dict:
+        """冲突取代: 旧记忆收口 valid_until 并链接新记忆, 新记忆记 supersedes。
+
+        双向链接 + 时间收口在一个事务里; 旧内容保留, 只停注入。"""
+        from ..memory.temporal import normalize_ts, parse_ts
+        at = normalize_ts(at) or utc_now()
+        old = self.get(old_id)
+        if not old:
+            return {"superseded": False, "reason": "old_not_found"}
+        vu = old.get("valid_until")
+        if vu and parse_ts(vu) and parse_ts(vu) < parse_ts(at):
+            at = vu  # 已更早失效: 不把失效时间往后推
+        with self.db.transaction() as cur:
+            cur.execute(
+                "UPDATE memory_items SET status='superseded', valid_until=?, "
+                "superseded_by=? WHERE id=?", (at, by_id, old_id))
+            row = cur.execute("SELECT supersedes_json FROM memory_items "
+                              "WHERE id=?", (by_id,)).fetchone()
+            if row:
+                sup = _loads(row[0], [])
+                if old_id not in sup:
+                    sup.append(old_id)
+                    cur.execute("UPDATE memory_items SET supersedes_json=? "
+                                "WHERE id=?", (_dumps(sup), by_id))
+        return {"superseded": True, "old_id": old_id, "by_id": by_id,
+                "valid_until": at}
+
+    def set_validity(self, item_id: str, valid_from=_KEEP,
+                     valid_until=_KEEP) -> None:
+        """显式改有效期窗口(传 None 清空 valid_until, 如 restore)。"""
+        from ..memory.temporal import validate_window
+        item = self.get(item_id)
+        if not item:
+            return
+        vf = item.get("valid_from") if valid_from is self._KEEP else valid_from
+        vu = item.get("valid_until") if valid_until is self._KEEP else valid_until
+        vf, vu = validate_window(vf, vu)
+        self.db.execute(
+            "UPDATE memory_items SET valid_from=?, valid_until=? WHERE id=?",
+            (vf or item.get("created_at"), vu, item_id))
+
+    def end_validity(self, item_id: str, at: str | None = None) -> None:
+        """退役/回滚/失效时收口 valid_until(不往后推已有更早失效)。"""
+        from ..memory.temporal import normalize_ts, parse_ts
+        item = self.get(item_id)
+        if not item:
+            return
+        at = normalize_ts(at) or utc_now()
+        vu = item.get("valid_until")
+        if vu and parse_ts(vu) and parse_ts(vu) <= parse_ts(at):
+            return
+        self.db.execute("UPDATE memory_items SET valid_until=? WHERE id=?",
+                        (at, item_id))
+
+    def timeline(self, item_id: str) -> dict | None:
+        """演变时间线: 版本 + 治理决定 + supersede 双向链接(脱敏)。"""
+        item = self.get(item_id)
+        if not item:
+            return None
+        approvals = []
+        for r in self.db.query(
+                "SELECT * FROM approvals WHERE target_id=? ORDER BY rowid",
+                (item_id,)):
+            d = dict(r)
+            d["scope"] = _loads(d.pop("scope_json"), {})
+            approvals.append(d)
+        related = {}
+        for rid in list(item.get("supersedes") or []) + \
+                ([item["superseded_by"]] if item.get("superseded_by") else []):
+            rel = self.get(rid)
+            if rel:
+                related[rid] = rel
+        from ..memory.temporal import build_timeline
+        return build_timeline(item, self.versions(item_id), approvals, related)
+
+    # ── 技能进化(B): 强度 + 演示/教训记录 ──
+    def update_strength(self, item_id: str, passed: bool | None,
+                        source: str = "acceptance") -> dict:
+        """艾宾浩斯强度更新: 仅确定性通过增强(见 skill_evolution)。"""
+        from ..learning.skill_evolution import update_strength as _upd
+        item = self.get(item_id)
+        if not item:
+            return {}
+        strength = _upd(item.get("strength") or {}, passed, source)
+        self.db.execute("UPDATE memory_items SET strength_json=? WHERE id=?",
+                        (_dumps(strength), item_id))
+        return strength
+
+    def add_skill_record(self, item_id: str, record: dict,
+                         run_id: str = "") -> str:
+        """存一条演示/教训(脱敏截断, 分层 general/task_specific)。"""
+        from ..learning.skill_evolution import LAYERS, sanitize_record
+        rec = sanitize_record(record)
+        kind = rec.get("kind") if rec.get("kind") in ("demonstration", "lesson") \
+            else "lesson"
+        layer = rec.get("layer") if rec.get("layer") in LAYERS else "general"
+        rid = new_id("skrec")
+        self.db.execute(
+            "INSERT INTO skill_records(id, memory_item_id, kind, layer, "
+            "payload_json, run_id, created_at) VALUES(?,?,?,?,?,?,?)",
+            (rid, item_id, kind, layer, _dumps(rec),
+             run_id or str(rec.get("run_id") or ""), utc_now()))
+        return rid
+
+    def skill_records(self, item_id: str | None = None,
+                      kind: str | None = None,
+                      limit: int = 200) -> list[dict]:
+        q, args = "SELECT * FROM skill_records WHERE 1=1", []
+        if item_id:
+            q += " AND memory_item_id=?"
+            args.append(item_id)
+        if kind:
+            q += " AND kind=?"
+            args.append(kind)
+        q += " ORDER BY created_at, rowid LIMIT ?"
+        args.append(max(0, int(limit)))
+        out = []
+        for r in self.db.query(q, tuple(args)):
+            d = dict(r)
+            d["payload"] = _loads(d.pop("payload_json"), {})
+            out.append(d)
+        return out
 
     def get(self, item_id: str) -> dict | None:
         rows = self.db.query(self._SELECT + " WHERE i.id=?", (item_id,))

@@ -214,9 +214,12 @@ class ProposalService:
                                             if t not in existing_kw]
                     if merged:
                         raw["scope"]["keywords"] = merged[:16]
-            consolidation = consolidate(raw, [m for m in existing
-                                              if m.get("status") in ("active", "monitored")])
-            novelty = check_novelty(raw, existing)
+            from ..memory.temporal import is_currently_valid
+            current = [m for m in existing
+                       if m.get("status") in ("active", "monitored")
+                       and is_currently_valid(m)]
+            consolidation = consolidate(raw, current)
+            novelty = check_novelty(raw, current)
             if novelty["novel"] and consolidation["best"]["relation"] == "supports":
                 novelty = {"novel": False,
                            "duplicate_of": consolidation["best"]["target_id"]}
@@ -235,7 +238,7 @@ class ProposalService:
                 existing = [m for m in self.memory.list_items()
                             if str((m.get("scope") or {}).get("namespace") or "default") == namespace]
                 continue
-            injectable = [m for m in existing if m.get("status") in ("active", "monitored")]
+            injectable = current
             conflict_ids = check_conflict(raw, injectable)
             # 巩固关系只取最强一条进合同处置: 一条新记忆至多取代它真正
             # 更新的那条旧记忆, 不因模板化措辞相似而批量 supersede 无关项。
@@ -270,18 +273,23 @@ class ProposalService:
             result = gov.approve(pid, actor="contract", note="contract-trial",
                                  decision=decision, trial=True)
             for old_id in decision.get("supersede", []):
-                self.memory.set_status(old_id, "superseded")
-                gov.approvals.create("memory", old_id, "superseded", "contract",
-                                     scope={"reason": "被新试用记忆取代",
-                                            "by_proposal": pid,
-                                            "reason_codes": decision["reason_codes"]})
+                marked = self.memory.mark_superseded(
+                    old_id, result["memory_item_id"])
+                gov.approvals.create(
+                    "memory", old_id, "superseded", "contract",
+                    scope={"reason": "被新试用记忆取代",
+                           "by_proposal": pid,
+                           "by_memory_item_id": result["memory_item_id"],
+                           "valid_until": marked.get("valid_until"),
+                           "reason_codes": decision["reason_codes"]})
             existing = [m for m in self.memory.list_items()
                         if str((m.get("scope") or {}).get("namespace") or "default") == namespace]
             out.append({"status": "monitored", "id": pid, "title": title,
                         "type": raw["type"], "conflicts": conflict_ids,
                         "memory_item_id": result["memory_item_id"],
                         "reason_codes": decision["reason_codes"],
-                        "decision": decision, "source": "contract"})
+                        "decision": decision, "source": "contract",
+                        "superseded": decision.get("supersede", [])})
         return out
 
     def _check_skill(self, raw: dict) -> dict:
@@ -297,6 +305,21 @@ class ProposalService:
         missing = sorted({str(s.get("tool", "")) for s in steps} - self.registered_tools)
         if missing:
             return {"valid": False, "problems": [f"技能引用了未注册的工具: {', '.join(missing)}"]}
+        parent_id = str(raw.get("skill_parent_id") or "")
+        if parent_id:
+            parent = self.memory.get(parent_id)
+            if not parent:
+                return {"valid": False,
+                        "problems": [f"技能父版不存在: {parent_id}"]}
+            from .skill_evolution import skill_meta
+            want = skill_meta(parent)["version"] + 1
+            try:
+                got = int(raw.get("skill_version") or 1)
+            except (TypeError, ValueError):
+                got = 0
+            if got != want:
+                return {"valid": False,
+                        "problems": [f"修复版版本号应为父版+1({want}), 收到 {got}"]}
         return {"valid": True, "problems": []}
 
     def _store(self, raw: dict, run_id: str, status: str, validation: dict) -> str:
@@ -305,7 +328,13 @@ class ProposalService:
         raw = enrich_candidate(raw)
         from .general import tag_candidate
         raw = tag_candidate(raw)
-        payload = {k: v for k, v in raw.items() if k not in ("steps",)}
+        payload = {k: v for k, v in raw.items()
+                   if k not in ("steps", "held_out_required", "weak_reasons")}
+        from .skill_evolution import sanitize_records
+        if payload.get("demonstrations"):
+            payload["demonstrations"] = sanitize_records(payload["demonstrations"])
+        if payload.get("lessons"):
+            payload["lessons"] = sanitize_records(payload["lessons"])
         from ..memory.typing import canonical_type
         payload["memory_type"] = canonical_type(raw.get("type"))
         if raw.get("type") in ("skill", "procedure") and raw.get("steps"):
@@ -316,7 +345,29 @@ class ProposalService:
                     required_tools=sorted({str(s.get("tool", "")) for s in raw.get("steps") or []}),
                     preconditions=list((raw.get("scope") or {}).get("preconditions", [])),
                     failure_conditions=list(raw.get("counterexamples", [])))
-                payload["skill"] = cand.to_dict()
+                skill_dict = cand.to_dict()
+                from .skill_evolution import classify_layer
+                layer = raw.get("layer")
+                if layer not in ("general", "task_specific"):
+                    layer = classify_layer(
+                        raw.get("scope") or {},
+                        f"{raw.get('title', '')} {raw.get('content', '')}")
+                try:
+                    version = max(1, int(raw.get("skill_version") or 1))
+                except (TypeError, ValueError):
+                    version = 1
+                skill_dict.update({
+                    "version": version,
+                    "parent_id": str(raw.get("skill_parent_id") or ""),
+                    "layer": layer,
+                    "demonstrations": sanitize_records(
+                        raw.get("demonstrations")),
+                    "lessons": sanitize_records(raw.get("lessons")),
+                })
+                payload["skill"] = skill_dict
+                payload["skill_version"] = version
+                payload["skill_parent_id"] = skill_dict["parent_id"]
+                payload["layer"] = layer
             except (TypeError, ValueError) as e:
                 status, validation = "validation_failed", {"valid": False, "problems": [f"技能结构非法: {e}"]}
         # 单次运行的反思最多给出 E1; E3/E4 只能来自对照实验(governance.promote_evidence)

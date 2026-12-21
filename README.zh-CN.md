@@ -162,10 +162,13 @@ Created hello.md with content 'hello learning harness' and confirmed by reading 
 ```bash
 learning-harness proposals          # 最近候选的合同决定与原因码
 learning-harness memory             # 试用（monitored）与正式（active）记忆
+learning-harness memory --timeline <mem>  # 有效期/取代演变时间线
 learning-harness rollback <mem>     # 可选手动干预：停止注入某条记忆
 ```
 
 准入必须同时满足：来源运行通过确定性验收（失败模式可以来自验收确定性失败的运行）、证据引用在轨迹中真实存在、适用范围具体（通配范围直接拒绝，模糊范围收窄为关键词）、内容不指示高风险行为（保存凭据、绕过审批/安全、破坏性 shell、越界路径——一律自动拒绝）。弱证据候选不能覆盖强证据记忆。每次决定都写入审计日志，原因码如 `CONTRACT_OK`、`CONTRACT_UNVERIFIED_RUN`、`CONTRACT_HIGH_RISK_CONTENT`、`CONTRACT_SCOPE_TOO_BROAD`。
+
+记忆带有效期（`valid_from`/`valid_until`，与试用 TTL 分开）：未生效/已失效不注入，冲突时旧记忆收口 `valid_until` 并链接 `superseded_by`/`supersedes`，演变时间线可在 `memory --timeline`、`GET /api/memory/{id}/timeline` 与网页界面查看。技能带版本（`version`/`parent`），成功存演示、失败存教训并分层（`general`/`task_specific`，脱敏），弱技能修复版须留出确定性验证通过并经合同准入才保留；艾宾浩斯强度仅测试/验收通过才增强、随时间衰减（`GET /api/skills`，SDK `skill_evolution()`/`repair_skill()`）。
 
 准入的记忆先进入**试用期**（`monitored`）：最多注入 `contract_trial_max_injections` 次（默认 5），有效期 `contract_trial_ttl_days` 天（默认 30）。重复已验证成功自动晋级为 `active` 并升到 E2；回归超标自动回滚；试用耗尽或到期自动退役。在配置里设 `learning_mode: "review"` 可恢复旧版人工审批队列（仅为兼容保留）。
 
@@ -209,6 +212,14 @@ learning-harness serve              # 自动打开浏览器 http://127.0.0.1:876
 练习课程按真实失败分布加权（M5：按原因码与记忆类型）；合同可在硬边界内自调试用参数：`learning-harness tune` 查看建议，`learning-harness tune --apply` 应用并留审计，`learning-harness tune --rollback` 恢复原参数。准入安全条款永不参与调参。
 
 记忆设计本身的元学习（0.16.0，借 ALMA 思想、学习合同把关）：`learning-harness meta run` 先做失败归因（未注入/注入未遵循/部分遵循），提出有界的检索/注入策略候选，只有在同一任务集的配对对照中胜过现行策略才生效——没胜出就不改，每次候选、评估与判定都进设计档案（`learning-harness meta status|propose|archive|rollback`；网页学习情况页有「优化学习方式」按钮和策略演进）。结构级建议只记录，永不执行模型生成的代码。
+
+上下文进化（吸收批次 C，借 ACE 思想、学习合同把关）：系统提示的协议/安全核心不可变，只有一小段进化指导可演化。候选（来自失败信号、可选的模型反思，或 `learning-harness prompt run --candidate-file FILE`）先过与记忆候选相同的安全扫描并版本化存档，只有在同一任务集配对对照（确定性验收）中胜过现版才生效（`learning-harness prompt run --tasks tasks.json`，可加 `--model`）；无对照不生效，复测发现回归（`learning-harness prompt recheck --tasks tasks.json`）或 `learning-harness prompt rollback` 退回上一版（`learning-harness prompt status|propose|archive`；网页学习情况页可见提示词演进）。
+
+经验图（吸收批次 D，借 EXG/ExpeL 思想）：任务、经验、技能构成结构化关系图（supports/conflicts/supersedes/caused_by/applies_to 五种边，由运行、注入、提案、技能记录确定性同步）。同主题、跨至少两个任务且有已验证成功的经验簇被提取为可迁移经验，仍走自动学习合同准入（`learning-harness graph extract`，`--preview` 只看不发布，`--model` 让模型归纳但必须引用图内真实成员）；一跳/两跳图扩展把关联经验带进注入（`learning-harness graph show`、`learning-harness graph search --goal "..." --hops 2`）。注入后通过只记录、不宣称因果。
+
+受控自改（吸收批次 E，借 DGM/ALMA 思想、学习合同把关）：策略参数与提示指导作为同一基因组在统一档案里进化——父代按历史配对对照收益采样，变异候选（参数/指导/组合）改了哪一维就必须在哪一维配对对照胜出，家谱、fitness 与回滚全记录（`learning-harness evolve status|propose|run|archive|lineage|rollback`，可加 `--model`/`--tasks`；网页学习情况页有「自我进化」区）。与 DGM 不同，模型生成的代码永不执行、也不保存；只能调有界参数与指导段。
+
+记忆补强（吸收批次 F，借 Mem0/Letta/Cognee 思想）：嵌入状态报告配置通道与实际生效通道及人话回退原因（本地语义走可选 fastembed，任何失败回退哈希）；空闲 dreaming 巩固在你不在时后台整理（可配置、设置页开关）或手动触发（`learning-harness dream run`，`--preview` 只看不发布），跨任务经验与合并抽象候选仍经合同准入并有已验证证据门槛；文档入记忆图（`learning-harness import-doc FILE`，`--preview` 只看）——md/txt 按标题切分、脱敏、投毒块整块跳过、经合同进 E1 试用并建 derived_from 来源边，因为文档写了不等于已验证。
 
 学习仪表盘（M6）汇总一切：`learning-harness dashboard`（JSON）或 `learning-harness dashboard --html dashboard.html`——学到了什么、哪些记忆生效、避免的重复失败与 prompt token 趋势；网页界面有同名页签。
 
@@ -276,6 +287,8 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `health` | 学习健康指标 JSON（准入率、拒绝原因、晋级/回滚、效用分布） |
 | `curriculum --out FILE --max-tasks N` | 从失败模式自动生成带确定性验收的练习课程 |
 | `meta status\|propose [--model]\|run [--model]\|archive\|rollback` | 记忆设计元学习：归因→有界候选→配对对照→胜出才生效，设计档案可查 |
+| `prompt status\|propose\|run\|archive\|rollback\|recheck [--candidate-file FILE] [--tasks FILE] [--model]` | 上下文进化：提示指导候选、配对确定性对照、胜出才生效、版本档案与回滚 |
+| `graph show\|extract\|search [--goal TEXT] [--hops N] [--preview] [--model]` | 经验图：任务/经验/技能关系、跨任务经验提取过合同、一跳/两跳扩展检索 |
 | `dashboard [--html FILE]` · `tune [--apply\|--rollback]` · `abstract [--supersede]` · `forget ID\|--stale` · `restore-memory ID` · `skills DIR` | 学习仪表盘、受限合同自调参、合并抽象、显式遗忘、技能导出 |
 
 所有命令都接受 `--lang zh\|en`（核心界面语言；也可配 `language` 或环境变量 `LEARNING_HARNESS_LANG`）。`proposals`、`memory`、`runs` 接受 `--json`。
