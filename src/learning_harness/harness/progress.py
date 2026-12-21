@@ -84,6 +84,62 @@ def humanize_event(event_type: str, payload: dict | None) -> dict | None:
     target = tool_target(p.get("args"))
     where = f": {target}" if target else ""
 
+    if event_type in ("startup.begin", "phase.startup"):
+        return _stage("startup", "正在启动, 检查配置和工作文件夹", waiting_for="启动")
+    if event_type == "startup.ready":
+        return _stage("startup", "准备好了, 可以开始", done=True)
+    if event_type == "config.checked":
+        ok = p.get("ok", True)
+        return _stage("config", "配置检查通过" if ok else "配置还没填好, 去设置里补一下",
+                      done=True, detail=_clip(p.get("detail"), 100))
+    if event_type == "proposal.created":
+        title = _clip(p.get("title") or "一条经验", 60)
+        status = str(p.get("status") or "")
+        if status in ("monitored", "active", "merged_support"):
+            return _stage("learning", f"学到了「{title}」, 已留下来试用", done=True)
+        if status == "pending_review":
+            return _stage("learning", f"学到了「{title}」, 先放着等验证", done=True)
+        if status in ("rejected", "validation_failed"):
+            reason = _clip((p.get("decision") or {}).get("reason_label")
+                           or p.get("reason_label"), 80)
+            return _stage("learning",
+                          f"「{title}」没留下来" + (f": {reason}" if reason else ""),
+                          done=True)
+        return _stage("learning", f"「{title}」已记录", done=True)
+    if event_type == "learning.decision":
+        return _stage("learning", _clip(p.get("text") or "学习判定完成", 120),
+                      done=True)
+    if event_type in ("update.checking", "update.checked", "update.applying",
+                      "update.applied", "update.failed"):
+        texts = {"update.checking": "正在检查有没有新版本",
+                 "update.checked": "版本检查完了",
+                 "update.applying": "正在更新, 别关页面",
+                 "update.applied": "更新好了, 重启后生效",
+                 "update.failed": "更新没成功, 不影响使用"}
+        return _stage("update", texts[event_type],
+                      waiting_for="检查更新" if event_type.endswith("ing") else "",
+                      done=not event_type.endswith("ing"),
+                      detail=_clip(p.get("detail"), 100))
+    if event_type in ("scheduler.checked", "scheduler.running", "scheduler.done",
+                      "scheduler.failed"):
+        name = _clip(p.get("name") or "定时任务", 60)
+        texts = {"scheduler.checked": "定时任务检查完了, 暂时没到点的",
+                 "scheduler.running": f"定时任务「{name}」正在做",
+                 "scheduler.done": f"定时任务「{name}」做完了",
+                 "scheduler.failed": f"定时任务「{name}」没做成, 已记日志"}
+        return _stage("scheduler", texts[event_type],
+                      waiting_for="定时任务" if event_type.endswith("running") else "",
+                      done=event_type not in ("scheduler.running",))
+    if event_type in ("dreaming.checking", "dreaming.running", "dreaming.done",
+                      "dreaming.skipped", "dreaming.failed"):
+        texts = {"dreaming.checking": "正在看要不要空闲整理记忆",
+                 "dreaming.running": "空闲整理记忆中",
+                 "dreaming.done": "记忆整理完了",
+                 "dreaming.skipped": "暂时不用整理记忆",
+                 "dreaming.failed": "记忆整理没成功, 不影响使用"}
+        return _stage("dreaming", texts[event_type],
+                      waiting_for="整理记忆" if event_type.endswith(("checking", "running")) else "",
+                      done=event_type not in ("dreaming.checking", "dreaming.running"))
     if event_type == "phase.retrieving":
         return _stage("retrieving", "正在找以前的经验", waiting_for="找经验")
     if event_type == "memory.retrieved":
@@ -214,6 +270,14 @@ def estimate_steps(text: str, has_acceptance: bool = False) -> int:
     if has_acceptance:
         steps += 1  # 检查
     return min(steps, 6)
+
+
+def estimate_remaining_ms(elapsed_ms: int, steps_done: int,
+                          expected_steps: int) -> int | None:
+    """还要多久(粗估): 按已完成步的平均耗时推剩余步; 没完成步不瞎估。"""
+    if steps_done <= 0 or expected_steps <= steps_done or elapsed_ms <= 0:
+        return None
+    return int(elapsed_ms / steps_done * (expected_steps - steps_done))
 
 
 def format_elapsed(elapsed_ms: int) -> str:

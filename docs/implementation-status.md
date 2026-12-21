@@ -127,3 +127,5 @@ standalone build workflow is unchanged; the executable remains unsigned.
 | Interaction fixes (0.15.2) | Check-state distinction + auto code_example_ran check, unverified runs skip reflection, per-stage timing log, plain unverified wording, discarded candidates hidden in chat, vague-proposal quality gate | tests/unit/test_interaction_fixes.py |
 | Version update UI (0.15.1) | Sidebar/settings version, PyPI check (auto/manual, silent offline), one-click fixed-command update with pre-update backup | tests/unit/test_update_check.py |
 | Gap round (0.15.0) | Real tasks 8/10 Ark; synonym recall@5 1.0 hand set; preference learning; web.open_page; scheduler; progress; onboarding | tests/unit/test_scheduler.py, test_web_tools.py, test_preference_learning.py, test_onboarding.py, test_windows_simulation.py |
+
+- Full-process perceptibility (0.18.1): unified activity center (`core/activity.py`), `GET /api/activity` + SSE stream, top status bar, expandable timeline, background states, learning-decision lines.

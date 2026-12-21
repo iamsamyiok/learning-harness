@@ -104,10 +104,16 @@ white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
   <div id="topbar">
     <button class="icon-btn" onclick="toggleSide()" title="收起/展开侧边栏">☰</button>
     <b>learning-harness</b><span id="meta">加载中…</span>
+    <span id="activityBar" class="tag" title="它现在在做什么">正在启动…</span>
+    <button class="chip" onclick="toggleTimeline()">过程</button>
     <span style="margin-left:auto"></span>
     <button class="icon-btn" onclick="toggleTheme()" title="深色/浅色">◐</button>
   </div>
 
+  <div id="timeline" class="hidden" style="border-bottom:1px solid var(--line);padding:8px 18px;max-height:220px;overflow:auto">
+    <div class="meta" id="bgState"></div><div id="timelineList"></div>
+    <button class="chip" onclick="copyTimeline()">复制过程记录</button>
+  </div>
   <div id="chat">
     <div class="thread" id="thread">
       <div class="empty-hero" id="hero">
@@ -806,6 +812,24 @@ async function saveAutoUpdate(){
 }
 loadMeta(); loadHistory(); checkUpdate(false);
 if(currentSession) openSession(currentSession); $('goal').focus();
+// 全过程可感知: 顶部状态条 + 事件时间线, 1 秒心跳无空白等待
+let _timeline=[];
+function toggleTimeline(){ $('timeline').classList.toggle('hidden'); }
+function copyTimeline(){ navigator.clipboard && navigator.clipboard.writeText(
+  _timeline.map(e=>e.text).join('\n')); }
+async function pollActivity(){
+  try{ const a = await get('/api/activity');
+    const cur = a.current || {};
+    const secs = Math.round((a.phase_elapsed_ms||0)/1000);
+    $('activityBar').textContent = (cur.text||'待命') + (secs>=2 ? ' · 已用 '+secs+' 秒' : '');
+    const bg = a.background || {};
+    $('bgState').textContent = Object.values(bg).map(b=>b.text).join(' · ');
+    _timeline = a.timeline || [];
+    $('timelineList').innerHTML = _timeline.slice(-30).map(e=>
+      '<div class="check-line">· '+esc(e.text)+'</div>').join('');
+  }catch(e){ $('activityBar').textContent='状态暂时取不到, 不影响使用'; }
+}
+pollActivity(); setInterval(pollActivity, 1000);
 get('/api/onboarding').then(o=>{ if(o && !o.ready){ const el=document.getElementById('onboardingHint'); if(el) el.textContent='先完成设置: '+(o.next_hint||o.next_step||o.hint||'去设置里选渠道、填 Key、选工作文件夹'); }}).catch(()=>{});
 </script>
 </body>

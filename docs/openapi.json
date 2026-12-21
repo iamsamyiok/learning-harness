@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "learning-harness",
-  "version": "0.17.0"
+  "version": "0.18.1"
  },
  "paths": {
   "/": {
@@ -116,6 +116,38 @@
    "post": {
     "summary": "Update Apply",
     "operationId": "update_apply_api_update_apply_post",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/activity": {
+   "get": {
+    "summary": "Activity Snapshot",
+    "operationId": "activity_snapshot_api_activity_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/activity/stream": {
+   "get": {
+    "summary": "Activity Stream",
+    "operationId": "activity_stream_api_activity_stream_get",
     "responses": {
      "200": {
       "description": "Successful Response",

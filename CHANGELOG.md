@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.18.1] - 2026-12-21
+
+### Added
+- Full-process perceptibility: a unified activity center records every phase in plain language — startup, config check, retrieval, thinking turns, tool target/result, acceptance, reflection, learning-contract decisions (what was learned and why anything was dropped, one line each), update checks, scheduled tasks and idle dreaming — mirrored to the log so the UI timeline and the log agree and can be copied for troubleshooting. The web UI gains a top status bar (current phase + elapsed), an expandable event timeline with background-task states (scheduler/dreaming/update never silent), and 1s heartbeat polling so there is no blank waiting; chat SSE stages now carry a rough ETA. API: `GET /api/activity`, `GET /api/activity/stream` (SSE heartbeat).
+
 ## [0.18.0] - 2026-12-21
 
 ### Added
