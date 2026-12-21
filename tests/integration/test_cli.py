@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import wait_until
+
 
 class _MockModel(BaseHTTPRequestHandler):
     """按调用顺序返回预设内容; 反思请求(轨迹里带 [step_N])按轨迹生成一条带真实证据的候选。"""
@@ -74,18 +76,19 @@ class _MockModel(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def mock_model():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    srv = ThreadingHTTPServer(("127.0.0.1", port), _MockModel)
+    # 直接绑 0 让系统分配端口: 先探后绑有竞态(探到的端口可能被抢)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockModel)
     srv.daemon_threads = True
     srv.requests, srv.script, srv.reflection_title = [], [], ""
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    th = threading.Thread(target=lambda: srv.serve_forever(poll_interval=0.05),
+                          daemon=True)
+    th.start()
     try:
         yield srv
     finally:
         srv.shutdown()
         srv.server_close()
+        th.join(timeout=10)
 
 
 def tool_call(name, **arguments):
@@ -108,7 +111,7 @@ def lh(tmp_path, mock_model):
     def run(*args, stdin: str | None = None, check=True, env_override: dict | None = None):
         p = subprocess.run(cmd + list(args), input=stdin, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", env=env_override or env,
-                           timeout=90, cwd=str(tmp_path))
+                           timeout=180, cwd=str(tmp_path))  # Windows 冷启动+杀毒扫描放宽
         if check and p.returncode != 0:
             raise AssertionError(f"`learning-harness {' '.join(args)}` 退出码 {p.returncode}\n"
                                  f"stdout:\n{p.stdout}\nstderr:\n{p.stderr}")
@@ -127,42 +130,62 @@ def _kill_tree(p) -> None:
     else:
         p.terminate()
     try:
-        p.wait(timeout=20)
+        p.wait(timeout=30)
     except subprocess.TimeoutExpired:
         p.kill()
+        try:
+            p.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
 
 
 def test_cli_serve_starts_a_real_server(lh):
     """真实启动 serve 进程。打包成 exe 后, 动态导入的依赖(uvicorn / anyio)和网页资源最容易在这里缺失。"""
-    import time
     import urllib.request
     run, home, ws, srv = lh
     run("setup", "--preset", "custom", "--base-url", f"http://127.0.0.1:{srv.server_address[1]}/v1",
         "--model", "mock-model", "--env-name", "LH_MOCK_KEY", "--key-stdin", "--workspace", str(ws),
         stdin="unit-test-key\n")
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    p = subprocess.Popen(run.cmd + ["serve", "--port", str(port)], env=run.env, cwd=str(home),
-                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    try:
-        base = f"http://127.0.0.1:{port}"
-        page = None
-        for _ in range(120):                      # 单文件 exe 先解压再启动, 最多等 60 秒
-            if p.poll() is not None:
-                raise AssertionError(f"serve 进程提前退出({p.returncode}): "
-                                     f"{p.stderr.read().decode('utf-8', 'replace')[-600:]}")
+    # 端口先探后绑有竞态 + serve 自己会顺延找空闲端口: 换端口重试整轮,
+    # stderr 落文件(管道在 Windows 上写满会阻塞子进程, 且读不到诊断)
+    last_err = ""
+    for attempt in range(3):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        err_path = home / f"serve-{attempt}.log"
+        with open(err_path, "wb") as err_f:
+            p = subprocess.Popen(
+                run.cmd + ["serve", "--port", str(port), "--no-open"],
+                env=run.env, cwd=str(home),
+                stdout=subprocess.DEVNULL, stderr=err_f)
             try:
-                page = urllib.request.urlopen(base + "/", timeout=2).read().decode("utf-8")
-                break
-            except OSError:
-                time.sleep(0.5)
-        assert page and "<html" in page.lower() and "learning-" in page
-        assert urllib.request.urlopen(base + "/api/docs", timeout=5).status == 200
-        settings = json.loads(urllib.request.urlopen(base + "/api/settings", timeout=5).read().decode("utf-8"))
-        assert settings["approval_policy"] == "dangerous" and "unit-test-key" not in json.dumps(settings)
-    finally:
-        _kill_tree(p)
+                base = f"http://127.0.0.1:{port}"
+
+                def fetch(path):
+                    if p.poll() is not None:
+                        raise RuntimeError(f"serve 提前退出({p.returncode})")
+                    return urllib.request.urlopen(base + path, timeout=5)
+
+                # 单文件 exe 先解压再启动 + Windows 杀毒扫描: 等状态达成
+                page = wait_until(
+                    lambda: fetch("/").read().decode("utf-8"),
+                    timeout_s=90, interval_s=0.5,
+                    description="serve 首页可访问")
+                assert "<html" in page.lower() and "learning-" in page
+                assert wait_until(lambda: fetch("/api/docs").status == 200,
+                                  timeout_s=30, description="/api/docs 200")
+                settings = json.loads(wait_until(
+                    lambda: fetch("/api/settings").read().decode("utf-8"),
+                    timeout_s=30, description="/api/settings 可访问"))
+                assert settings["approval_policy"] == "dangerous"
+                assert "unit-test-key" not in json.dumps(settings)
+                return
+            except (AssertionError, RuntimeError) as e:
+                last_err = f"{e}; stderr: {err_path.read_bytes()[-600:]!r}"
+            finally:
+                _kill_tree(p)
+    raise AssertionError(f"serve 三轮启动均失败: {last_err}")
 
 
 def test_cli_survives_a_non_utf8_console(lh):

@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import copy
 import re
 
 from ..core import errors
@@ -168,6 +169,10 @@ class ProposalService:
         existing = [m for m in self.memory.list_items()
                     if str((m.get("scope") or {}).get("namespace") or "default") == namespace]
         for raw in reflection.get("proposals", []):
+            # 深拷贝: 下方会往 scope 写 namespace/keywords, 不能污染调用方
+            # 的 dict(共享候选 dict 跨命名空间复用时曾被写死旧 namespace,
+            # 随机顺序下巩固合并失效)
+            raw = copy.deepcopy(raw)
             title = str(raw.get("title", ""))[:200]
             if raw.get("type") not in ALLOWED_TYPES:
                 out.append({"status": "rejected", "title": title,

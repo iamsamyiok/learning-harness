@@ -10,6 +10,7 @@ from learning_harness.tools.workspace import ToolError
 from learning_harness.tools.bgshell import run_bg, poll
 from learning_harness.harness.orchestrator import Orchestrator
 from learning_harness.core.config import HarnessConfig
+from conftest import wait_until
 
 
 def test_trim_keeps_skeleton():
@@ -28,13 +29,21 @@ def test_trim_keeps_skeleton():
 
 
 def test_plan_write_and_mark():
+    saved = planning._PLAN.get("state")
     planning._PLAN["state"] = {"steps": [], "done": {}, "note": ""}
-    out = planning.plan(".", {"steps": ["step one", "step two"]})
-    assert "1. step one" in out and "· 2. step two" in out
-    out = planning.plan(".", {"mark_done": 1})
-    assert "✓ 1." in out and "· 2." in out
-    out = planning.plan(".", {"mark_failed": 2, "note": "blocked"})
-    assert "✗ 2." in out and "blocked" in out
+    try:
+        out = planning.plan(".", {"steps": ["step one", "step two"]})
+        assert "1. step one" in out and "· 2. step two" in out
+        out = planning.plan(".", {"mark_done": 1})
+        assert "✓ 1." in out and "· 2." in out
+        out = planning.plan(".", {"mark_failed": 2, "note": "blocked"})
+        assert "✗ 2." in out and "blocked" in out
+    finally:
+        # 全局状态还原: 随机顺序下不能污染其他用例
+        if saved is None:
+            planning._PLAN.pop("state", None)
+        else:
+            planning._PLAN["state"] = saved
 
 
 def test_bg_shell_lifecycle(tmp_path):
@@ -45,12 +54,12 @@ def test_bg_shell_lifecycle(tmp_path):
     jid = out.split("job=")[1].split()[0]
     # 输出文件出现在 sub/ 下(说明 cwd 钉住了)
     assert (tmp_path / ".lh-jobs" / jid).exists()   # jobs 目录钉在工作区根
-    for _ in range(30):
+    # 等状态达成而非固定轮数: Windows 冷启动 cmd.exe+杀毒扫描可超 9 秒;
+    # 且进程结束与输出刷盘之间有窗口, 两个条件一起等
+    def done():
         st = poll(str(tmp_path), {"job": jid, "tail": 500})
-        if "已结束" in st:
-            break
-        time.sleep(0.3)
-    assert "bg-ok" in st
+        return st if ("已结束" in st and "bg-ok" in st) else None
+    assert "bg-ok" in wait_until(done, description="后台任务结束且输出落盘")
 
 
 def test_bg_poll_unknown_job(tmp_path):
@@ -62,13 +71,14 @@ def test_bg_poll_reports_finished_promptly(tmp_path):
     """已退出的后台任务应及时报已结束(僵尸进程不能误判运行中)。"""
     out = run_bg(str(tmp_path), {"command": "echo done-ok"})
     jid = out.split("job=")[1].split()[0]
-    st = ""
-    for _ in range(20):
+    started = time.monotonic()
+    def done():
         st = poll(str(tmp_path), {"job": jid, "tail": 500})
-        if "已结束" in st:
-            break
-        time.sleep(0.2)
+        return st if ("已结束" in st and "done-ok" in st) else None
+    st = wait_until(done, description="后台任务及时报已结束")
     assert "已结束" in st and "done-ok" in st
+    # 及时性: 僵尸误判时旧实现要等满轮询窗口; 放宽到 Windows 慢机可达
+    assert time.monotonic() - started < 30
 
 
 def test_bg_poll_survives_locked_log(tmp_path, monkeypatch):
@@ -77,6 +87,10 @@ def test_bg_poll_survives_locked_log(tmp_path, monkeypatch):
     import builtins
     out = run_bg(str(tmp_path), {"command": "echo lock-ok"})
     jid = out.split("job=")[1].split()[0]
+    # 先等任务真正结束再测锁重试: 否则子进程还开着 out.log,
+    # Windows 下 tmp 清理删不掉目录, 偶发 teardown 失败
+    wait_until(lambda: "已结束" in poll(str(tmp_path), {"job": jid}),
+               description="锁测试的后台任务结束")
     real_open = builtins.open
     calls = {"n": 0}
 
@@ -86,6 +100,8 @@ def test_bg_poll_survives_locked_log(tmp_path, monkeypatch):
             raise PermissionError("sharing violation")
         return real_open(path, *a, **k)
 
-    monkeypatch.setattr(builtins, "open", flaky_open)
+    # 只换 bgshell 模块的 open, 不动全局 builtins(防污染其他线程/用例)
+    import learning_harness.tools.bgshell as bg_mod
+    monkeypatch.setitem(bg_mod.__dict__, "open", flaky_open)
     st = poll(str(tmp_path), {"job": jid, "tail": 500})  # 不崩即可
     assert "job=" in st

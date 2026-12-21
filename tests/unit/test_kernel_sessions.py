@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import ScriptedProvider, final, first_ref, reflection_json, tool_call
+from conftest import (ScriptedProvider, final, first_ref, join_threads,
+                      reflection_json, tool_call, wait_until)
 from learning_harness.api.app import _public_out, create_app
 from learning_harness.application.run_service import Harness
 from learning_harness.providers.openai_compatible_chat import ChatProvider
@@ -184,26 +185,24 @@ def test_api_sessions_sse_and_confirm_card(cfg):
     result = {}
 
     def send():
-        with client.stream("POST", f"/api/sessions/{sess['id']}/messages",
-                           json={"text": "跑一下 echo", "learn": False}) as r:
-            result["body"] = "".join(r.iter_text())
+        try:
+            with client.stream("POST", f"/api/sessions/{sess['id']}/messages",
+                               json={"text": "跑一下 echo", "learn": False}) as r:
+                result["body"] = "".join(r.iter_text())
+        except Exception as e:  # noqa: BLE001 线程异常不能静默丢失
+            result["error"] = e
 
     t = threading.Thread(target=send, daemon=True)
     t.start()
-    import time
-    deadline = time.time() + 10
-    cid = None
-    while time.time() < deadline:
-        pending = list(app.state.pending_confirms)
-        if pending:
-            cid = pending[0]
-            break
-        time.sleep(0.05)
-    assert cid, "危险命令应弹确认卡等待用户同意"
+    # 等确认卡出现(状态达成), Windows 慢机 10 秒窗口偶发不够
+    cid = wait_until(
+        lambda: (list(app.state.pending_confirms) or [None])[0],
+        description="危险命令确认卡出现")
     r = client.post(f"/api/sessions/{sess['id']}/confirm",
                     json={"confirm_id": cid, "approved": True})
     assert r.json()["ok"] is True
-    t.join(timeout=15)
+    join_threads([t], description="SSE 发送线程")
+    assert "error" not in result, result.get("error")
     assert "event: confirm" in result["body"]
     assert "命令执行完了" in result["body"]
     listed = client.get("/api/sessions").json()

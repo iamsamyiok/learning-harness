@@ -123,17 +123,24 @@ def test_executor_validates_before_running_and_blocks_unknown_tool(tmp_path):
 
 
 def test_executor_marks_side_effect_timeout_as_uncertain(tmp_path):
-    import time
+    import threading
+
+    release, done = threading.Event(), threading.Event()
 
     def slow(root, args):
-        time.sleep(3)
+        release.wait(timeout=30)   # 确定性阻塞, 不靠 sleep 猜时序
+        done.set()
         return "late"
 
     registry = ToolRegistry(str(tmp_path), extra_tools={
         "test.slow": {"fn": slow, "description": "d", "args": {}, "risk": "medium",
                       "side_effects": True, "approval": "never", "idempotent": False}})
-    with pytest.raises(ToolUncertain):
-        ToolExecutor(registry, timeout_s=1).execute("test.slow", {})
+    try:
+        with pytest.raises(ToolUncertain):
+            ToolExecutor(registry, timeout_s=1).execute("test.slow", {})
+    finally:
+        release.set()              # 放行弃权线程, 不留悬空线程污染后续用例
+    assert done.wait(timeout=10)
 
 
 def test_delegate_tool_without_freehand_is_clear_error(tmp_path):

@@ -1089,7 +1089,7 @@ def _open_browser(url: str) -> None:
 def _free_port(start: int) -> int:
     """端口被占自动往后找(0.13.0), 不让用户对着报错发呆。"""
     import socket
-    for port in range(start, start + 20):
+    for port in range(start, start + 100):
         with socket.socket() as sock:
             try:
                 sock.bind(("127.0.0.1", port))

@@ -70,7 +70,7 @@ def check_update(current: str | None = None, fetcher=None) -> dict:
     return base
 
 
-def _copy_with_retry(src: str, dst: str, attempts: int = 10) -> None:
+def _copy_with_retry(src: str, dst: str, attempts: int = 20) -> None:
     """复制文件, Windows sharing violation(文件正被打开)时短暂重试。
 
     数据库文件更新时正被本进程打开, Windows 上 copy2 易抛 PermissionError;
@@ -83,7 +83,7 @@ def _copy_with_retry(src: str, dst: str, attempts: int = 10) -> None:
             return
         except PermissionError as exc:  # Windows 文件锁, 等一等再试
             last = exc
-            time.sleep(0.05 * (i + 1))
+            time.sleep(min(0.05 * (i + 1), 0.5))
         except OSError:
             break
     try:

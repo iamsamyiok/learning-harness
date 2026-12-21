@@ -18,6 +18,7 @@ from pathlib import Path
 from ..core import errors
 from ..core.clock import new_id, utc_now
 from ..core.enums import RunStatus
+from ..core.fsutil import atomic_write_text
 from ..evaluation.acceptance import AcceptanceCriteria, _kind
 from ..governance.approvals import GovernanceService
 from ..governance.expiry import ExpiryService
@@ -316,10 +317,14 @@ class Harness:
         path = self._snapshot_path(rid)
 
         def save(messages: list[dict]) -> None:
-            tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({**snapshot, "messages": messages}, f, ensure_ascii=False)
-            os.replace(tmp, path)
+            # 快照原子写走 fsutil(唯一 tmp + Windows 锁重试); 写失败不拖垮
+            # 整个 run —— 快照是恢复辅助, 不是任务本身
+            try:
+                atomic_write_text(path, json.dumps(
+                    {**snapshot, "messages": messages},
+                    ensure_ascii=False))
+            except OSError:
+                pass
 
         orchestrator.on_messages = save
         initial = [Retriever.to_prompt_message(retrieval)] if retrieval.get("injected") else []
@@ -424,10 +429,14 @@ class Harness:
                                     on_event=recorder, confirm_fn=confirm_fn)
 
         def save(messages: list[dict]) -> None:
-            tmp = snap_path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({**snap, "messages": messages}, f, ensure_ascii=False)
-            os.replace(tmp, snap_path)
+            # 快照原子写走 fsutil(唯一 tmp + Windows 锁重试); 写失败不拖垮
+            # 整个 run —— 快照是恢复辅助, 不是任务本身
+            try:
+                atomic_write_text(snap_path, json.dumps(
+                    {**snap, "messages": messages},
+                    ensure_ascii=False))
+            except OSError:
+                pass
 
         orchestrator.on_messages = save
         try:

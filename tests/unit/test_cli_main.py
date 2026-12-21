@@ -66,6 +66,6 @@ def test_no_command_prints_help_and_exits_2(capsys):
 
 def test_version_flag():
     p = subprocess.run([sys.executable, "-c", "from learning_harness.main import main; main()", "--version"],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)  # Windows 冷启动放宽
     from learning_harness import __version__
     assert p.returncode == 0 and f"learning-harness {__version__}" in p.stdout

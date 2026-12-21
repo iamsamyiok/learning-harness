@@ -98,7 +98,10 @@ def test_backup_survives_locked_file(tmp_path, monkeypatch):
         if calls["n"] <= 2:
             raise PermissionError(13, "sharing violation")
         return real_copy2(src, dst, *a, **k)
-    monkeypatch.setattr(upd.shutil, "copy2", flaky)
+    # 只换 update 模块的 shutil 引用, 不动全局 shutil(防污染其他线程)
+    import types
+    monkeypatch.setattr(upd, "shutil", types.SimpleNamespace(
+        copy2=flaky, copyfile=_sh.copyfile))
     out = upd.apply_update(str(home), str(data), runner=lambda cmd: (0, "ok"))
     assert out["ok"]
     assert os.path.isfile(os.path.join(out["backup_dir"], "memory.db"))
@@ -108,8 +111,12 @@ def test_backup_survives_locked_file(tmp_path, monkeypatch):
 def test_backup_same_second_unique_dirs(tmp_path, monkeypatch):
     """同秒两次备份目录不撞。Windows 系统时钟约 15ms 一跳, 同 tick 内
     time_ns 完全相同, 唯一化不能靠时钟微秒段, 必须靠 uuid。"""
-    monkeypatch.setattr(upd.time, "time_ns", lambda: 123456789)
-    monkeypatch.setattr(upd.time, "strftime", lambda fmt: "20261221-090000")
+    # 只换 update 模块的 time 引用, 不动全局 time(防污染其他线程)
+    import time as _time
+    import types
+    monkeypatch.setattr(upd, "time", types.SimpleNamespace(
+        time_ns=lambda: 123456789, strftime=lambda fmt: "20261221-090000",
+        sleep=_time.sleep))
     d1 = upd._backup_before_update(str(tmp_path), str(tmp_path), None)
     d2 = upd._backup_before_update(str(tmp_path), str(tmp_path), None)
     assert d1 != d2 and os.path.isdir(d1) and os.path.isdir(d2)
@@ -125,7 +132,11 @@ def test_default_runner_utf8_encoding(monkeypatch):
     def fake_run(cmd, **kw):
         seen.update(kw)
         return P()
-    monkeypatch.setattr(upd.subprocess, "run", fake_run)
+    import subprocess as _sp
+    import types
+    monkeypatch.setattr(upd, "subprocess", types.SimpleNamespace(
+        run=fake_run, TimeoutExpired=_sp.TimeoutExpired,
+        CREATE_NO_WINDOW=getattr(_sp, "CREATE_NO_WINDOW", 0)))
     code, out = upd._default_runner(["python", "-m", "pip"])
     assert code == 0 and out == "ok"
     assert seen.get("encoding") == "utf-8" and seen.get("errors") == "replace"

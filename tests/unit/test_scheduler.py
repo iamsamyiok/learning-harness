@@ -7,6 +7,7 @@ import pytest
 
 from learning_harness.scheduler import (Scheduler, SchedulerError, next_daily_run,
                                         parse_daily_at)
+from conftest import join_threads, wait_until
 
 T0 = datetime(2026, 12, 20, 8, 0, 0)          # 周日早上 8 点(固定时刻, 不依赖真实时钟)
 
@@ -165,9 +166,11 @@ def test_concurrent_instances_save_without_tmp_collision(tmp_path):
     import threading
     path = tmp_path / "schedules.json"
     errors = []
+    barrier = threading.Barrier(8)   # 同时起跑, 确定性制造并发而非靠调度碰运气
 
     def worker(n):
         try:
+            barrier.wait(timeout=30)
             Scheduler(path).add_task(f"任务{n}", interval_minutes=10, now=T0)
         except Exception as e:  # noqa: BLE001
             errors.append(e)
@@ -175,18 +178,23 @@ def test_concurrent_instances_save_without_tmp_collision(tmp_path):
     threads = [threading.Thread(target=worker, args=(n,)) for n in range(8)]
     for t in threads:
         t.start()
-    for t in threads:
-        t.join()
+    join_threads(threads, description="并发保存线程")
     assert errors == []
     assert Scheduler(path).list_tasks()  # 文件没写坏
-    assert not list(tmp_path.glob("*.tmp"))  # tmp 清理干净
+    # tmp 清理干净(Windows 杀毒可能延迟释放句柄, 等它消失而非立即断言)
+    wait_until(lambda: not list(tmp_path.glob("*.lh-tmp")),
+               timeout_s=15, description="tmp 文件清理干净")
 
 
 def test_save_retries_when_target_locked(tmp_path, monkeypatch):
     """Windows 回归: 目标文件被占用时 os.replace 抛 PermissionError,
     应短暂重试而不是直接失败(杀毒/索引短暂占用)。"""
-    import learning_harness.scheduler as sched_mod
-    real_replace = sched_mod.os.replace
+    # 原子写已统一走 core.fsutil; 只换 fsutil 模块的 os 引用,
+    # 不动全局 os.replace(防污染同进程其他线程)
+    import types
+
+    import learning_harness.core.fsutil as fsutil
+    real_replace = fsutil.os.replace
     calls = {"n": 0}
 
     def flaky_replace(src, dst):
@@ -195,7 +203,9 @@ def test_save_retries_when_target_locked(tmp_path, monkeypatch):
             raise PermissionError("file in use")
         return real_replace(src, dst)
 
-    monkeypatch.setattr(sched_mod.os, "replace", flaky_replace)
+    fake_os = types.SimpleNamespace(replace=flaky_replace, path=fsutil.os.path,
+                                    getpid=fsutil.os.getpid)
+    monkeypatch.setattr(fsutil, "os", fake_os)
     s = Scheduler(tmp_path / "schedules.json")
     s.add_task("晨报", daily_at="09:30", now=T0)
     assert calls["n"] == 3
@@ -206,13 +216,19 @@ def test_concurrent_instances_do_not_lose_tasks(tmp_path):
     """跨实例并发 add_task 不丢任务(进程级路径锁串行化 load-modify-save)。"""
     import threading
     path = tmp_path / "schedules.json"
+    barrier = threading.Barrier(8)
+    errors = []
 
     def worker(n):
-        Scheduler(path).add_task(f"任务{n}", interval_minutes=10, now=T0)
+        try:
+            barrier.wait(timeout=30)
+            Scheduler(path).add_task(f"任务{n}", interval_minutes=10, now=T0)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
 
     threads = [threading.Thread(target=worker, args=(n,)) for n in range(8)]
     for t in threads:
         t.start()
-    for t in threads:
-        t.join()
+    join_threads(threads, description="跨实例并发线程")
+    assert errors == []
     assert len(Scheduler(path).list_tasks()) == 8

@@ -36,9 +36,16 @@ def run_bg(workspace_root: str, args: dict) -> str:
     cwd = workspace_root
     if args.get("subdir"):
         cwd = str(resolve_in_workspace(workspace_root, args["subdir"], must_exist=True))
-    jid = time.strftime("%H%M%S") + "-" + uuid.uuid4().hex[:6]
-    jd = os.path.join(_jobs_root(workspace_root), jid)
-    os.makedirs(jd, exist_ok=True)
+    # uuid 段加长且目录不许已存在: 同秒批量提交不能撞同一 job 目录
+    # (Windows 时钟粗, 靠时间戳唯一化不可靠)
+    for _ in range(10):
+        jid = time.strftime("%H%M%S") + "-" + uuid.uuid4().hex[:12]
+        jd = os.path.join(_jobs_root(workspace_root), jid)
+        try:
+            os.makedirs(jd)
+            break
+        except FileExistsError:
+            continue
     out_f = open(os.path.join(jd, "out.log"), "wb")
     err_f = open(os.path.join(jd, "err.log"), "wb")
     proc = subprocess.Popen(command, shell=True, cwd=cwd, env=_child_env(),
@@ -123,13 +130,13 @@ def poll(workspace_root: str, args: dict) -> str:
             return ""
         # Windows: 后台进程还开着 out.log 写时, 读可能 sharing violation
         # (PermissionError); 轮询不能因此崩, 短暂重试后返回空等下一轮
-        for attempt in range(5):
+        for attempt in range(10):
             try:
                 with open(p, "rb") as fh:
                     data = fh.read().decode("utf-8", errors="replace")
                 return data[-tail:]
             except PermissionError:
-                time.sleep(0.05 * (attempt + 1))
+                time.sleep(min(0.05 * (attempt + 1), 0.5))
             except OSError:
                 return ""
         return ""
@@ -137,6 +144,14 @@ def poll(workspace_root: str, args: dict) -> str:
     parts = [f"[shell.poll] job={jid} · {'运行中' if running else '已结束'} · "
              f"命令: {meta['command'][:120]}"]
     o, e = _tail("out.log"), _tail("err.log")
+    if not running and not o and not e:
+        # 进程刚退出但输出还没刷盘(Windows 缓冲/杀毒扫描): 短暂重读,
+        # 免得报"已结束但没输出"让调用方误判
+        for _ in range(10):
+            time.sleep(0.1)
+            o, e = _tail("out.log"), _tail("err.log")
+            if o or e:
+                break
     if o:
         parts.append("[stdout 尾部]" + NL + o)
     if e:

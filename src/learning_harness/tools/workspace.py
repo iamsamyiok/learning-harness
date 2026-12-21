@@ -16,6 +16,8 @@ import time
 import uuid
 from pathlib import Path
 
+from ..core.fsutil import atomic_write_bytes
+
 TOOLS: dict[str, dict] = {}
 
 
@@ -165,24 +167,7 @@ def write_file(workspace_root: str, args: dict) -> str:
     _backup_before_write(workspace_root, target, args)
     target.parent.mkdir(parents=True, exist_ok=True)
     data = args["content"].encode("utf-8")
-    # tmp 名唯一化 + replace 重试: Windows 并发/杀毒占用时固定 tmp 名
-    # 会抢锁, os.replace 目标被占用抛 PermissionError
-    tmp = target.with_name(f"{target.name}.{os.getpid()}-{uuid.uuid4().hex[:8]}.lh-tmp")
-    try:
-        tmp.write_bytes(data)
-        for attempt in range(10):
-            try:
-                os.replace(tmp, target)  # 原子替换, 避免写一半
-                break
-            except PermissionError:
-                if attempt == 9:
-                    raise
-                time.sleep(0.05 * (attempt + 1))
-    finally:
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
+    atomic_write_bytes(target, data)  # 唯一 tmp + replace 重试(fsutil)
     note = args.get("_backup_note", "")
     return f"wrote {len(data)} bytes → {args['path']}" + (f"({note})" if note else "")
 
@@ -306,7 +291,7 @@ def edit_file(workspace_root: str, args: dict) -> str:
         raise ToolError(f"old_string 出现 {n} 次, 不是唯一匹配 — 加长上下文使其唯一")
     new_data = data.replace(old, new, 1)
     _backup_before_write(workspace_root, target, args)
-    target.write_text(new_data, encoding="utf-8")
+    atomic_write_bytes(target, new_data.encode("utf-8"))
     note = args.get("_backup_note", "")
     return (f"edited {args['path']}: 1 处替换 · 文件 {len(data)} → {len(new_data)} 字符"
             + (f"({note})" if note else ""))

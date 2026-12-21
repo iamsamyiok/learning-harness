@@ -30,6 +30,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
+from .core.fsutil import atomic_write_text
+
 __all__ = ["Scheduler", "SchedulerError", "parse_daily_at", "next_daily_run",
            "default_schedule_path"]
 
@@ -123,16 +125,16 @@ class Scheduler:
         if not self.path.exists():
             return []
         raw = None
-        for attempt in range(10):  # Windows: replace 瞬间读文件可能被锁
+        for attempt in range(20):  # Windows: replace 瞬间读文件可能被锁
             try:
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
                 break
             except PermissionError:
-                if attempt == 9:
+                if attempt == 19:
                     raise SchedulerError(
                         f"定时任务文件被占用, 读不了({self.path})。"
                         "关掉占用它的程序再重试。")
-                time.sleep(0.05 * (attempt + 1))
+                time.sleep(min(0.05 * (attempt + 1), 0.5))
             except (OSError, ValueError) as e:
                 raise SchedulerError(
                     f"定时任务文件读不了({self.path}): {e}。原文件没动, 修好或移走它再重试。")
@@ -143,33 +145,15 @@ class Scheduler:
         return tasks
 
     def _save(self, tasks: list[dict]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        # Windows: 多个 Scheduler 实例(API 每请求新建 + 后台线程)共用同一
-        # tmp 名会互相覆盖/抢锁, os.replace 目标被占用时抛 PermissionError
-        # (杀毒/索引短暂占用也一样)。tmp 名带 pid+uuid 唯一化, replace
-        # 遇 PermissionError 短暂重试, 失败清理 tmp 不留垃圾。
-        tmp = self.path.with_name(
-            f"{self.path.name}.{os.getpid()}-{uuid.uuid4().hex[:8]}.tmp")
+        # 原子写走 fsutil: 唯一 tmp + replace 退避重试(Windows 多实例并发/
+        # 杀毒占用时 os.replace 抛 PermissionError, 窗口约 8 秒)
         try:
-            tmp.write_text(json.dumps({"version": 1, "tasks": tasks},
-                                      ensure_ascii=False, indent=1),
-                           encoding="utf-8", newline="\n")
-            last: OSError | None = None
-            for attempt in range(10):
-                try:
-                    os.replace(tmp, self.path)  # 原子替换, 崩溃不留半截文件
-                    return
-                except PermissionError as e:    # Windows 文件锁, 等一等再试
-                    last = e
-                    time.sleep(0.05 * (attempt + 1))
+            atomic_write_text(self.path, json.dumps(
+                {"version": 1, "tasks": tasks}, ensure_ascii=False, indent=1))
+        except PermissionError as e:
             raise SchedulerError(
-                f"定时任务文件被占用, 写不进去({self.path}): {last}。"
-                "关掉占用它的程序再重试。")
-        finally:
-            try:
-                tmp.unlink(missing_ok=True)
-            except OSError:
-                pass
+                f"定时任务文件被占用, 写不进去({self.path}): {e}。"
+                "关掉占用它的程序再重试。") from e
 
     # ── 增删查 ──────────────────────────────────────────────────
     def add_task(self, name: str, prompt: str = "", *, daily_at: str | None = None,

@@ -203,3 +203,18 @@ def test_health_tolerates_real_audit_scope_shapes():
     assert dist["CONTRACT_TRIAL_PROMOTED"] == 1
     assert dist["CONTRACT_SUPERSEDED"] == 1
     assert health["promotions"] == 1
+
+
+def test_learn_candidate_does_not_mutate_caller_dict(tmp_path):
+    """回归: submit 往 scope 写 namespace 不能污染调用方共享 dict,
+    否则同一候选换命名空间复用会被写死旧 namespace(随机顺序失败)。"""
+    import copy as _copy
+    cand = _copy.deepcopy(CAND)
+    with LearningHarness(data_dir=str(tmp_path / "x"), namespace="ns-1") as lh:
+        lh.learn_candidate(cand, passed=True, valid_refs={"step_1"},
+                           task_type="file_task")
+    assert "namespace" not in cand["scope"]
+    with LearningHarness(data_dir=str(tmp_path / "x"), namespace="ns-2") as lh:
+        out, = lh.learn_candidate(cand, passed=True, valid_refs={"step_1"},
+                                  task_type="file_task")
+        assert out["status"] == "monitored"   # 新命名空间独立学习, 不误合并

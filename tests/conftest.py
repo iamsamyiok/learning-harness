@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import time
 
 import pytest
 
@@ -66,6 +67,37 @@ def reflection_json(ref: str, title="部署前先核对路径", content="写入�
                        "scope": {"task_types": ["file_task"], "tools": ["workspace.write_file"]},
                        "evidence_refs": [ref], "counterexamples": [],
                        "evidence_level": evidence_level, **extra}]}, ensure_ascii=False)
+
+
+def wait_until(predicate, timeout_s=60.0, interval_s=0.05, description="条件"):
+    """确定性等待: 轮询 predicate 直到真值或超时(单调时钟截止)。
+
+    Windows CI 慢(冷启动/杀毒扫描)时固定 sleep 次数/秒数必偶发失败;
+    等"状态达成"而不是等"时间流逝"。predicate 抛 OSError 视为未达成
+    (文件锁/连接未就绪), 其他异常照常抛。超时抛 AssertionError 带描述。
+    """
+    deadline = time.monotonic() + timeout_s
+    last = None
+    while True:
+        try:
+            last = predicate()
+        except OSError:
+            last = None
+        if last:
+            return last
+        if time.monotonic() >= deadline:
+            raise AssertionError(
+                f"等待超时({timeout_s}s): {description}; 最后结果: {last!r}")
+        time.sleep(interval_s)
+
+
+def join_threads(threads, timeout_s=60.0, description="工作线程"):
+    """带截止的 join: 线程卡死时明确失败, 不让套件无限挂起。"""
+    deadline = time.monotonic() + timeout_s
+    for t in threads:
+        t.join(timeout=max(0.0, deadline - time.monotonic()))
+    alive = [t.name for t in threads if t.is_alive()]
+    assert not alive, f"{description} 超时未结束: {alive}"
 
 
 @pytest.fixture

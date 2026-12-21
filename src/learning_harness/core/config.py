@@ -14,6 +14,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
+from .fsutil import atomic_write_text, replace_with_retry
 from .schema import ProviderCapabilities
 
 APP_DIR_NAME = ".learning-harness"
@@ -365,8 +366,10 @@ class HarnessConfig(BaseModel):
                     backup = ""
                     try:
                         from datetime import datetime
-                        backup = f"{c}.bak-{datetime.now():%Y%m%d%H%M%S}"
-                        Path(c).replace(backup)
+                        import uuid as _uuid
+                        backup = (f"{c}.bak-{datetime.now():%Y%m%d%H%M%S}"
+                                  f"-{_uuid.uuid4().hex[:6]}")
+                        replace_with_retry(c, backup)
                     except OSError:
                         backup = ""
                     cfg = cls()
@@ -393,13 +396,9 @@ class HarnessConfig(BaseModel):
         data = self.model_dump()
         for p in data.get("providers", []):
             p["api_key"] = ""
-        target_path = Path(target)
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        # 原子写: 先写临时文件再替换, 中途断电/崩溃不留半截坏配置
-        tmp = target_path.with_suffix(target_path.suffix + ".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2),
-                       encoding="utf-8")
-        tmp.replace(target_path)
+        # 原子写: 唯一 tmp + replace 重试(fsutil), 中途断电不留半截坏配置,
+        # Windows 上杀毒占用 config.json 时也不直接崩
+        atomic_write_text(target, json.dumps(data, ensure_ascii=False, indent=2))
         self._source_path = target
         return target
 
