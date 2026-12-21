@@ -97,6 +97,7 @@ white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
   <button class="side-btn" data-view="schedules" onclick="showView('schedules')">⏰ 定时任务</button>
   <button class="side-btn" data-view="logs" onclick="showView('logs')">🩺 日志 / 排查</button>
   <button class="side-btn" data-view="settings" onclick="showView('settings')">⚙ 设置</button>
+  <div class="meta" id="sideVersion" style="padding:8px 10px"></div>
 </aside>
 
 <div id="main">
@@ -190,6 +191,16 @@ white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}
         <button class="btn ghost" onclick="testModel()">试一下能不能连上模型</button>
         <span class="meta" id="cfgState"></span>
       </div>
+      <h2 style="margin-top:28px">版本更新</h2>
+      <div class="sub" id="updateState">正在看有没有新版本…</div>
+      <div class="row">
+        <button class="btn ghost" id="checkUpdateBtn" onclick="checkUpdate(true)">检查更新</button>
+        <button class="btn hidden" id="applyUpdateBtn" onclick="applyUpdate()">立即更新</button>
+        <label style="display:flex;align-items:center;gap:6px;margin:0">
+          <input type="checkbox" id="cfgAutoUpdate" style="width:auto" onchange="saveAutoUpdate()"> 启动时自动检查
+        </label>
+      </div>
+      <div class="meta" id="updateNotes"></div>
     </div>
   </div>
 
@@ -595,7 +606,35 @@ async function loadMeta(){
     if(s.load_warning) $('meta').textContent = s.load_warning;
   }catch(e){ $('meta').textContent = '连不上本地服务'; }
 }
-loadMeta(); loadHistory(); if(currentSession) openSession(currentSession); $('goal').focus();
+async function checkUpdate(force){
+  try{
+    const u = await get('/api/update/check' + (force ? '?force=true' : ''));
+    $('cfgAutoUpdate').checked = u.auto_check_update !== false;
+    $('sideVersion').textContent = '版本 ' + u.current_version +
+      (u.update_available ? ' · 有新版 ' + u.latest_version : '');
+    $('updateState').textContent = u.message || ('当前版本 ' + u.current_version);
+    $('updateNotes').textContent = u.update_available && u.notes ? u.notes : '';
+    $('applyUpdateBtn').classList.toggle('hidden', !u.update_available);
+    if(u.update_available) $('applyUpdateBtn').textContent = '立即更新到 ' + u.latest_version;
+  }catch(e){ $('updateState').textContent = '暂时查不了更新，不影响使用。'; }
+}
+async function applyUpdate(){
+  if(!confirm('现在更新吗？配置和记忆会先备份，不会丢。')) return;
+  $('applyUpdateBtn').disabled = true; $('checkUpdateBtn').disabled = true;
+  $('updateState').textContent = '正在更新，可能要一两分钟，别关页面…';
+  try{
+    const out = await post('/api/update/apply', {});
+    $('updateState').textContent = out.message;
+    if(out.ok) $('applyUpdateBtn').classList.add('hidden');
+  }catch(e){ $('updateState').textContent = '更新失败：' + e.message +
+    '。可以手动运行 pip install -U learning-harness'; }
+  $('applyUpdateBtn').disabled = false; $('checkUpdateBtn').disabled = false;
+}
+async function saveAutoUpdate(){
+  try{ await post('/api/settings', {auto_check_update: $('cfgAutoUpdate').checked}); }catch(e){}
+}
+loadMeta(); loadHistory(); checkUpdate(false);
+if(currentSession) openSession(currentSession); $('goal').focus();
 get('/api/onboarding').then(o=>{ if(o && !o.ready){ const el=document.getElementById('onboardingHint'); if(el) el.textContent='先完成设置: '+(o.next_hint||o.next_step||o.hint||'去设置里选渠道、填 Key、选工作文件夹'); }}).catch(()=>{});
 </script>
 </body>

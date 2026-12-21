@@ -72,6 +72,7 @@ class SettingsIn(BaseModel):
     embedding_api_key: str | None = None
     language: str | None = None
     workspace_root: str | None = None
+    auto_check_update: bool | None = None
 
 
 class SessionIn(BaseModel):
@@ -265,6 +266,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         d = cfg.redacted()
         ex = cfg.executor()
         d["load_warning"] = cfg.load_warning
+        d["version"] = __version__
+        d["auto_check_update"] = cfg.auto_check_update
         d["workspace_effective"] = cfg.resolved_workspace()
         d["has_api_key"] = bool(ex and ex.resolved_api_key)
         d["has_embedding_api_key"] = bool(os.environ.get("SILICONFLOW_API_KEY"))
@@ -276,6 +279,13 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     @app.post("/api/settings")
     def save_settings(body: SettingsIn):
         """网页里直接配置, 不用回黑窗口。Key 只进 keys.env, 不回显。"""
+        # 只改自动检查开关时不要求模型配置齐全
+        if (body.auto_check_update is not None and not body.preset
+                and not body.base_url and not body.model_name and not body.api_key):
+            cfg.auto_check_update = bool(body.auto_check_update)
+            cfg.save(cfg.source_path)
+            return {"saved": True, "auto_check_update": cfg.auto_check_update,
+                    "version": __version__}
         preset = PRESETS.get(body.preset or "", {})
         ex = cfg.executor()
         base_url = (body.base_url or preset.get("base_url")
@@ -315,6 +325,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
             cfg.memory_embedding_base_url = body.memory_embedding_base_url.strip().rstrip("/")
         if body.language:
             cfg.language = "en" if body.language.startswith("en") else "zh"
+        if body.auto_check_update is not None:
+            cfg.auto_check_update = bool(body.auto_check_update)
         if body.workspace_root:
             cfg.workspace_root = body.workspace_root.strip()
             try:
@@ -341,6 +353,39 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                 "model_name": model_name, "base_url": provider.base_url,
                 "thinking": thinking, "memory_embedding": cfg.memory_embedding,
                 "has_api_key": bool(provider.resolved_api_key)}
+
+    # ── 版本更新(0.15.1): 界面检查/一键更新, 只走 PyPI 官方源 ──
+    _update_cache: dict = {}
+    _update_lock = threading.Lock()
+
+    def _check_update_cached(force: bool = False) -> dict:
+        from ..core.update import check_update
+        with _update_lock:
+            if _update_cache and not force:
+                return dict(_update_cache)
+            result = check_update()
+            _update_cache.clear()
+            _update_cache.update(result)
+            return dict(result)
+
+    if cfg.auto_check_update and os.environ.get("LEARNING_HARNESS_NO_UPDATE_CHECK") != "1":
+        threading.Thread(target=lambda: _check_update_cached(), daemon=True).start()
+
+    @app.get("/api/update/check")
+    def update_check(force: bool = False):
+        result = _check_update_cached(force=force)
+        result["auto_check_update"] = cfg.auto_check_update
+        return result
+
+    @app.post("/api/update/apply")
+    def update_apply():
+        from ..core.config import app_dir
+        from ..core.update import apply_update
+        with _update_lock:
+            result = apply_update(str(app_dir()), h.data_dir, cfg.source_path)
+            if result.get("ok"):
+                _update_cache.clear()
+            return result
 
     # ── 文件预览(0.14.1): 生成的 HTML/图片/文本点开就能看, 不用起服务器 ──
     @app.get("/preview/{path:path}")

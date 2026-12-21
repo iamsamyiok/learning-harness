@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-21
+
+### Added
+- In-UI version update: sidebar and settings show the current version; startup auto-check (can be turned off) plus manual check against PyPI official JSON (read-only, silent offline, plain-language status); when a newer version exists the UI shows its number and summary with a one-click update button. One-click update runs the fixed command `pip install -U learning-harness` from the official PyPI index only (no user input in the command), backs up config/keys/database/schedules first so settings and memory survive, reports progress/result in plain language, and tells the user to restart `serve`. Update events are logged (stage `update`, no secrets).
+
 ## [0.15.0] - 2026-12-20
 
 ### Added

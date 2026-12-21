@@ -169,4 +169,5 @@ Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/ope
 - [Changelog](https://github.com/iamsamyiok/learning-harness/blob/main/CHANGELOG.md)
 - [Benchmark tasks](https://github.com/iamsamyiok/learning-harness/blob/main/benchmarks/benchmark_tasks.json): sample task set
 
+<!-- 0.15.1: in-UI version update check + one-click update -->
 <!-- 0.15.0: scheduled tasks, web.open_page, chat preference learning, progress dashboard, onboarding -->

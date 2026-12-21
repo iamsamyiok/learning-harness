@@ -243,6 +243,7 @@ class HarnessConfig(BaseModel):
     # 把 top_k 填满无关记忆(2026-12-17 AMD Hy4-flash 实测), 故默认 0.45。
     memory_min_relevance: float = 0.45
     language: str = "zh"                  # 界面语言 zh | en(核心文案; --lang/环境变量优先)
+    auto_check_update: bool = True        # 启动时检查 PyPI 新版(0.15.1, 可关; 无网络静默)
     # hash=本地哈希(默认) | semantic=本地语义模型(fastembed 可选依赖)
     # | siliconflow=硅基流动远程语义(BAAI/bge-m3, key 只读环境变量
     #   SILICONFLOW_API_KEY, 不可用时回退哈希) | off
