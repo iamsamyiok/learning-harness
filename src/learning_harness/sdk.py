@@ -147,6 +147,26 @@ class LearningHarness:
                         "relations": (p.get("validation") or {}).get("relations", [])})
         return out
 
+    def continual_report(self, events: list[dict] | None = None) -> dict:
+        """持续学习测评: 记住率/泛化率/间隔保持率分开报(借 Continual 流测评)。
+
+        events 每项 kind=seen|unseen, ok, gap; 缺省空则各率 None, 不编造。
+        """
+        from .learning.continual import stream_score
+        return stream_score(events or [])
+
+    def research_mechanisms(self, playbook: list[dict] | None = None,
+                            deltas: list[dict] | None = None,
+                            candidates: list[dict] | None = None) -> dict:
+        """新研究机制: ACE playbook delta 合并 + GEPA Pareto 前沿。
+
+        纯计算预览, 生效仍经学习合同/配对对照, 不直接改记忆。
+        """
+        from .learning.research_mechanisms import (pareto_frontier,
+                                                   playbook_apply)
+        return {"playbook": playbook_apply(playbook or [], deltas or []),
+                "pareto_frontier": pareto_frontier(candidates or [])}
+
     def meta_status(self) -> dict:
         """元策略现状: 现行参数 + 设计档案演进(ALMA 融合, 0.16.0)。"""
         from .learning.meta_strategy import (DEFAULT_STRATEGY, MetaArchive,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 from .workspace import ToolError, ToolUncertain, validate_args
 
@@ -15,7 +16,7 @@ class ToolExecutor:
         self.registry = registry
         self.timeout_s = timeout_s
 
-    def execute(self, name: str, args: dict) -> tuple[str, dict]:
+    def execute(self, name: str, args: dict, cancel_check=None) -> tuple[str, dict]:
         """返回 (输出, 元信息)。参数不合法时抛 ToolError —— 工具不会被执行。"""
         tool = self.registry.get(name)
         if tool is None:
@@ -34,7 +35,17 @@ class ToolExecutor:
 
         t = threading.Thread(target=run, daemon=True)
         t.start()
-        t.join(timeout=self.timeout_s)
+        # 分段等待(2026-12-21): 点停止不用等工具超时(最长 120s)。
+        # 线程杀不掉: 有副作用记 uncertain(绝不重放), 只读直接弃权。
+        deadline = time.monotonic() + self.timeout_s
+        while t.is_alive():
+            t.join(timeout=0.2)
+            if t.is_alive() and cancel_check and cancel_check():
+                if tool["side_effects"]:
+                    raise ToolUncertain(f"工具 {name} 执行中被停止, 结果不确定")
+                raise ToolError(f"工具 {name} 已停止")
+            if time.monotonic() >= deadline:
+                break
         if t.is_alive():
             if tool["side_effects"]:
                 raise ToolUncertain(f"工具 {name} 超过 {self.timeout_s}s 未返回, 结果不确定")

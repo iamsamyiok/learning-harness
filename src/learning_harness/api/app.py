@@ -1194,43 +1194,87 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                 events.put((None, None))
 
         threading.Thread(target=worker, daemon=True).start()
-        _TOOL_LABELS = {"workspace.read_file": "正在看文件", "workspace.write_file": "正在写文件",
-                        "workspace.edit": "正在改文件", "workspace.list_files": "正在看文件夹",
-                        "workspace.grep": "正在搜索内容", "workspace.find_files": "正在找文件",
-                        "workspace.delete_file": "正在删文件",
-                        "shell.run": "正在运行命令", "calculator": "正在计算"}
+        # 实时阶段(2026-12-21): 每个内部事件翻人话即时推, 不攒批;
+        # 1 秒无事件发心跳(已用时间/卡在等什么/可停止), 界面不再只剩一个点在动。
+        from ..harness.progress import estimate_steps, format_elapsed, humanize_event
+        expected_steps = estimate_steps(text, bool(body.check_text))
 
         def stream():
-            yield "event: status\ndata: " + _json.dumps(
-                {"text": "正在想…"}, ensure_ascii=False) + "\n\n"
+            started = time.monotonic()
+            steps_done = 0
+            streamed_reply = False
+            current = {"phase": "retrieving", "text": "正在找以前的经验",
+                       "waiting_for": "找经验", "done": False, "detail": ""}
+
+            def frame(event, data):
+                return ("event: " + event + "\ndata: "
+                        + _json.dumps(data, ensure_ascii=False) + "\n\n")
+
+            def stage_frame(event, stage):
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+                return frame(event, {**stage, "elapsed_ms": elapsed_ms,
+                                     "elapsed_text": format_elapsed(elapsed_ms),
+                                     "steps_done": steps_done,
+                                     "expected_steps": expected_steps,
+                                     "can_cancel": True})
+
+            yield stage_frame("status", current)  # 首事件立即发, 不等找经验
             while True:
-                event_type, payload = events.get()
+                try:
+                    event_type, payload = events.get(timeout=1.0)
+                except _queue.Empty:
+                    # 心跳: 说清还在等什么、等了多久; 等确认时不催
+                    wait = current.get("waiting_for") or "下一步"
+                    hint = (f"等{wait}中, 已用 "
+                            f"{format_elapsed(int((time.monotonic() - started) * 1000))}"
+                            + ("" if current.get("phase") == "waiting_user"
+                               else ", 可以点停止"))
+                    yield stage_frame("status", {**current, "text": hint})
+                    continue
                 if event_type is None:
                     break
-                if event_type == "tool.proposed":
-                    label = _TOOL_LABELS.get(payload.get("tool", ""), "正在做一步")
-                    args = payload.get("args") or {}
-                    where = args.get("path") or args.get("command") or ""
-                    yield "event: step\ndata: " + _json.dumps(
-                        {"text": label + (f": {str(where)[:80]}" if where else "")},
-                        ensure_ascii=False) + "\n\n"
-                elif event_type == "memory.retrieved" and payload.get("injected"):
-                    yield "event: step\ndata: " + _json.dumps(
-                        {"text": f"用上了以前的 {len(payload['injected'])} 条经验"},
-                        ensure_ascii=False) + "\n\n"
-                elif event_type == "confirm_required":
-                    yield "event: confirm\ndata: " + _json.dumps(
-                        payload, ensure_ascii=False) + "\n\n"
+                if event_type == "confirm_required":
+                    current = {"phase": "waiting_user", "text": "等你确认",
+                               "waiting_for": "你点确认", "done": False, "detail": ""}
+                    yield frame("confirm", payload)
+                    yield stage_frame("status", current)
+                elif event_type == "reply.ready":
+                    # 回复先行: 检查已过, 总结经验在后面, 先把回复给用户看
+                    reply = payload.get("reply") or payload.get("question") or ""
+                    if reply and not streamed_reply:
+                        streamed_reply = True
+                        for i in range(0, len(reply), 48):
+                            yield frame("delta", {"text": reply[i:i + 48]})
+                    if payload.get("will_reflect"):
+                        current = {"phase": "reflecting",
+                                   "text": "正在总结这次的经验(回复已经先给你看了)",
+                                   "waiting_for": "总结经验", "done": False, "detail": ""}
+                        yield stage_frame("status", current)
                 elif event_type == "final":
                     reply = payload.get("reply") or payload.get("question") or ""
-                    for i in range(0, len(reply), 24):  # 分段呈现, 不是一坨砸出来
-                        yield "event: delta\ndata: " + _json.dumps(
-                            {"text": reply[i:i + 24]}, ensure_ascii=False) + "\n\n"
-                    yield "event: done\ndata: " + _json.dumps(
-                        payload, ensure_ascii=False) + "\n\n"
+                    if reply and not streamed_reply:
+                        for i in range(0, len(reply), 48):
+                            yield frame("delta", {"text": reply[i:i + 48]})
+                    yield frame("done", {**payload,
+                                         "elapsed_ms": int((time.monotonic() - started) * 1000),
+                                         "steps_done": steps_done,
+                                         "expected_steps": expected_steps})
                 elif event_type == "error":
-                    yield "event: error\ndata: " + _json.dumps(
-                        payload, ensure_ascii=False) + "\n\n"
+                    yield frame("error", payload)
+                else:
+                    stage = humanize_event(event_type, payload)
+                    if stage is None:
+                        continue
+                    if stage["done"]:
+                        if stage["phase"] != "done":
+                            steps_done += 1
+                        yield stage_frame("step", stage)
+                    else:
+                        current = stage
+                        yield stage_frame("status", stage)
+                        # 工具/思考的开始也进步骤流(做完那行会带 ✓ 与结果摘要)
+                        if stage["phase"] in ("tool", "thinking"):
+                            yield stage_frame("step", stage)
 
         return StreamingResponse(stream(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store",

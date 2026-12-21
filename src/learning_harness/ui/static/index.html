@@ -316,6 +316,7 @@ async function ensureSession(){
   return sess.id;
 }
 async function stopChat(){
+  const b = $('stopBtn'); b.disabled = true; b.textContent = '正在停止…';
   if(currentSession) try{ await post('/api/sessions/' + currentSession + '/stop', {}); }catch(e){}
 }
 async function answerConfirm(cid, approved){
@@ -342,10 +343,22 @@ async function send(retryPayload){
     localStorage.removeItem('lh-draft-goal'); localStorage.removeItem('lh-draft-checkText');
     autoGrow($('goal'));
   }
-  busy = true; $('sendBtn').disabled = true; $('stopBtn').classList.remove('hidden');
-  const wait = addMsg('assistant', '<span class="typing"></span> 正在想…');
+  busy = true; $('sendBtn').disabled = true;
+  const sb = $('stopBtn'); sb.disabled = false; sb.textContent = '■ 停止'; sb.classList.remove('hidden');
+  const wait = addMsg('assistant', '<span class="typing"></span> 正在找以前的经验…');
   const body = wait.querySelector('.body');
-  let steps = '', streamed = '';
+  let steps = '', streamed = '', liveText = '正在找以前的经验', liveMeta = '';
+  const t0 = Date.now();
+  const renderLive = () => {
+    if(body.querySelector('[id^="confirm-"]')) return;  // 确认卡在时不刷掉它
+    const secs = ((Date.now() - t0) / 1000).toFixed(0);
+    body.innerHTML = steps + (streamed
+      ? '<div style="white-space:pre-wrap">' + esc(streamed) + '</div>' : '')
+      + '<div class="check-line"><span class="typing"></span> ' + esc(liveText)
+      + ' <span class="meta">已用 ' + secs + ' 秒' + (liveMeta ? ' · ' + esc(liveMeta) : '')
+      + '</span></div>';
+  };
+  const tick = setInterval(renderLive, 500); renderLive();
   try{
     const sid = await ensureSession();
     const resp = await fetch('/api/sessions/' + sid + '/messages', {
@@ -364,8 +377,14 @@ async function send(retryPayload){
         const chunk = buf.slice(0, idx); buf = buf.slice(idx + 2);
         const ev = (chunk.match(/^event: (.+)$/m) || [])[1];
         const data = JSON.parse((chunk.match(/^data: (.+)$/m) || [])[1] || '{}');
-        if(ev === 'step'){ steps += '<div class="check-line">· ' + esc(data.text) + '</div>';
-          body.innerHTML = steps + '<span class="typing"></span>'; }
+        if(ev === 'status'){ liveText = data.text || liveText;
+          liveMeta = '已完成 ' + (data.steps_done || 0) + ' 步 · 预计约 '
+            + (data.expected_steps || '?') + ' 步'
+            + (data.waiting_for ? ' · 等' + data.waiting_for : '');
+          renderLive(); }
+        else if(ev === 'step'){ steps += '<div class="check-line">· ' + esc(data.text)
+            + (data.detail ? ' <span class="meta">' + esc(data.detail) + '</span>' : '')
+            + '</div>'; renderLive(); }
         else if(ev === 'confirm'){
           const cid = data.confirm_id;
           body.innerHTML = steps + '<div class="item" id="confirm-' + cid + '">' +
@@ -374,14 +393,15 @@ async function send(retryPayload){
             '<div class="row"><button class="btn" onclick="answerConfirm(\'' + cid + '\',true)">同意，继续</button>' +
             '<button class="btn danger" onclick="answerConfirm(\'' + cid + '\',false)">不要做</button></div></div>';
         }
-        else if(ev === 'delta'){ streamed += data.text;
-          body.innerHTML = steps + '<div style="white-space:pre-wrap">' + esc(streamed) + '</div>'; }
-        else if(ev === 'done'){ body.innerHTML = steps + resultHtml(data); }
+        else if(ev === 'delta'){ streamed += data.text; renderLive(); }
+        else if(ev === 'done'){ clearInterval(tick);
+          body.innerHTML = steps + resultHtml(data); }
         else if(ev === 'error'){ throw new Error(data.detail || '没做成'); }
         $('chat').scrollTop = $('chat').scrollHeight;
       }
     }
   }catch(e){
+    clearInterval(tick);
     body.innerHTML = steps + '<span class="tag bad">没做成</span><div>' + esc(e.message) + '</div>' +
       '<div class="row"><button class="btn ghost" onclick="send(lastPayload)">重试</button>' +
       '<button class="btn ghost" onclick="showView(\'logs\')">看日志排查</button></div>';
