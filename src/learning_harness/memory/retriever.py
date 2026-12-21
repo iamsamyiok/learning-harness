@@ -478,6 +478,7 @@ class Retriever:
                 if scope_tools and (scope_tools & tool_names):
                     tool_bonus = 0.10
             from .advanced import utility_score
+            from .usefulness import usefulness_score
             from .typing import decay_factor, is_weak, policy_for
             parts = {
                 "relevance": it["relevance"] if "relevance" in it else relevance(it, goal_text, task_type),
@@ -489,10 +490,12 @@ class Retriever:
                 "type_priority": policy_for(item=it)["injection_priority"],
                 "weak_injection": is_weak(it),
                 "evidence": EVIDENCE_SCORE.get(it.get("content", {}).get("evidence_level", "E1"), 0.4),
-                "utility": utility_score(it.get("verified_outcomes", 0) or 0,
-                                         it.get("regression_count", 0) or 0,
-                                         it.get("usage_count", 0) or 0,
-                                         len(it.get("support_runs", []) or [])),
+                "utility": round(0.5 * utility_score(
+                    it.get("verified_outcomes", 0) or 0,
+                    it.get("regression_count", 0) or 0,
+                    it.get("usage_count", 0) or 0,
+                    len(it.get("support_runs", []) or []))
+                    + 0.5 * usefulness_score(it), 4),
                 "support": 1.0 if len(it.get("support_runs", [])) >= 3 else 0.3,
                 "risk_penalty": 0.25 if (it.get("regression_count", 0) or 0) > 0 else 0.0,
                 "analogy": it.get("analogy", 0.0),

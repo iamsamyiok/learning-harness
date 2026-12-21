@@ -299,14 +299,18 @@ class MemoryRepo:
         self.db.execute("UPDATE memory_items SET status=? WHERE id=?", (status, item_id))
 
     def bump_usage(self, item_id: str) -> None:
-        self.db.execute("UPDATE memory_items SET usage_count=usage_count+1 WHERE id=?", (item_id,))
+        # 记录最近使用时刻: 私有索引按有用程度排序, 常用旧主题不因变旧被挤出
+        self.db.execute(
+            "UPDATE memory_items SET usage_count=usage_count+1, "
+            "last_used_at=datetime('now') WHERE id=?", (item_id,))
 
     def record_outcome(self, item_id: str, passed: bool) -> None:
         """注入后验收通过 → verified_outcomes+1; 未通过 → regression_count+1。
         两者都只是"注入后结果", 不等于该记忆导致了该结果。"""
         column = "verified_outcomes" if passed else "regression_count"
-        self.db.execute(f"UPDATE memory_items SET {column}={column}+1 WHERE id=?",
-                        (item_id,))
+        self.db.execute(
+            f"UPDATE memory_items SET {column}={column}+1, "
+            "last_used_at=datetime('now') WHERE id=?", (item_id,))
 
     def add_support(self, item_id: str, run_id: str) -> int:
         """同一规则被不同运行的证据再次支持 → support+1; ≥3 个独立运行且当前为 E1 → 升为 E2。"""

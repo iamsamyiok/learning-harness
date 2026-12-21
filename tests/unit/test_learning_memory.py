@@ -210,7 +210,7 @@ def test_expiry_and_ranking_dimensions():
     ranked = {x["id"]: x for x in r.rank([weak, strong], "x")}
     assert ranked["b"]["score"] > ranked["a"]["score"]
     assert set(ranked["a"]["score_parts"]) == {"relevance", "topical", "bm25", "embedding", "recency", "evidence", "utility", "support", "risk_penalty", "type_priority", "weak_injection", "analogy", "graph_bonus", "domain"}  # M2 +topical; M3 +分型优先级/弱注入
-    assert ranked["a"]["score_parts"]["utility"] == 0.5                # 没有记录时是 0.5, 不是 0% 或 100%
+    assert ranked["a"]["score_parts"]["utility"] == 0.3875             # 无记录: 效用中性0.5与有用程度混合(未用过不加分)
     risky = {**strong, "id": "c", "regression_count": 2}
     assert r.rank([strong, risky], "x")[0]["id"] == "b"                # 出过回归的记忆被压低
 

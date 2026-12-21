@@ -134,6 +134,7 @@ EXTRA_COLUMNS = {
         "superseded_by": "TEXT",
         "supersedes_json": "TEXT DEFAULT '[]'",
         "strength_json": "TEXT DEFAULT '{}'",
+        "last_used_at": "TEXT",
     },
 }
 

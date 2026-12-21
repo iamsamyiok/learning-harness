@@ -525,6 +525,11 @@ class LearningHarness:
         from .learning.distill import credit_report
         return credit_report(self.memory.list_items())
 
+    def memory_index(self, capacity: int = 50) -> dict:
+        """私有索引按有用程度排序: 常用旧主题不因变旧被挤出。"""
+        from .memory.usefulness import rank_private_index
+        return rank_private_index(self.memory.list_items(), capacity)
+
     def dashboard(self) -> dict:
         """学习仪表盘: 学到什么/生效记忆/避免重复失败/token 趋势。"""
         from .evaluation.dashboard import build_dashboard, runs_with_tokens

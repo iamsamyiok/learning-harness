@@ -76,6 +76,7 @@ class SettingsIn(BaseModel):
     workspace_root: str | None = None
     auto_check_update: bool | None = None
     dreaming_enabled: bool | None = None
+    preview_full_width: bool | None = None
 
 
 class SessionIn(BaseModel):
@@ -354,6 +355,7 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         d["load_warning"] = cfg.load_warning
         d["version"] = __version__
         d["auto_check_update"] = cfg.auto_check_update
+        d["preview_full_width"] = cfg.preview_full_width
         d["workspace_effective"] = cfg.resolved_workspace()
         d["has_api_key"] = bool(ex and ex.resolved_api_key)
         d["has_embedding_api_key"] = bool(os.environ.get("SILICONFLOW_API_KEY"))
@@ -367,16 +369,20 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         """网页里直接配置, 不用回黑窗口。Key 只进 keys.env, 不回显。"""
         # 只改自动检查开关时不要求模型配置齐全
         if ((body.auto_check_update is not None
-                or body.dreaming_enabled is not None)
+                or body.dreaming_enabled is not None
+                or body.preview_full_width is not None)
                 and not body.preset and not body.base_url
                 and not body.model_name and not body.api_key):
             if body.auto_check_update is not None:
                 cfg.auto_check_update = bool(body.auto_check_update)
             if body.dreaming_enabled is not None:
                 cfg.dreaming_enabled = bool(body.dreaming_enabled)
+            if body.preview_full_width is not None:
+                cfg.preview_full_width = bool(body.preview_full_width)
             cfg.save(cfg.source_path)
             return {"saved": True, "auto_check_update": cfg.auto_check_update,
                     "dreaming_enabled": cfg.dreaming_enabled,
+                    "preview_full_width": cfg.preview_full_width,
                     "version": __version__}
         preset = PRESETS.get(body.preset or "", {})
         ex = cfg.executor()
@@ -421,6 +427,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
             cfg.auto_check_update = bool(body.auto_check_update)
         if body.dreaming_enabled is not None:
             cfg.dreaming_enabled = bool(body.dreaming_enabled)
+        if body.preview_full_width is not None:
+            cfg.preview_full_width = bool(body.preview_full_width)
         if body.workspace_root:
             cfg.workspace_root = body.workspace_root.strip()
             try:
