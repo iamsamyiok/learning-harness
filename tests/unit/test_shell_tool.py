@@ -59,13 +59,25 @@ def test_shell_cwd_pinned_to_workspace(tmp_path):
     assert (tmp_path / "pinned.txt").exists()          # cwd 钉在工作区
 
 
+def test_python3_translated_on_windows_only():
+    """Windows 无 python3.exe(或 Store 占位符): 命令开头换成本进程解释器。"""
+    out = shell._translate_python("python3 matrix_demo.py", os_name="nt")
+    assert out == f'"{sys.executable}" matrix_demo.py'
+    assert shell._translate_python("python -c pass", os_name="nt") \
+        == f'"{sys.executable}" -c pass'
+    # 参数里的 python 字样不动; POSIX 不动; 非 python 命令不动
+    assert shell._translate_python("echo python3", os_name="nt") == "echo python3"
+    assert shell._translate_python("python3 x.py", os_name="posix") == "python3 x.py"
+    assert shell._translate_python("pythonw x.py", os_name="nt") == "pythonw x.py"
+
+
 def test_shell_env_scrubbed(tmp_path):
     os.environ["LH_TEST_SECRET_KEY"] = "abc123"
     try:
         env = shell._child_env()
         assert "LH_TEST_SECRET_KEY" not in env         # 特征名被移除
         assert "SILICONFLOW_API_KEY" not in env        # vault 真密钥也被移除
-        assert "PATH" in env                            # 系统路径保留
+        assert any(k.upper() == "PATH" for k in env)  # 系统路径保留(Windows 常写作 Path)
     finally:
         os.environ.pop("LH_TEST_SECRET_KEY", None)
 

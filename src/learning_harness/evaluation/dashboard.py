@@ -110,7 +110,10 @@ def _recent_item(m: dict) -> dict:
         "status_label": status,
         "learned_at": str(m.get("created_at") or "") or None,
         "learned_on": moment.date().isoformat() if moment else None,
-        "learned_label": (f"{moment:%Y年%m月%d日} 学到" if moment
+        # 中文不进 strftime 格式串: Windows 英文 locale(cp1252) 下
+        # 格式串按 locale 编码, '年' 会 UnicodeEncodeError
+        "learned_label": (f"{moment.year}年{moment.month:02d}月"
+                          f"{moment.day:02d}日 学到" if moment
                           else "学到时间不详"),
         "used_count": used,
         "helpful_count": helpful,

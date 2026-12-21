@@ -12,7 +12,12 @@ from ..tools.workspace import ToolError, resolve_in_workspace, safe_eval
 
 KINDS = ("file_exists", "file_not_exists", "file_contains", "file_not_contains",
          "output_contains", "output_not_contains", "output_regex", "deterministic_check",
-         "tool_used")
+         "tool_used", "code_example_ran")
+
+# 编程例子产物认这些扩展名(0.15.2: "实际例子编程计算"自动检查)
+CODE_EXTENSIONS = (".py", ".js", ".ts", ".mjs", ".cjs", ".java", ".c", ".cpp",
+                   ".cs", ".go", ".rs", ".rb", ".php", ".sh", ".ps1", ".bat",
+                   ".ipynb", ".r", ".jl", ".lua", ".pl")
 
 CRITERIA_HELP = {
     "file_exists": {"path": "工作区内相对路径"},
@@ -24,6 +29,7 @@ CRITERIA_HELP = {
     "output_regex": {"pattern": "最终回复应匹配的正则"},
     "deterministic_check": {"python_expr": "数值表达式, 如 2 + 2 == 4"},
     "tool_used": {"tool": "必须真实调用过的工具名", "min_calls": "最少调用次数(默认1)"},
+    "code_example_ran": {"extensions": "可选: 认的代码文件扩展名列表, 默认常见编程语言"},
 }
 
 
@@ -112,8 +118,26 @@ class AcceptanceCriteria:
                 min_calls = max(1, int(spec.get("min_calls", 1) or 1))
             except (TypeError, ValueError):
                 min_calls = 1
-            used = [str(n) for n in (result.get("tools_used") or [])]
+            # 只认真实执行成功过的调用; 旧结果没有 tools_succeeded 字段时退回 tools_used
+            # (空列表是"一次都没成功", 不能误当旧结果回退)
+            src = result["tools_succeeded"] if "tools_succeeded" in result \
+                else result.get("tools_used")
+            used = [str(n) for n in (src or [])]
             n = sum(1 for t in used if t == tool)
             return (bool(tool) and n >= min_calls,
                     f"工具 {tool or '(未指定)'} 实际调用 {n} 次(要求≥{min_calls})")
+        if kind == "code_example_ran":
+            # 编程例子必须落成文件且真实运行成功, 只在回复里列概念不算。
+            exts = tuple(str(e).lower() for e in (spec.get("extensions") or CODE_EXTENSIONS))
+            artifacts = [str(a) for a in (result.get("artifacts") or [])]
+            code_files = [a for a in artifacts if a.lower().endswith(exts)]
+            readable = [a for a in code_files if _read(workspace_root, a)[0] == "ok"]
+            src = result["tools_succeeded"] if "tools_succeeded" in result \
+                else result.get("tools_used")
+            succeeded = [str(n) for n in (src or [])]
+            ran = "shell.run" in succeeded
+            ok = bool(readable) and ran
+            detail = (f"代码文件 {readable[0] if readable else '无'}; "
+                      f"真实运行{'成功' if ran else '未成功/未运行'}")
+            return ok, detail
         return False, "未知标准"

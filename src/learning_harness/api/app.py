@@ -72,6 +72,7 @@ class SettingsIn(BaseModel):
     embedding_api_key: str | None = None
     language: str | None = None
     workspace_root: str | None = None
+    auto_check_update: bool | None = None
 
 
 class SessionIn(BaseModel):
@@ -265,6 +266,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         d = cfg.redacted()
         ex = cfg.executor()
         d["load_warning"] = cfg.load_warning
+        d["version"] = __version__
+        d["auto_check_update"] = cfg.auto_check_update
         d["workspace_effective"] = cfg.resolved_workspace()
         d["has_api_key"] = bool(ex and ex.resolved_api_key)
         d["has_embedding_api_key"] = bool(os.environ.get("SILICONFLOW_API_KEY"))
@@ -276,6 +279,13 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     @app.post("/api/settings")
     def save_settings(body: SettingsIn):
         """网页里直接配置, 不用回黑窗口。Key 只进 keys.env, 不回显。"""
+        # 只改自动检查开关时不要求模型配置齐全
+        if (body.auto_check_update is not None and not body.preset
+                and not body.base_url and not body.model_name and not body.api_key):
+            cfg.auto_check_update = bool(body.auto_check_update)
+            cfg.save(cfg.source_path)
+            return {"saved": True, "auto_check_update": cfg.auto_check_update,
+                    "version": __version__}
         preset = PRESETS.get(body.preset or "", {})
         ex = cfg.executor()
         base_url = (body.base_url or preset.get("base_url")
@@ -315,6 +325,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
             cfg.memory_embedding_base_url = body.memory_embedding_base_url.strip().rstrip("/")
         if body.language:
             cfg.language = "en" if body.language.startswith("en") else "zh"
+        if body.auto_check_update is not None:
+            cfg.auto_check_update = bool(body.auto_check_update)
         if body.workspace_root:
             cfg.workspace_root = body.workspace_root.strip()
             try:
@@ -341,6 +353,39 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                 "model_name": model_name, "base_url": provider.base_url,
                 "thinking": thinking, "memory_embedding": cfg.memory_embedding,
                 "has_api_key": bool(provider.resolved_api_key)}
+
+    # ── 版本更新(0.15.1): 界面检查/一键更新, 只走 PyPI 官方源 ──
+    _update_cache: dict = {}
+    _update_lock = threading.Lock()
+
+    def _check_update_cached(force: bool = False) -> dict:
+        from ..core.update import check_update
+        with _update_lock:
+            if _update_cache and not force:
+                return dict(_update_cache)
+            result = check_update()
+            _update_cache.clear()
+            _update_cache.update(result)
+            return dict(result)
+
+    if cfg.auto_check_update and os.environ.get("LEARNING_HARNESS_NO_UPDATE_CHECK") != "1":
+        threading.Thread(target=lambda: _check_update_cached(), daemon=True).start()
+
+    @app.get("/api/update/check")
+    def update_check(force: bool = False):
+        result = _check_update_cached(force=force)
+        result["auto_check_update"] = cfg.auto_check_update
+        return result
+
+    @app.post("/api/update/apply")
+    def update_apply():
+        from ..core.config import app_dir
+        from ..core.update import apply_update
+        with _update_lock:
+            result = apply_update(str(app_dir()), h.data_dir, cfg.source_path)
+            if result.get("ok"):
+                _update_cache.clear()
+            return result
 
     # ── 文件预览(0.14.1): 生成的 HTML/图片/文本点开就能看, 不用起服务器 ──
     @app.get("/preview/{path:path}")
@@ -430,6 +475,54 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         return build_dashboard(h.proposals.list(), h.memory.list_items(),
                                approvals, runs_with_tokens(h.db))
 
+    @app.get("/api/meta")
+    def meta_status():
+        """元策略现状: 现行参数 + 策略演进(ALMA 融合)。"""
+        from ..learning.meta_strategy import (MetaArchive, archive_path,
+                                             strategy_from_config)
+        archive = MetaArchive(archive_path(h.data_dir))
+        return {"strategy": strategy_from_config(cfg),
+                "evolution": archive.evolution()}
+
+    @app.post("/api/meta/optimize")
+    def meta_optimize():
+        """优化学习方式: 归因→候选→配对对照→胜出才生效, 全程入档。
+        不执行模型代码, 只小步调参; 无对照胜出不改现行策略。"""
+        from ..learning.meta_strategy import (MetaArchive, archive_path,
+                                             run_meta_cycle)
+        from ..memory.advanced import health_metrics
+        approvals = []
+        for prop in h.proposals.list():
+            approvals.extend(h.approvals.all_for(prop["id"]))
+        for m in h.memory.list_items():
+            approvals.extend(h.approvals.all_for(m["id"]))
+        health = health_metrics(h.proposals.list(), h.memory.list_items(),
+                                approvals)
+        result = run_meta_cycle(
+            cfg, h.memory.list_items(), health=health,
+            archive=MetaArchive(archive_path(h.data_dir)),
+            save_config=lambda c: c.save(getattr(c, "_source_path", None)))
+        if result["decision"]["action"] == "adopt":
+            eff = result["effective"]
+            h.strategy = eff
+            h.retriever.min_relevance = eff["min_relevance"]
+            h.retriever.top_k = eff["top_k"]
+            h.retriever.type_priority_scale = eff["type_priority_scale"]
+            h.retriever.relevance_weight = eff["relevance_weight"]
+            h.retriever.utility_weight = eff["utility_weight"]
+        ev = result["evaluation"] or {}
+        plain = {"adopt": "对照胜出, 新的学习方式已生效",
+                 "rollback": "对照发现变差, 已保留原来的学习方式",
+                 "keep": "这次没有更好的调整, 保持原来的学习方式"}[
+                     result["decision"]["action"]]
+        return {"plain": plain, "decision": result["decision"],
+                "changes": result["candidate"]["changes"],
+                "rationale": result["candidate"]["rationale"],
+                "evaluation": {k: ev.get(k) for k in
+                               ("tasks", "current_hits", "candidate_hits",
+                                "verdict")},
+                "strategy": result["effective"]}
+
     @app.get("/api/onboarding")
     def onboarding():
         from ..onboarding import onboarding_status
@@ -513,7 +606,7 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                 raise HTTPException(400, "只能在设置里定的文件夹里干活")
             workspace = str(target)
         # 人话检查标准 → 确定性验收; 判不了的如实带回界面, 不伪造通过
-        parsed = parse_check_text(body.check_text)
+        parsed = parse_check_text(body.check_text, goal=goal)
         acceptance = {**(body.acceptance or {}), **parsed["acceptance"]}
         task_type = body.task_type or infer_task_type(goal)
         log_event("ui", "INFO", "收到新任务", context={
@@ -532,6 +625,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                      "一直不行就打开「日志」页发给 Muse 排查。") from exc
         out = {**out, "check_understood": parsed["understood"],
                "check_undecidable": parsed["undecidable"],
+               "check_state": parsed.get("state", ""),
+               "check_hint": parsed.get("hint", ""),
                "task_type": task_type}
         stage = "acceptance" if acceptance else "system"
         log_event(stage, "INFO" if out.get("passed") is not False else "WARN",

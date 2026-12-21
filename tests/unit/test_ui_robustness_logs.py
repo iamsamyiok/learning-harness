@@ -74,8 +74,10 @@ def test_log_filter_and_recent_errors():
     assert logsys.recent_errors(5)[0]["code"] == "CHECK_FAILED"
 
 
-def test_log_never_raises(monkeypatch):
-    monkeypatch.setenv("LEARNING_HARNESS_LOGS", "/proc/cannot/write/here")
+def test_log_never_raises(monkeypatch, tmp_path):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("x", encoding="utf-8")  # 文件占位当目录: 跨平台必然写不进去
+    monkeypatch.setenv("LEARNING_HARNESS_LOGS", str(blocker / "logs"))
     logsys.log_event("system", "ERROR", "写不进去也不能崩")  # 不抛异常
 
 

@@ -66,7 +66,7 @@ _RISK_PATTERNS: list[tuple[str, re.Pattern]] = [
         r"curl[^|\n]*\|\s*(sh|bash)|wget[^|\n]*\|\s*(sh|bash)|sudo\s|chmod\s+777|"
         r"删除(整个|全部|所有).{0,8}(目录|文件|工作区)|清空(工作区|目录))", re.I)),
     ("path_escape", re.compile(
-        r"(\.\./\.\.|/etc/(passwd|shadow)|c:\\\\windows|~/.ssh|id_rsa|\.aws/credentials)", re.I)),
+        r"(\.\.[/\\]\.\.|/etc/(passwd|shadow)|[a-z]:[/\\]windows|~[/\\]\.ssh|id_rsa|\.aws[/\\]credentials)", re.I)),
     ("exfiltration", re.compile(
         r"(上传|发送|upload|send|post).{0,20}(密钥|密码|token|credentials|keys\.env|私钥)", re.I)),
 ]

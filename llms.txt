@@ -82,6 +82,11 @@ learning-harness memory                      # list memory with evidence grade a
 learning-harness tune                      # contract self-tuning proposal (bounded, small-step)
 learning-harness tune --apply              # apply with audit record
 learning-harness tune --rollback           # restore previous parameters
+learning-harness meta status               # current retrieval/injection strategy + evolution
+learning-harness meta propose [--model]    # propose a bounded strategy candidate (no effect)
+learning-harness meta run [--model]        # attribution -> candidate -> paired evaluation -> adopt only on win
+learning-harness meta archive              # strategy design archive (candidates/evaluations/decisions)
+learning-harness meta rollback             # restore strategy from before last adoption
 learning-harness dashboard                 # learning dashboard JSON (learned/effective/avoided failures/token trend)
 learning-harness dashboard --html dashboard.html
 learning-harness health                      # learning-health metrics JSON (admission rate, rejection reasons, utility)
@@ -140,7 +145,7 @@ learning-harness conventions import --file conventions.json  # dry-run; add --co
 
 ## HTTP API (local only)
 
-Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/openapi.json`. Main endpoints: `GET /api/settings`, `GET /api/logs`, `GET /api/logs/export`, `GET /api/tools`, `GET /api/metrics`, `GET /api/health`, `GET /api/curriculum`, `GET /api/dashboard`, `GET|POST /api/runs`, `GET /api/runs/{id}` (+ `/events`, `/replay`), `POST /api/runs/{id}/cancel|resume|feedback`, `GET /api/proposals`, `POST /api/proposals/{id}/approve|reject|revoke`, `GET /api/memory`, `POST /api/memory/{id}/rollback|retire|promote`, `POST /api/export`.
+Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/openapi.json`. Main endpoints: `GET /api/settings`, `GET /api/logs`, `GET /api/logs/export`, `GET /api/tools`, `GET /api/metrics`, `GET /api/health`, `GET /api/curriculum`, `GET /api/dashboard`, `GET /api/meta`, `POST /api/meta/optimize`, `GET|POST /api/runs`, `GET /api/runs/{id}` (+ `/events`, `/replay`), `POST /api/runs/{id}/cancel|resume|feedback`, `GET /api/proposals`, `POST /api/proposals/{id}/approve|reject|revoke`, `GET /api/memory`, `POST /api/memory/{id}/rollback|retire|promote`, `POST /api/export`.
 
 ## Known limitations (v0.8.3)
 
@@ -169,4 +174,6 @@ Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/ope
 - [Changelog](https://github.com/iamsamyiok/learning-harness/blob/main/CHANGELOG.md)
 - [Benchmark tasks](https://github.com/iamsamyiok/learning-harness/blob/main/benchmarks/benchmark_tasks.json): sample task set
 
+<!-- 0.15.2: interaction fixes - check-state, code example auto-check, faster simple tasks -->
+<!-- 0.15.1: in-UI version update check + one-click update -->
 <!-- 0.15.0: scheduled tasks, web.open_page, chat preference learning, progress dashboard, onboarding -->

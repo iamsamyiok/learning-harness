@@ -22,6 +22,7 @@ from learning_harness.persistence.backup import BackupManager
 from learning_harness.persistence.database import Database
 from learning_harness.persistence.export import DataExporter, redact
 from learning_harness.sdk import LearningHarness, LearningHarnessError
+from conftest import join_threads
 
 ROOT = Path(__file__).resolve().parents[2]
 CAND = {"type": "rule", "title": "写文件前确认目录",
@@ -103,9 +104,11 @@ def test_old_database_upgrades_and_future_schema_rejected(tmp_path):
 def test_concurrent_writers_and_backup_restore_roundtrip(tmp_path):
     db = Database(str(tmp_path / "harness.db"))
     errors = []
+    barrier = threading.Barrier(4)
 
     def write(n):
         try:
+            barrier.wait(timeout=30)
             for i in range(30):
                 db.execute("INSERT INTO tasks(id, goal, created_at) VALUES(?,?,?)",
                            (f"t{n}-{i}", "g", "2026-01-01"))
@@ -113,24 +116,26 @@ def test_concurrent_writers_and_backup_restore_roundtrip(tmp_path):
             errors.append(e)
 
     threads = [threading.Thread(target=write, args=(n,)) for n in range(4)]
-    [th.start() for th in threads]
-    [th.join() for th in threads]
-    assert not errors and len(db.query("SELECT id FROM tasks")) == 120
-    # 备份目录含空格与 #: verify_backup 的 SQLite URI 必须正确编码(Windows 路径)
-    mgr = BackupManager(db, str(tmp_path / "back ups #1"))
-    info = mgr.backup()
-    db.execute("DELETE FROM tasks")
-    assert db.query("SELECT id FROM tasks") == []
-    out = mgr.restore(info["path"])
-    assert len(db.query("SELECT id FROM tasks")) == 120
-    assert Path(out["previous_db_saved_as"]).exists()
-    # 损坏备份被拒绝且原库不动
-    bad = tmp_path / "bad.db"
-    bad.write_bytes(b"not sqlite")
-    with pytest.raises(Exception):
-        mgr.restore(str(bad))
-    assert len(db.query("SELECT id FROM tasks")) == 120
-    db.close()
+    try:
+        [th.start() for th in threads]
+        join_threads(threads, description="并发写库线程")
+        assert not errors and len(db.query("SELECT id FROM tasks")) == 120
+        # 备份目录含空格与 #: verify_backup 的 SQLite URI 必须正确编码(Windows 路径)
+        mgr = BackupManager(db, str(tmp_path / "back ups #1"))
+        info = mgr.backup()
+        db.execute("DELETE FROM tasks")
+        assert db.query("SELECT id FROM tasks") == []
+        out = mgr.restore(info["path"])
+        assert len(db.query("SELECT id FROM tasks")) == 120
+        assert Path(out["previous_db_saved_as"]).exists()
+        # 损坏备份被拒绝且原库不动
+        bad = tmp_path / "bad.db"
+        bad.write_bytes(b"not sqlite")
+        with pytest.raises(Exception):
+            mgr.restore(str(bad))
+        assert len(db.query("SELECT id FROM tasks")) == 120
+    finally:
+        db.close()   # 断言失败也关连接, 否则 Windows tmp 清理锁文件
 
 
 def test_export_redaction_covers_tokens_pii_and_nested_json(tmp_path):
@@ -142,12 +147,14 @@ def test_export_redaction_covers_tokens_pii_and_nested_json(tmp_path):
     for leaked in (secret, "a@example.com", "13800138000", "sk-" + "b" * 20):
         assert leaked not in text
     db = Database(str(tmp_path / "harness.db"))
-    db.execute("INSERT INTO tasks(id, goal, created_at) VALUES('t1',?,?)",
-               (f"goal with {secret}", "2026-01-01"))
-    out = DataExporter(db).export_all(output_dir=str(tmp_path / "exp"))
-    exported = Path(out["files"]["tasks"]).read_text(encoding="utf-8")
-    assert secret not in exported
-    db.close()
+    try:
+        db.execute("INSERT INTO tasks(id, goal, created_at) VALUES('t1',?,?)",
+                   (f"goal with {secret}", "2026-01-01"))
+        out = DataExporter(db).export_all(output_dir=str(tmp_path / "exp"))
+        exported = Path(out["files"]["tasks"]).read_text(encoding="utf-8")
+        assert secret not in exported
+    finally:
+        db.close()
 
 
 def test_api_workspace_confinement_headers_health_curriculum(cfg, tmp_path):
@@ -192,5 +199,5 @@ def test_examples_are_runnable():
     for name in ("sdk_quickstart.py", "contract_demo.py", "benchmark_demo.py"):
         r = subprocess.run([sys.executable, str(ROOT / "examples" / name)],
                            capture_output=True, text=True, encoding="utf-8",
-                           timeout=60, cwd=ROOT, env=env)
+                           timeout=180, cwd=ROOT, env=env)  # Windows 冷启动+杀毒扫描, 60s 偶发不够
         assert r.returncode == 0, (name, r.stdout, r.stderr)

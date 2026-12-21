@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import copy
 import re
 
 from ..core import errors
@@ -91,6 +92,43 @@ def _words(s: str) -> set[str]:
     return {t for t in tokens(s) if len(t) >= 4 or re.search(r"[\u4e00-\u9fff]", t)}
 
 
+# 0.15.2 反思质量门槛: 只有否定、没有具体做法的候选("不要只写文件")
+# 对下一次任务毫无指导, 还会在界面展示成"学到一条不靠谱已丢掉"。
+# 这类候选直接判 validation_failed 存档(学习情况页可查), 不进合同、
+# 不在聊天里展示。带具体替代做法的否定("不要只写文件, 要给预览链接
+# 让用户点开")是可执行的, 放行。
+_VAGUE_NEGATION = ("不要只", "不能只", "别只", "不要仅", "不能仅", "不要光", "不能光")
+_VAGUE_PLATITUDE = ("认真一点", "仔细一点", "注意质量", "做好一点", "更加努力",
+                    "be more careful", "try harder", "do better")
+_ACTIONABLE_MARKERS = ("改用", "改为", "应该", "应当", "需要", "必须", "先", "再",
+                       "使用", "用 ", "调用", "运行", "检查", "验证", "给", "提供",
+                       "点击", "预览", "链接", "workspace.", "shell.", "http",
+                       "use ", "run ", "check ", "verify ", "instead", "rather")
+
+
+def vague_problems(prop: dict) -> list[str]:
+    """无具体可执行内容的候选 → 问题列表(空 = 通过质量门槛)。"""
+    text = f"{prop.get('title', '')} {prop.get('content', '')}".strip()
+    low = text.lower()
+    if any(w in low for w in _VAGUE_PLATITUDE):
+        return ["候选只有空泛要求, 没有具体可执行的做法"]
+    if any(w in text for w in _VAGUE_NEGATION):
+        # 否定之后必须跟具体替代做法才可执行
+        tail = text
+        for w in _VAGUE_NEGATION:
+            if w in tail:
+                tail = tail.split(w, 1)[1]
+                break
+        # "不要只写文件" 的尾巴只有被否定的动作本身; 出现转折/替代标记才算有做法
+        for w in _VAGUE_NEGATION:  # 标题+内容重复时尾巴里还有"不要", 先剔掉
+            tail = tail.replace(w, "")
+        if not any(m in tail for m in ("还要", "而要", "应该", "应当", "改用", "改为",
+                                       "给", "提供", "点击", "预览", "链接", "运行",
+                                       "检查", "验证", "instead", "rather")):
+            return ["候选只有否定(不要只…), 没说具体该怎么做"]
+    return []
+
+
 class ProposalService:
     def __init__(self, proposals, memory, valid_refs: set[str] | None = None,
                  registered_tools: list[str] | None = None, autonomy: str | None = None,
@@ -131,6 +169,10 @@ class ProposalService:
         existing = [m for m in self.memory.list_items()
                     if str((m.get("scope") or {}).get("namespace") or "default") == namespace]
         for raw in reflection.get("proposals", []):
+            # 深拷贝: 下方会往 scope 写 namespace/keywords, 不能污染调用方
+            # 的 dict(共享候选 dict 跨命名空间复用时曾被写死旧 namespace,
+            # 随机顺序下巩固合并失效)
+            raw = copy.deepcopy(raw)
             title = str(raw.get("title", ""))[:200]
             if raw.get("type") not in ALLOWED_TYPES:
                 out.append({"status": "rejected", "title": title,
@@ -140,7 +182,7 @@ class ProposalService:
             ev = check_proposal_evidence(raw, self.valid_refs)
             skill_check = self._check_skill(raw)
             problems = ([] if evidence_check["valid"] else evidence_check["problems"]) \
-                + ev["problems"] + skill_check["problems"]
+                + ev["problems"] + skill_check["problems"] + vague_problems(raw)
             if problems:
                 pid = self._store(raw, run_id, "validation_failed",
                                   {"valid": False, "problems": problems,

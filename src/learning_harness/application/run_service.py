@@ -18,6 +18,7 @@ from pathlib import Path
 from ..core import errors
 from ..core.clock import new_id, utc_now
 from ..core.enums import RunStatus
+from ..core.fsutil import atomic_write_text
 from ..evaluation.acceptance import AcceptanceCriteria, _kind
 from ..governance.approvals import GovernanceService
 from ..governance.expiry import ExpiryService
@@ -51,7 +52,7 @@ STATUS_TO_RUN = {
 
 # R6: 需要"真实产出"的验收类型 —— 要求这些却零工具调用 = 幻觉完成
 _TOOL_IMPLYING = ("file_exists", "file_not_exists", "file_contains",
-                  "file_not_contains", "tool_used")
+                  "file_not_contains", "tool_used", "code_example_ran")
 
 
 def _needs_tools(acceptance: dict) -> bool:
@@ -168,9 +169,15 @@ class Harness:
         self.retrieval_logs = RetrievalLogRepo(self.db)
         self.sessions = SessionRepo(self.db)
         self._session_runs: dict[str, str] = {}  # session_id -> 正在跑的 run_id(停止按钮)
+        from ..learning.meta_strategy import strategy_from_config
+        _strategy = strategy_from_config(cfg)
+        self.strategy = _strategy
         self.retriever = Retriever(self.memory, self.retrieval_logs,
-                                   min_relevance=cfg.memory_min_relevance,
-                                   top_k=cfg.memory_top_k,
+                                   min_relevance=_strategy["min_relevance"],
+                                   top_k=_strategy["top_k"],
+                                   type_priority_scale=_strategy["type_priority_scale"],
+                                   relevance_weight=_strategy["relevance_weight"],
+                                   utility_weight=_strategy["utility_weight"],
                                    namespace=getattr(cfg, "memory_namespace", "default"),
                                    embedding_mode=getattr(cfg, "memory_embedding", "hash"),
                                    embedding_model=getattr(cfg, "memory_embedding_model", "BAAI/bge-m3"),
@@ -293,16 +300,18 @@ class Harness:
         recorder("run.owner", {"pid": os.getpid(), "host": socket.gethostname()})
 
         retrieval = {"injected": [], "skipped": []}
+        retrieval_started = time.monotonic()
         if use_memory:
             if not freeze_memory:
                 self.governance.sweep_trial()  # 过期/耗尽的试用记忆先自动退役
-            retrieval = self.retriever.retrieve(goal, task_type, self.cfg.memory_budget_chars,
+            retrieval = self.retriever.retrieve(goal, task_type, self.strategy["budget_chars"],
                                                 run_id=rid, record_usage=not freeze_memory)
             recorder("memory.retrieved", {
                 "injected": [i["id"] for i in retrieval["injected"]],
                 "skipped": (retrieval.get("skipped") or [])[:30],
                 "error": retrieval.get("error", ""), "ranking_version": retrieval.get("ranking_version")})
 
+        retrieval_ms = int((time.monotonic() - retrieval_started) * 1000)
         registry = self._registry(workspace)
         orchestrator = Orchestrator(self.cfg, self.provider_factory(self.cfg.executor()),
                                     registry, self._policy(registry, workspace),
@@ -314,10 +323,14 @@ class Harness:
         path = self._snapshot_path(rid)
 
         def save(messages: list[dict]) -> None:
-            tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({**snapshot, "messages": messages}, f, ensure_ascii=False)
-            os.replace(tmp, path)
+            # 快照原子写走 fsutil(唯一 tmp + Windows 锁重试); 写失败不拖垮
+            # 整个 run —— 快照是恢复辅助, 不是任务本身
+            try:
+                atomic_write_text(path, json.dumps(
+                    {**snapshot, "messages": messages},
+                    ensure_ascii=False))
+            except OSError:
+                pass
 
         orchestrator.on_messages = save
         initial = [Retriever.to_prompt_message(retrieval)] if retrieval.get("injected") else []
@@ -398,7 +411,7 @@ class Harness:
                 result = {**result, "repair_flag": "REPAIR_FAILED"}
         return await self._finish(rid, goal, result, acceptance, workspace, retrieval, learn,
                                   recorder, started, path, task_type=task_type or "",
-                                  freeze_memory=freeze_memory)
+                                  freeze_memory=freeze_memory, retrieval_ms=retrieval_ms)
 
     async def resume(self, run_id: str, answer: str, confirm_fn=None) -> dict:
         """RUN-007: 回答挂起的问题, 从保存的消息快照继续。"""
@@ -422,10 +435,14 @@ class Harness:
                                     on_event=recorder, confirm_fn=confirm_fn)
 
         def save(messages: list[dict]) -> None:
-            tmp = snap_path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({**snap, "messages": messages}, f, ensure_ascii=False)
-            os.replace(tmp, snap_path)
+            # 快照原子写走 fsutil(唯一 tmp + Windows 锁重试); 写失败不拖垮
+            # 整个 run —— 快照是恢复辅助, 不是任务本身
+            try:
+                atomic_write_text(snap_path, json.dumps(
+                    {**snap, "messages": messages},
+                    ensure_ascii=False))
+            except OSError:
+                pass
 
         orchestrator.on_messages = save
         try:
@@ -443,7 +460,7 @@ class Harness:
 
     async def _finish(self, rid, goal, result, acceptance, workspace, retrieval, learn,
                       recorder, started, snapshot_path, task_type: str = "",
-                      freeze_memory: bool = False) -> dict:
+                      freeze_memory: bool = False, retrieval_ms: int = 0) -> dict:
         latency = int((time.monotonic() - started) * 1000)
         evaluation = AcceptanceCriteria(acceptance).evaluate(result, workspace)
         evaluation["latency_ms"] = latency
@@ -470,9 +487,25 @@ class Harness:
                                           "checks": evaluation["checks"], "latency_ms": latency})
         reflection = {"triggered": False, "reason": "reflection_disabled",
                       "reason_label": reflection_reason_label("reflection_disabled")}
+        reflection_started = time.monotonic()
         if learn and result["status"] != "waiting_user":
             reflection = await self.reflect_run(rid, goal, result, evaluation, recorder, workspace,
                                                 task_type)
+        reflection_ms = int((time.monotonic() - reflection_started) * 1000)
+        total_ms = int((time.monotonic() - started) * 1000)
+        # 环节耗时进日志(0.15.2): 简单任务慢在哪一步, 一眼能定位
+        try:
+            from ..core.logsys import log_event
+            log_event("system", "INFO",
+                      f"任务耗时 总{total_ms}ms 找经验{retrieval_ms}ms "
+                      f"执行{latency}ms 总结经验{reflection_ms}ms "
+                      f"模型调用{result.get('model_calls', 0)}次 "
+                      f"工具{result.get('tool_calls', 0)}次",
+                      context={"run_id": rid, "total_ms": total_ms,
+                               "retrieval_ms": retrieval_ms, "execution_ms": latency,
+                               "reflection_ms": reflection_ms})
+        except Exception:
+            pass
         if result["status"] != "waiting_user":
             try:
                 os.remove(snapshot_path)
@@ -490,17 +523,22 @@ class Harness:
                 "artifacts": result.get("artifacts", []), "turns": result.get("turns", 0),
                 "tool_calls": result.get("tool_calls", 0),
                 "tools_used": result.get("tools_used", []),
+                "tools_succeeded": result.get("tools_succeeded", []),
                 "usage_total": getattr(recorder, "usage_total", {}),
                 "model_calls": result.get("model_calls", 0),
                 "outcome": evaluation["outcome"], "passed": passed, "checks": evaluation["checks"],
-                "latency_ms": latency, "memory_injected": injected_ids,
+                "latency_ms": latency,
+                "timing_ms": {"retrieval_ms": retrieval_ms, "execution_ms": latency,
+                              "reflection_ms": reflection_ms, "total_ms": total_ms},
+                "memory_injected": injected_ids,
                 "memory_skipped": skipped, "reflection": reflection,
                 "contract_actions": contract_actions, **guard}
 
     # ── 反思 → 提案 ──
     async def reflect_run(self, rid, goal, result, evaluation, recorder, workspace,
                           task_type: str = "") -> dict:
-        should, reason = should_reflect(result, evaluation, True, self.cfg.reflection_max_calls)
+        should, reason = should_reflect(result, evaluation, True, self.cfg.reflection_max_calls,
+                                       learning_mode=self.cfg.learning_mode)
         if not should:
             recorder("reflection.skipped", {"reason": reason})
             try:
@@ -589,7 +627,7 @@ class Harness:
         history = self._session_context(session_id)
         self.sessions.add_message(session_id, "user", text,
                                   meta={"check_text": check_text or ""})
-        parsed = parse_check_text(check_text)
+        parsed = parse_check_text(check_text, goal=text)
         acceptance = parsed["acceptance"]
         log_event("ui", "INFO", "收到聊天消息", context={
             "session": session_id, "chars": len(text), "history": len(history),
@@ -613,10 +651,15 @@ class Harness:
                         break
         out = {**out, "session_id": session_id, "memory_used": used,
                "check_understood": parsed["understood"],
-               "check_undecidable": parsed["undecidable"]}
+               "check_undecidable": parsed["undecidable"],
+               "check_state": parsed.get("state", ""),
+               "check_hint": parsed.get("hint", "")}
         reply = out.get("reply") or out.get("question") or ""
         self.sessions.add_message(session_id, "assistant", reply, run_id=out.get("run_id", ""),
                                   meta={"passed": out.get("passed"),
+                                        "check_state": parsed.get("state", ""),
+                                        "check_hint": parsed.get("hint", ""),
+                                        "timing_ms": out.get("timing_ms", {}),
                                         "memory_used": [u["title"] for u in used],
                                         "tools_used": out.get("tools_used", []),
                                         "artifacts": out.get("artifacts", []),

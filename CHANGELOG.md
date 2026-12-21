@@ -2,7 +2,26 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.16.0] - Unreleased
+
+### Fixed
+- Progress dashboard date label crashed on Windows with a non-Chinese locale: the label put Chinese characters inside a `strftime` format string (`%Y年%m月%d日`), and Windows CPython encodes the format string with the locale codec, so cp1252 raised `UnicodeEncodeError: 'charmap' codec can't encode '年'` (3 dashboard tests). The label is now built by string concatenation; a regression test simulates the Windows locale-codec behaviour.
+
+### Added
+- Meta-learning of memory design, ALMA-inspired but contract-governed (borrows the idea from ALMA, arXiv 2602.07755, Apache-2.0; no code reused): a meta-reflection layer reads memory-use signals with failure attribution (not injected / injected but not followed / partially followed) and proposes bounded, step-limited retrieval/injection strategy candidates (relevance threshold, top-k, injection budget, type-priority scale, ranking weights). Candidates must win a paired evaluation (current vs candidate strategy on the same task set, hits and injection cost) before taking effect; no evaluation or no win means no change, regression keeps/rolls back to the previous strategy, and every decision is archived with a reason code in a design archive that supports weighted sampling of past designs and an evolution view. Structural suggestions (schema changes etc.) are recorded only — model-generated code is never executed, unlike ALMA's open-ended code search; admission safety clauses are never tuned. Entry points: CLI `learning-harness meta status|propose|run|archive|rollback` (`--model` adds one optional model meta-reflection call, still clamped and evaluation-gated), API `GET /api/meta` + `POST /api/meta/optimize`, a plain-language 优化学习方式 button with strategy evolution on the learning page, SDK `meta_status()` / `meta_optimize()`.
+
+## [0.15.2] - Unreleased
+
+### Fixed
+- Windows timing hardening: all atomic writes (config, schedules, workspace write/edit, run snapshots) now share `core.fsutil` (pid+uuid unique tmp, `os.replace` backoff retry over ~8s for antivirus/indexer sharing violations, tmp cleanup); update backup copy retry window widened; background-shell poll re-reads output that has not flushed yet and job dirs cannot collide; `serve` free-port scan widened. Test suite: deterministic `wait_until`/`join_threads` helpers replace fixed sleep counts (bg shell, scheduler concurrency with start barriers, SSE confirm card, serve startup with port retry and `--no-open`), global-module monkeypatches narrowed to module namespaces, and a random-order failure was root-caused and fixed — proposal submission mutated the caller's candidate dict (writing `scope.namespace`), so a shared candidate reused across namespaces was pinned to the old namespace; submission now deep-copies.
+- Real-interaction fixes (from a user transcript): a filled-in check standard such as "实际例子编程计算" was reported as "no check standard filled in" and discarded. Plain-check parsing now distinguishes empty / decidable / filled-but-undecidable (with a plain-language rewrite hint), and programming/calculation/example intent auto-generates a deterministic `code_example_ran` check (code file written AND actually run successfully; listing concepts no longer passes). The executor prompt likewise requires programming/calculation/example requests to write a runnable file, run it, and paste the real output even with no check standard, and simple tasks take a fast path (direct answer / write-first, no exploratory calls; tool specs sent compactly).
+- Unverified runs no longer trigger reflection: the contract auto-rejects every candidate from an unverified run, so reflecting only burned an extra model call (nearly half the wait on simple tasks) and produced "learned something unreliable, discarded" noise. Explicit acceptance failures still reflect (error lessons can be admitted). Per-stage timing (retrieval / execution / reflection / total, model and tool call counts) is logged for troubleshooting.
+- UI wording: unverified results say "已完成，未自动验证" once, in plain language, instead of repeating "没法核实（没填检查标准）/ 这条没法自动检查就不算数了". Discarded or invalid learning candidates are no longer shown in chat (still visible on the learning page), and a reflection quality gate rejects negation-only/platitude candidates ("不要只写文件" with no concrete alternative) before they reach the contract.
+
+## [0.15.1] - 2026-12-21
+
+### Added
+- In-UI version update: sidebar and settings show the current version; startup auto-check (can be turned off) plus manual check against PyPI official JSON (read-only, silent offline, plain-language status); when a newer version exists the UI shows its number and summary with a one-click update button. One-click update runs the fixed command `pip install -U learning-harness` from the official PyPI index only (no user input in the command), backs up config/keys/database/schedules first so settings and memory survive, reports progress/result in plain language, and tells the user to restart `serve`. Update events are logged (stage `update`, no secrets).
 
 ## [0.15.0] - 2026-12-20
 

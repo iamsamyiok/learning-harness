@@ -14,6 +14,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
+from .fsutil import atomic_write_text, replace_with_retry
 from .schema import ProviderCapabilities
 
 APP_DIR_NAME = ".learning-harness"
@@ -242,7 +243,13 @@ class HarnessConfig(BaseModel):
     # 选择性检索阈值: 0.34 时通用 file_task 记忆相关分地板约 0.413, 全部过阈值
     # 把 top_k 填满无关记忆(2026-12-17 AMD Hy4-flash 实测), 故默认 0.45。
     memory_min_relevance: float = 0.45
+    # 元学习策略(0.16.0 ALMA 融合): 经配对对照验证采纳的检索/注入参数
+    # {min_relevance, top_k, budget_chars, type_priority_scale,
+    #  relevance_weight, utility_weight}; 空=用上面的默认字段。
+    # 只由 meta 闭环写入(learning/meta_strategy), 手改也会被边界钳制。
+    memory_strategy: dict = Field(default_factory=dict)
     language: str = "zh"                  # 界面语言 zh | en(核心文案; --lang/环境变量优先)
+    auto_check_update: bool = True        # 启动时检查 PyPI 新版(0.15.1, 可关; 无网络静默)
     # hash=本地哈希(默认) | semantic=本地语义模型(fastembed 可选依赖)
     # | siliconflow=硅基流动远程语义(BAAI/bge-m3, key 只读环境变量
     #   SILICONFLOW_API_KEY, 不可用时回退哈希) | off
@@ -364,8 +371,10 @@ class HarnessConfig(BaseModel):
                     backup = ""
                     try:
                         from datetime import datetime
-                        backup = f"{c}.bak-{datetime.now():%Y%m%d%H%M%S}"
-                        Path(c).replace(backup)
+                        import uuid as _uuid
+                        backup = (f"{c}.bak-{datetime.now():%Y%m%d%H%M%S}"
+                                  f"-{_uuid.uuid4().hex[:6]}")
+                        replace_with_retry(c, backup)
                     except OSError:
                         backup = ""
                     cfg = cls()
@@ -392,13 +401,9 @@ class HarnessConfig(BaseModel):
         data = self.model_dump()
         for p in data.get("providers", []):
             p["api_key"] = ""
-        target_path = Path(target)
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        # 原子写: 先写临时文件再替换, 中途断电/崩溃不留半截坏配置
-        tmp = target_path.with_suffix(target_path.suffix + ".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2),
-                       encoding="utf-8")
-        tmp.replace(target_path)
+        # 原子写: 唯一 tmp + replace 重试(fsutil), 中途断电不留半截坏配置,
+        # Windows 上杀毒占用 config.json 时也不直接崩
+        atomic_write_text(target, json.dumps(data, ensure_ascii=False, indent=2))
         self._source_path = target
         return target
 

@@ -1,0 +1,106 @@
+{
+ "date": "2026-12-21",
+ "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+ "channel": "openrouter/free via local surrogate proxy",
+ "latency_s": 23.1,
+ "usage": {
+  "prompt_tokens": 308,
+  "completion_tokens": 841,
+  "total_tokens": 1149,
+  "cached_tokens": "unknown"
+ },
+ "current_strategy": {
+  "min_relevance": 0.65,
+  "top_k": 1,
+  "budget_chars": 3000,
+  "type_priority_scale": 1.0,
+  "relevance_weight": 0.55,
+  "utility_weight": 0.06
+ },
+ "signals": {
+  "not_injected": 20,
+  "injected_not_followed": 0,
+  "partial": 0,
+  "verified": 17,
+  "sample": 37
+ },
+ "model_suggestion": {
+  "params": {
+   "min_relevance": 0.6,
+   "top_k": 2,
+   "budget_chars": 4000,
+   "type_priority_scale": 1.2,
+   "relevance_weight": 0.6,
+   "utility_weight": 0.08
+  },
+  "structural": [
+   "增大 top_k 与 budget_chars 以扩大候选池规模",
+   "适度降低 min_relevance 以提升检索命中率",
+   "提升 type_priority_scale 与 relevance_weight 以强化类型与相关性偏好",
+   "略微提高 utility_weight 以兼顾实用性"
+  ],
+  "rationale": "根据不足注入的信号，适度放宽阈值并扩大检索范围可提升命中率并促进更多成功注入。"
+ },
+ "candidate_changes": {
+  "min_relevance": {
+   "from": 0.65,
+   "to": 0.6
+  },
+  "top_k": {
+   "from": 1,
+   "to": 2
+  },
+  "budget_chars": {
+   "from": 3000,
+   "to": 3500
+  },
+  "type_priority_scale": {
+   "from": 1.0,
+   "to": 1.2
+  },
+  "relevance_weight": {
+   "from": 0.55,
+   "to": 0.6
+  },
+  "utility_weight": {
+   "from": 0.06,
+   "to": 0.08
+  }
+ },
+ "rationale": [
+  "未注入 20 次占主导, 阈值 -0.05 且 top_k +1",
+  "叠加模型元反思建议(已限幅钳制)",
+  "模型反思: 根据不足注入的信号，适度放宽阈值并扩大检索范围可提升命中率并促进更多成功注入。"
+ ],
+ "structural_suggestions": [
+  "增大 top_k 与 budget_chars 以扩大候选池规模",
+  "适度降低 min_relevance 以提升检索命中率",
+  "提升 type_priority_scale 与 relevance_weight 以强化类型与相关性偏好",
+  "略微提高 utility_weight 以兼顾实用性"
+ ],
+ "evaluation": {
+  "tasks": 6,
+  "current_hits": 6,
+  "candidate_hits": 7,
+  "wins": 1,
+  "losses": 0,
+  "ties": 5,
+  "current_chars": 356,
+  "candidate_chars": 426,
+  "cost_ratio": 1.197,
+  "verdict": "candidate_wins"
+ },
+ "decision": {
+  "action": "adopt",
+  "reason_code": "META_ADOPTED_PAIRED_WIN"
+ },
+ "effective": {
+  "min_relevance": 0.6,
+  "top_k": 2,
+  "budget_chars": 3500,
+  "type_priority_scale": 1.2,
+  "relevance_weight": 0.6,
+  "utility_weight": 0.08
+ },
+ "boundary": "单次元反思+6题检索配对对照(自设惯例记忆), 只证明闭环可跑通与判定纪律, 不证明策略改进的普遍效果"
+}

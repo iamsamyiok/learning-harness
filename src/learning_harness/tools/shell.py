@@ -14,6 +14,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 
 from .workspace import tool, resolve_in_workspace
 
@@ -25,7 +26,7 @@ _KEEP = {"PATH", "PATHEXT", "PSMODULEPATH", "PROCESSOR_ARCHITEW6432",
          "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMFILES",
          "PROGRAMDATA", "COMMONPROGRAMFILES", "NUMBER_OF_PROCESSORS",
          "OS", "PROCESSOR_ARCHITECTURE", "USERNAME", "COMPUTERNAME",
-         "LANG", "LC_ALL", "TERM", "SHELL", "PWD", "OLDPWD", "VIRTUAL_ENV"}
+         "LANG", "LC_ALL", "PYTHONUTF8", "TERM", "SHELL", "PWD", "OLDPWD", "VIRTUAL_ENV"}
 
 
 def _secret_names() -> set[str]:
@@ -52,8 +53,21 @@ def _child_env() -> dict:
     env = dict(os.environ)
     for k in _secret_names():
         env.pop(k, None)
+    env["PYTHONUTF8"] = "1"  # 子进程 Python 输出 UTF-8, 与本层 utf-8 解码对齐(治 cmd 代码页乱码)
     return {k: v for k, v in env.items() if k in _KEEP or not re.match(
         r".*(KEY|TOKEN|SECRET|PASSWORD|PASSWD).*", k, re.I)}
+
+
+def _translate_python(command: str, os_name: str | None = None) -> str:
+    """Windows 上模型常写 python3, 但官方安装通常只有 python/py(或 Store 占位符
+    弹商店/秒退)。命令以 python3/python 开头时换成本进程解释器, 真能跑。
+    只动命令开头第一个词, 不碰参数里的 python 字样。"""
+    if (os_name or os.name) != "nt":
+        return command
+    m = re.match(r"^(\s*)(?:python3(?:\.exe)?|python(?:\.exe)?)(?=\s|$)", command, re.I)
+    if not m:
+        return command
+    return f'{m.group(1)}"{sys.executable}"' + command[m.end():]
 
 
 def _clip(text: str) -> str:
@@ -99,6 +113,7 @@ def run(workspace_root: str, args: dict) -> str:
             "想让用户看生成的网页/文件不用起服务器: 文件写好后界面会自动给出"
             "可点击的预览链接, 你在回复里告诉用户点链接打开即可。"
             "也不要声称没有浏览器打不开。")
+    command = _translate_python(command)
     timeout_s = max(1, min(int(args.get("timeout_s", DEFAULT_TIMEOUT)), MAX_TIMEOUT))
     cwd = workspace_root
     if args.get("subdir"):
@@ -109,7 +124,8 @@ def run(workspace_root: str, args: dict) -> str:
     if os.name == "posix":
         popen_kw["start_new_session"] = True  # 独立进程组, 超时整组终止不残留
     elif os.name == "nt":
-        popen_kw["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        popen_kw["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                                     | getattr(subprocess, "CREATE_NO_WINDOW", 0))
     proc = subprocess.Popen(command, shell=True, cwd=cwd, env=_child_env(),
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, encoding="utf-8", errors="replace", **popen_kw)

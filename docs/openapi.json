@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "learning-harness",
-  "version": "0.15.0"
+  "version": "0.16.0"
  },
  "paths": {
   "/": {
@@ -68,6 +68,60 @@
         "schema": {
          "$ref": "#/components/schemas/HTTPValidationError"
         }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/update/check": {
+   "get": {
+    "summary": "Update Check",
+    "operationId": "update_check_api_update_check_get",
+    "parameters": [
+     {
+      "name": "force",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Force"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/update/apply": {
+   "post": {
+    "summary": "Update Apply",
+    "operationId": "update_apply_api_update_apply_post",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
        }
       }
      }
@@ -309,6 +363,40 @@
    "get": {
     "summary": "Dashboard",
     "operationId": "dashboard_api_dashboard_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/meta": {
+   "get": {
+    "summary": "Meta Status",
+    "description": "元策略现状: 现行参数 + 策略演进(ALMA 融合)。",
+    "operationId": "meta_status_api_meta_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/meta/optimize": {
+   "post": {
+    "summary": "Meta Optimize",
+    "description": "优化学习方式: 归因→候选→配对对照→胜出才生效, 全程入档。\n不执行模型代码, 只小步调参; 无对照胜出不改现行策略。",
+    "operationId": "meta_optimize_api_meta_optimize_post",
     "responses": {
      "200": {
       "description": "Successful Response",
@@ -2044,6 +2132,17 @@
        }
       ],
       "title": "Workspace Root"
+     },
+     "auto_check_update": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Auto Check Update"
      }
     },
     "type": "object",

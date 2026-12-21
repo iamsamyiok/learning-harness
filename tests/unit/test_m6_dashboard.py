@@ -103,6 +103,38 @@ def test_progress_empty_and_no_judged_uses():
     assert "还没有能判断" in progress["summary_label"]
 
 
+def test_progress_learned_label_survives_windows_locale_codec(monkeypatch):
+    """Windows 英文 locale(cp1252): strftime 格式串含中文会
+    UnicodeEncodeError: 'charmap' codec can't encode '年'。
+    日期标签不许把中文放进 strftime 格式, 只能拼字符串。"""
+    import datetime
+
+    from learning_harness.evaluation import dashboard as dash_mod
+
+    class WinDateTime(datetime.datetime):
+        def __format__(self, spec):
+            # 模拟 Windows CPython: 格式串先按 locale 编码再调 C strftime
+            spec.encode("cp1252")
+            return super().__format__(spec)
+
+    real_parse = dash_mod._parse_moment
+
+    def win_parse(value):
+        moment = real_parse(value)
+        if moment is None:
+            return None
+        return WinDateTime(moment.year, moment.month, moment.day,
+                           moment.hour, moment.minute, moment.second,
+                           tzinfo=moment.tzinfo)
+
+    monkeypatch.setattr(dash_mod, "_parse_moment", win_parse)
+    progress = build_dashboard(
+        [], [mem("m1", "金额惯例",
+                 created_at="2026-12-20T09:00:00+00:00")])["progress"]
+    assert progress["recently_learned"][0]["learned_label"] == \
+        "2026年12月20日 学到"
+
+
 def test_sdk_dashboard_and_stable_surface(tmp_path):
     with LearningHarness(data_dir=str(tmp_path / "d")) as lh:
         for name in ("learn_candidate", "search", "decisions", "health",

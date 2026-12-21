@@ -435,7 +435,10 @@ class Retriever:
                  embedding_model: str = "BAAI/bge-m3",
                  embedding_base_url: str = "https://api.siliconflow.cn/v1",
                  embedding_timeout_s: float = 10.0,
-                 core_budget_chars: int = 1000):
+                 core_budget_chars: int = 1000,
+                 type_priority_scale: float = 1.0,
+                 relevance_weight: float = 0.55,
+                 utility_weight: float = 0.06):
         self.repo = repo
         self.log_repo = log_repo
         self.min_relevance = min_relevance
@@ -451,6 +454,12 @@ class Retriever:
         self.embedding_base_url = embedding_base_url or "https://api.siliconflow.cn/v1"
         self.embedding_timeout_s = embedding_timeout_s or 10.0
         self.core_budget_chars = max(0, int(core_budget_chars))
+        # 元策略参数(0.16.0 ALMA 融合): 只由学习合同验证过的策略采纳结果
+        # 传入, 边界钳制在 learning/meta_strategy.PARAM_BOUNDS; 默认值与
+        # 历史硬编码一致, 不传参行为不变。
+        self.type_priority_scale = max(0.5, min(2.0, float(type_priority_scale)))
+        self.relevance_weight = max(0.35, min(0.75, float(relevance_weight)))
+        self.utility_weight = max(0.0, min(0.15, float(utility_weight)))
 
     @staticmethod
     def smooth_utility(verified: int, regressions: int) -> float:
@@ -494,11 +503,14 @@ class Retriever:
             # 合计压过相关性差异, 高频记忆靠"资历"挤出真正相关的记忆
             # (2026-12-18 实测 20/36 候选失败为检索挤出)。现在资历类
             # 信号只作小权重决胜, 主题不相关的记忆再资深也排不上去。
-            score = (0.55 * parts["relevance"] + 0.10 * parts["bm25"]
+            score = (self.relevance_weight * parts["relevance"]
+                     + 0.10 * parts["bm25"]
                      + 0.05 * parts["embedding"] + 0.03 * parts["recency"]
                      + 0.08 * parts["evidence"]
-                     + tool_bonus + parts["type_priority"]
-                     + 0.06 * parts["utility"] + 0.05 * parts["support"]
+                     + tool_bonus
+                     + self.type_priority_scale * parts["type_priority"]
+                     + self.utility_weight * parts["utility"]
+                     + 0.05 * parts["support"]
                      + 0.03 * parts["analogy"] + parts["graph_bonus"]
                      + parts["domain"]
                      - parts["risk_penalty"])

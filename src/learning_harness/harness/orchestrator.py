@@ -34,6 +34,8 @@ RULES
 5. When the task is done, reply with {"type":"final", ...} stating what was done and where.
 6. Showing files to the user: after you write or edit a file (HTML, image, text), the chat UI automatically shows a clickable preview link that opens it in a new browser tab. NEVER start a web server (http.server, uvicorn, npm run dev, ...) to "open" a page — such long-running commands are blocked and hang the task. NEVER claim there is no browser or that you cannot open the page. Just write the file and tell the user to click the preview link below your reply.
 7. Be economical: do not read files unrelated to the task or re-verify conventions from old outputs when the task/memory already states them. Once you have the needed data, write the artifact directly.
+8. Programming / calculation / example / demo requests MUST be done for real, never answered with a concept list only: write a runnable code file with workspace.write_file, run it with shell.run, and put the actual output (numbers/result) in your final reply. This applies even when no check standard was given — the file plus its real output is the evidence. Listing methods without code and output is a failed task.
+9. Simple tasks take the fast path: a simple question gets a direct final answer in the first reply (no exploratory tool calls); a simple file/page gets written in the first tool call and finished right after. Do not plan, list files, or re-read what you just wrote unless something failed. Keep final replies short and to the point.
 
 TOOLS
 """
@@ -109,7 +111,7 @@ class Orchestrator:
         tools = [{"name": t["name"], "description": t["description"],
                   "arguments": t["arguments"], "risk": t["risk"]}
                  for t in self.registry.specs()]
-        return EXECUTOR_SYSTEM_PROMPT + json.dumps(tools, ensure_ascii=False, indent=1)
+        return EXECUTOR_SYSTEM_PROMPT + json.dumps(tools, ensure_ascii=False, separators=(",", ":"))
 
     # ── 模型调用: 有上限的重试 ──
     async def _call_model(self, messages: list[dict]) -> dict:
@@ -219,6 +221,7 @@ class Orchestrator:
         uncertain_calls: set[str] = set()
         artifacts: list[str] = []
         tools_used: list[str] = []  # R6: 实际发起过的工具名(含被 hook/审批拦的), 供 tool_used 验收与零工具防御
+        tools_succeeded: list[str] = []  # 真正执行成功的工具名(code_example_ran 等验收只认这个)
         snapshot = lambda: (self.on_messages(messages) if self.on_messages else None)
         snapshot()
 
@@ -227,6 +230,7 @@ class Orchestrator:
                     "artifacts": artifacts, "turns": self.budget.turns,
                     "tool_calls": self.budget.tool_calls,
                     "tools_used": list(tools_used),
+                    "tools_succeeded": list(tools_succeeded),
                     "model_calls": self.budget.model_calls, **extra}
 
         while True:
@@ -390,6 +394,8 @@ class Orchestrator:
                 "tool": name, "call_key": call_key, "elapsed_ms": int((time.monotonic() - started) * 1000),
                 "result_summary": out[:300]})
             self._run_hook("post_tool", {"tool": name, "status": status})
+            if status == "succeeded":
+                tools_succeeded.append(name)
             if name in ("workspace.write_file", "workspace.edit") and status == "succeeded":
                 p = str(args.get("path"))
                 if p not in artifacts:

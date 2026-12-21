@@ -53,10 +53,15 @@ def local_server():
             self.wfile.write(body)
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    srv.daemon_threads = True
+    th = threading.Thread(target=lambda: srv.serve_forever(poll_interval=0.05),
+                          daemon=True)
+    th.start()
     yield srv
     srv.shutdown()
     srv.server_close()
+    th.join(timeout=30)
+    assert not th.is_alive(), "本地服务器线程未结束, Windows 会锁端口/tmp"
 
 
 def test_ssrf_blocks_loopback(local_server):

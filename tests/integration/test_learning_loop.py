@@ -203,7 +203,9 @@ async def test_forged_evidence_never_reaches_memory(cfg):
     queue = [final("nothing really happened"), refl(ref="step_999")]
     h, _ = make_harness(cfg, queue)
     try:
-        r = await h.execute("do nothing")
+        # 验收明确失败才反思(0.15.2: 未验证不反思, 合同全拒纯浪费)
+        r = await h.execute("do nothing",
+                            acceptance={"output_contains": {"text": "never appears"}})
         outcomes = r["reflection"]["proposals"]
         assert outcomes and outcomes[0]["status"] == "validation_failed"
         assert "step_999" in " ".join(outcomes[0]["problems"])
