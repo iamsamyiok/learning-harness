@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.18.4] - 2026-12-21
+
+### Fixed
+- UI stuck forever on 「加载中… --:--:-- 正在启动…」 (user screenshot): a misquoted `ontoggle` attribute in the folded-process summary made the whole front-end script a SyntaxError, so clock/status/session init never ran. Removed the broken attribute; regression test syntax-checks every UI script block (node --check when available). Startup is now non-blocking and self-healing: clock ticks locally first without any API, an independent watchdog script keeps the clock running and shows plain-language recovery text if the main script fails, init requests use short timeouts (settings/history 4s, activity poll 2.5s with an in-flight guard so polls cannot pile up and exhaust browser connections), and failures auto-retry with the composer usable meanwhile. Cold-start measured: home page interactive in ~1.1s, init APIs ~3ms.
+
 ## [0.18.3] - 2026-12-21
 
 ### Added

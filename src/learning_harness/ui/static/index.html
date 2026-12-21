@@ -258,10 +258,28 @@ display:flex;flex-direction:column}
 </div>
 
 <script>
+// 看门狗(独立脚本块): 主脚本没起来时时钟也照走, 超时给人话提示而不是永远加载中
+window.__lhReady = false;
+(function(){ var tick = function(){ var el = document.getElementById('clockBar');
+  if(el) el.textContent = new Date().toTimeString().slice(0,8); };
+  tick(); setInterval(tick, 1000);
+  setTimeout(function(){ if(window.__lhReady) return;
+    var m = document.getElementById('meta'), a = document.getElementById('activityBar');
+    if(m && m.textContent.indexOf('加载中') >= 0)
+      m.textContent = '界面没完全起来，先刷新页面；还不行就重启黑窗口里的 serve';
+    if(a && a.textContent.indexOf('正在启动') >= 0)
+      a.textContent = '启动超时，可先刷新页面';
+  }, 6000);
+})();
+</script>
+<script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let busy = false, lastPayload = null, currentSession = localStorage.getItem('lh-session') || null;
+function tickClock(){ const el = $('clockBar');
+  if(el) el.textContent = new Date().toTimeString().slice(0,8); }
+tickClock(); setInterval(tickClock, 1000);
 
 // 请求: 超时 + 人话报错; GET 自动重试一次, POST 不自动重试(防重复执行)
 async function req(url, opts = {}, timeoutMs = 600000){
@@ -273,13 +291,18 @@ async function req(url, opts = {}, timeoutMs = 600000){
     if(!r.ok) throw new Error(data.detail || data.message_safe || ('出错了（' + r.status + '）'));
     return data;
   }catch(e){
-    if(e.name === 'AbortError') throw new Error('等太久了，任务可能还在后台跑。刷新页面看「以前做过的事」。');
+    if(e.name === 'AbortError') throw new Error(timeoutMs >= 60000 ? '等太久了，任务可能还在后台跑。刷新页面看「以前做过的事」。' : '本地服务响应太慢，已超时。');
     if(e instanceof TypeError) throw new Error('连不上本地服务。确认黑窗口里 learning-harness serve 还开着。');
     throw e;
   }finally{ clearTimeout(timer); }
 }
-const get = async url => { try{ return await req(url, {}, 30000); }
-  catch(e){ return await req(url, {}, 30000); } };
+const get = async (url, timeoutMs = 8000, retries = 1) => {
+  let lastErr;
+  for(let i = 0; i <= retries; i++){
+    try{ return await req(url, {}, timeoutMs); }catch(e){ lastErr = e; }
+  }
+  throw lastErr;
+};
 const post = (url, body) => req(url, {method:'POST',
   headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {})});
 
@@ -388,7 +411,7 @@ async function send(retryPayload){
       + (st.detail ? ' <span class="meta">' + esc(st.detail) + '</span>' : '') + '</div>').join('');
     // 默认折叠只显示一行当前进展; 点开看全部(每步带执行时刻)
     return '<details class="steps-fold"' + (stepsOpen ? ' open' : '')
-      + ' ontoggle="this.dataset.open=this.open?1:''"><summary>▸ '
+      + '><summary>▸ '
       + esc(summaryText) + '（点开看全部 ' + stepList.length + ' 步）</summary>'
       + lines + '</details>';
   };
@@ -520,13 +543,13 @@ function resultHtml(out){
 
 async function loadHistory(){
   try{
-    const sessions = await get('/api/sessions?limit=30');
+    const sessions = await get('/api/sessions?limit=30', 4000, 0);
     $('histList').innerHTML = sessions.length ? sessions.map(x =>
       '<div class="hist-item" title="' + esc(x.title || '新对话') + '" onclick="openSession(\'' +
       x.id + '\')">' + esc((x.title || '新对话').slice(0, 40)) +
       ' <span class="meta" onclick="event.stopPropagation();delSession(\'' + x.id + '\')" title="删除">✕</span></div>').join('')
       : '<div class="meta" style="padding:6px 10px">还没有</div>';
-  }catch(e){ $('histList').innerHTML = '<div class="meta" style="padding:6px 10px">加载失败</div>'; }
+  }catch(e){ $('histList').innerHTML = '<div class="meta" style="padding:6px 10px">暂时加载不到，不影响打字，稍后自动重试</div>'; setTimeout(loadHistory, 5000); }
 }
 async function delSession(sid){
   try{ await req('/api/sessions/' + sid, {method:'DELETE',
@@ -537,7 +560,7 @@ async function delSession(sid){
 async function openSession(sid){
   showView('chat'); currentSession = sid; localStorage.setItem('lh-session', sid);
   try{
-    const sess = await get('/api/sessions/' + sid);
+    const sess = await get('/api/sessions/' + sid, 6000, 0);
     $('thread').innerHTML = '';
     (sess.messages || []).forEach(m => {
       if(m.role === 'user') addMsg('user', esc(m.content));
@@ -823,18 +846,24 @@ async function testModel(){
   }catch(e){ $('cfgState').textContent = '连不上：' + e.message; }
 }
 
+let _metaRetries = 0;
 async function loadMeta(){
   try{
-    const s = await get('/api/settings');
+    const s = await get('/api/settings', 4000, 0);
     const p = (s.providers || [])[0] || {};
     $('meta').textContent = p.model_name ? ('正在用 ' + p.model_name)
       : '还没配置模型，去「设置」里填';
     if(s.load_warning) $('meta').textContent = s.load_warning;
-  }catch(e){ $('meta').textContent = '连不上本地服务'; }
+    _metaRetries = 0;
+  }catch(e){
+    $('meta').textContent = '本地服务响应慢，可先打字，正在自动重试…';
+    if(_metaRetries++ < 5) setTimeout(loadMeta, 3000);
+    else $('meta').textContent = '连不上本地服务，确认黑窗口里 serve 还开着，刷新页面重试';
+  }
 }
 async function checkUpdate(force){
   try{
-    const u = await get('/api/update/check' + (force ? '?force=true' : ''));
+    const u = await get('/api/update/check' + (force ? '?force=true' : ''), 8000, 0);
     $('cfgAutoUpdate').checked = u.auto_check_update !== false;
     $('sideVersion').textContent = '版本 ' + u.current_version +
       (u.update_available ? ' · 有新版 ' + u.latest_version : '');
@@ -903,13 +932,14 @@ function closePreview(){ $('previewPanel').classList.add('hidden');
 function openPreviewTab(){ if(previewUrl) window.open(previewUrl, '_blank', 'noopener'); }
 document.addEventListener('keydown', e => { if(e.key === 'Escape') closePreview(); });
 // 启动时从本地配置恢复全宽选择(跨重启保留, 以配置为准)
-get('/api/settings').then(s2 => {
+get('/api/settings', 4000, 0).then(s2 => {
   if(typeof s2.preview_full_width === 'boolean'){
     previewFull = s2.preview_full_width;
     localStorage.setItem('lh-preview-full', previewFull ? '1' : '0');
     applyPreviewWidth();
   }
 }).catch(()=>{});
+window.__lhReady = true;
 loadMeta(); loadHistory(); checkUpdate(false);
 if(currentSession) openSession(currentSession); $('goal').focus();
 // 全过程可感知: 顶部状态条 + 事件时间线, 1 秒心跳无空白等待
@@ -917,24 +947,24 @@ let _timeline=[];
 function toggleTimeline(){ $('timeline').classList.toggle('hidden'); }
 function copyTimeline(){ navigator.clipboard && navigator.clipboard.writeText(
   _timeline.map(e=>e.text).join('\n')); }
+let _pollBusy = false;
 async function pollActivity(){
-  try{ const a = await get('/api/activity');
+  if(_pollBusy) return; _pollBusy = true;
+  try{ const a = await get('/api/activity', 2500, 0);
     const cur = a.current || {};
     const secs = Math.round((a.phase_elapsed_ms||0)/1000);
     $('activityBar').textContent = (cur.text||'待命') + (secs>=2 ? ' · 已用 '+secs+' 秒' : '');
     const bg = a.background || {};
     $('bgState').textContent = Object.values(bg).map(b=>b.text).join(' · ');
     _timeline = a.timeline || [];
-    if(a.server_clock) $('clockBar').textContent = a.server_clock;
     $('timelineList').innerHTML = _timeline.slice(-30).map(e=>
       '<div class="check-line"><span class="step-time">'+esc(e.clock||'')+'</span>· '
       +esc(e.text)+'</div>').join('');
-  }catch(e){ $('activityBar').textContent='状态暂时取不到, 不影响使用'; }
+  }catch(e){ $('activityBar').textContent='状态暂时取不到, 不影响使用, 可直接打字'; }
+  finally{ _pollBusy = false; }
 }
 pollActivity(); setInterval(pollActivity, 1000);
-setInterval(()=>{ const el=$('clockBar'); if(el) el.textContent =
-  new Date().toTimeString().slice(0,8); }, 1000);
-get('/api/onboarding').then(o=>{ if(o && !o.ready){ const el=document.getElementById('onboardingHint'); if(el) el.textContent='先完成设置: '+(o.next_hint||o.next_step||o.hint||'去设置里选渠道、填 Key、选工作文件夹'); }}).catch(()=>{});
+get('/api/onboarding', 4000, 0).then(o=>{ if(o && !o.ready){ const el=document.getElementById('onboardingHint'); if(el) el.textContent='先完成设置: '+(o.next_hint||o.next_step||o.hint||'去设置里选渠道、填 Key、选工作文件夹'); }}).catch(()=>{});
 </script>
 </body>
 </html>
