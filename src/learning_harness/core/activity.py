@@ -57,6 +57,7 @@ class ActivityCenter:
             ev = {"seq": self._seq, "phase": phase, "text": text,
                   "waiting_for": waiting_for, "done": done, "detail": detail,
                   "at": datetime.now(timezone.utc).isoformat(),
+                  "clock": datetime.now().astimezone().strftime("%H:%M:%S"),
                   "elapsed_ms": int((now - self._started) * 1000)}
             self._timeline.append(ev)
             del self._timeline[:-_MAX_TIMELINE]
@@ -84,7 +85,10 @@ class ActivityCenter:
     def snapshot(self, timeline_limit: int = 80) -> dict:
         now = time.monotonic()
         with self._lock:
+            _now = datetime.now().astimezone()
             return {
+                "server_time": _now.isoformat(),
+                "server_clock": _now.strftime("%H:%M:%S"),
                 "current": dict(self._current),
                 "phase_elapsed_ms": int((now - self._phase_started) * 1000),
                 "uptime_ms": int((now - self._started) * 1000),

@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.18.3] - 2026-12-21
+
+### Added
+- No-key web access (idea borrowed from Agent Reach, no code reused, its heavy installer not adopted): `web.search` now works with zero API keys via Bing (cn.bing.com first, reachable in China; ck/a redirect links decoded to real source URLs) falling back to DuckDuckGo, with Tavily/Exa free keys still preferred when present; empty results also degrade to the next channel, and total failure says so in plain language instead of fabricating. `web.open_page`/`web.fetch` fall back to Jina Reader (r.jina.ai, no key) when a page blocks direct access (403/429/5xx) or is a JS shell. The executor prompt now instructs the model to search for time-sensitive/external facts, verify via `web.open_page`, and cite source URLs — never claim it cannot browse.
+- Real current time: every model turn (and reflection) gets a fresh `CURRENT TIME` line with the real local date/time/weekday, appended outside the prompt cache and refreshed on resume — the model no longer answers "today" from training data. The UI top bar shows a live clock (server time), and every process step and timeline event carries its execution clock time (HH:MM:SS).
+- Folded process display: chat progress is collapsed by default to a single changing line (current stage + clock + elapsed); clicking expands the full step timeline with per-step times. Generated HTML pages now open in the preview panel automatically when a task finishes — no manual click.
+
+### Fixed
+- Web tools died entirely behind proxies whose `NO_PROXY` contains `[::1]` (httpx `trust_env` parsing raises `Invalid port`): proxy is now passed explicitly and `NO_PROXY` is not parsed. System certificate store is used so proxy/corporate root CAs verify. SSRF check skips local DNS resolution when a user-configured proxy resolves names (literal private/localhost still blocked).
+
 ## [0.18.2] - 2026-12-21
 
 ### Added

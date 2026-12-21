@@ -1,5 +1,10 @@
 # -*- coding: utf-8 -*-
-"""web — 网络工具面: web.fetch / web.open_page(只读打开页面) + web.search(免费链降级)。
+"""web — 网络工具面: web.fetch / web.open_page(只读打开页面) + web.search(无 Key 联网搜索)。
+
+联网方案(借 Agent Reach 思想, 不借代码/不装其脚手架): 无需 API Key 即可用——
+搜索走 Bing(国内可达) → DuckDuckGo 兜底, 有 Tavily/Exa 免费 key 时优先;
+读页直连失败(403/429/5xx/JS 空壳)时降级 Jina Reader(r.jina.ai, 无 key 把
+任意 URL 转干净文本)。全部失败时人话说明, 不编造结果。
 
 安全架构(与 shell.run 同一哲学):
 - web.fetch / web.open_page 只允许 http/https; **SSRF 硬闸**: 目标主机的所有解析 IP
@@ -14,18 +19,21 @@
 """
 from __future__ import annotations
 
+import base64
 import html as _html
 import io
 import os
 import re
 import socket
+import ssl
 from urllib.parse import quote, unquote, urljoin, urlparse
 
 import httpx
 
 from .workspace import ToolError, tool
 
-UA = "learning-harness/0.3 (+https://github.com/iamsamyiok/learning-harness)"
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0 Safari/537.36 learning-harness/0.18")
 MAX_REDIRECTS = 5
 FETCH_DEFAULT_CHARS = 6000
 FETCH_MAX_CHARS = 20000
@@ -42,6 +50,27 @@ LOGIN_NOTE = ("这个页面看起来需要登录或要填表。我不会替你�
 _SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv"}
 
 
+def _http_client(timeout: int = 30, headers: dict | None = None,
+                 follow_redirects: bool = False) -> httpx.Client:
+    """构造 httpx 客户端: 代理只取 *_PROXY 显式传入。
+
+    httpx 默认 trust_env 会解析 NO_PROXY, 其中 [::1] 这类写法会让它
+    直接抛 Invalid port, 整个联网功能全挂(2026-12-21 实测)。这里只读
+    代理地址本身, 不让它解析 NO_PROXY; 联网工具只访问公网, 不需要直连例外。
+    """
+    proxy = next((os.environ[k] for k in
+                  ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy",
+                   "HTTP_PROXY", "http_proxy") if os.environ.get(k)), None)
+    # 用系统证书库: 企业/代理环境装的根证书 certifi 不认, 会误报证书错误
+    kw = {"timeout": timeout, "follow_redirects": follow_redirects,
+          "trust_env": False, "verify": ssl.create_default_context()}
+    if headers:
+        kw["headers"] = headers
+    if proxy:
+        kw["proxy"] = proxy
+    return httpx.Client(**kw)
+
+
 def _assert_public_url(url: str) -> None:
     """SSRF 硬闸: scheme 白名单 + 主机全部解析 IP 必须公网。"""
     p = urlparse(url)
@@ -53,6 +82,20 @@ def _assert_public_url(url: str) -> None:
     if host == "localhost" or host.endswith(".localhost") or host == "::1":
         raise ToolError(f"拒绝访问回环地址: {host}")
     import ipaddress
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if (literal.is_private or literal.is_loopback or literal.is_link_local
+                or literal.is_reserved or literal.is_multicast
+                or literal.is_unspecified):
+            raise ToolError(f"拒绝访问非公网地址: {host}(SSRF 防护)")
+        return
+    if any(os.environ.get(k) for k in
+           ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy",
+            "ALL_PROXY", "all_proxy")):
+        return  # 走用户配置的代理时由代理解析域名; 本地 DNS 可能是假 IP, 校验无意义
     try:
         infos = socket.getaddrinfo(host, None)
     except socket.gaierror as e:
@@ -92,7 +135,7 @@ def _get_public(url: str) -> dict:
     _assert_public_url(url)
     headers = {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.5"}
     current = url
-    with httpx.Client(follow_redirects=False, timeout=30, headers=headers) as client:
+    with _http_client(timeout=30, headers=headers) as client:
         for hop in range(MAX_REDIRECTS + 1):
             resp = client.get(current)
             if resp.status_code in (301, 302, 303, 307, 308):
@@ -114,6 +157,26 @@ def _is_html(page: dict) -> bool:
     return "html" in page["content_type"] or "<html" in page["text"][:600].lower()
 
 
+def _jina_read(url: str) -> str:
+    """Jina Reader 降级读页(借 Agent Reach: r.jina.ai 无 key 转干净文本)。
+    原 URL 先过 SSRF 闸; 返回正文文本, 失败抛 ToolError 由调用方人话降级。"""
+    _assert_public_url(url)
+    with _http_client(timeout=30, headers={"User-Agent": UA},
+                      follow_redirects=True) as client:
+        resp = client.get("https://r.jina.ai/" + url)
+    if resp.status_code != 200 or len(resp.text.strip()) < 40:
+        raise ToolError(f"Jina Reader 也没读到(HTTP {resp.status_code})")
+    return resp.text.strip()
+
+
+def _needs_reader_fallback(page: dict, body: str) -> bool:
+    if page["status"] in (401, 403, 429) or page["status"] >= 500:
+        return True
+    # JS 空壳: 正文几乎为空但页面一堆脚本, 直连提取不到内容
+    return (page["status"] == 200 and len(body.strip()) < 40
+            and page["text"].lower().count("<script") >= 3)
+
+
 @tool("web.fetch",
       "只读抓取一个公网页面并返回正文文本(HTML 已提取, 截断到 max_chars)。只允许 http/https "
       "公网地址; 重定向逐跳校验; 不点击、不填表、不登录; 每次访问入审计时间线。"
@@ -128,13 +191,22 @@ def fetch(workspace_root: str, args: dict) -> str:
         return f"[web.fetch] HTTP {page['status']} 重定向但无 Location 头: {page['url']}"
     if page["error"] == "too_many_redirects":
         return f"[web.fetch] 重定向超过 {MAX_REDIRECTS} 跳, 已停止"
-    if page["status"] != 200:
-        return (f"[web.fetch] HTTP {page['status']} · {page['url']}\n"
-                + (page["text"][:800] if page["text"] else "(无响应体)"))
     if _is_html(page):
         title, body = _extract(page["text"])
     else:
         title, body = "", page["text"]
+    if _needs_reader_fallback(page, body):
+        try:
+            text = _jina_read(url)
+            return (f"[web.fetch] 已打开 · {url}\n(直连没读到正文, "
+                    f"经 Jina Reader 读取)\n" + _clip(text, max_chars))
+        except Exception:
+            pass  # 降级也失败: 回到下面的人话说明, 不编造
+    if page["status"] != 200:
+        return (f"[web.fetch] 页面没打开(HTTP {page['status']}) · {page['url']}\n"
+                "网站拒绝了自动访问或暂时不可用。可以换个来源搜, "
+                "或请用户自己在浏览器打开后把内容发来。\n"
+                + (page["text"][:400] if page["text"] else "(无响应体)"))
     parts = [f"[web.fetch] HTTP {page['status']} · {page['url']}"]
     if title:
         parts.append(f"标题: {title[:200]}")
@@ -246,6 +318,17 @@ def open_page(workspace_root: str, args: dict) -> str:
     if page["error"] == "too_many_redirects":
         return (f"[web.open_page] 页面没打开: 网站跳转太多次(超过 {MAX_REDIRECTS} 跳), "
                 f"已停止, 免得绕圈。\n{READ_ONLY_NOTE}")
+    _body0 = _extract(page["text"])[1] if _is_html(page) else page["text"]
+    if _needs_reader_fallback(page, _body0):
+        try:
+            text = _jina_read(url)
+            title_m = re.search(r"(?m)^Title:\s*(.+)$", text)
+            return ("[web.open_page] 已打开 · " + url + "\n"
+                    + (f"标题: {title_m.group(1).strip()[:200]}\n" if title_m else "")
+                    + "(直连没读到正文, 经 Jina Reader 读取)\n正文:\n"
+                    + _clip(text, max_chars) + "\n" + READ_ONLY_NOTE)
+        except Exception:
+            pass
     if page["status"] != 200:
         hint = ("网站拒绝了这次访问, 多半是要登录或不让自动访问。"
                 if page["status"] in (401, 403) else "页面没打开成功。")
@@ -287,13 +370,13 @@ def _clip(text: str, limit: int) -> str:
     return text or "(空)"
 
 
-# ── 搜索: provider 降级链 tavily(有 key 时) → duckduckgo(零 key) ──
+# ── 搜索: 无 Key 链 bing → duckduckgo; 有 tavily/exa 免费 key 时优先 ──
 
 def _search_tavily(query: str, n: int) -> list[dict]:
     key = os.environ.get("TAVILY_API_KEY", "")
     if not key:
         raise ToolError("TAVILY_API_KEY 未设置")
-    with httpx.Client(timeout=30) as client:
+    with _http_client(timeout=30) as client:
         resp = client.post("https://api.tavily.com/search",
                            json={"api_key": key, "query": query, "max_results": n},
                            headers={"User-Agent": UA})
@@ -309,7 +392,7 @@ def _search_exa(query: str, n: int) -> list[dict]:
     key = os.environ.get("EXA_API_KEY", "")
     if not key:
         raise ToolError("EXA_API_KEY 未设置")
-    with httpx.Client(timeout=30) as client:
+    with _http_client(timeout=30) as client:
         resp = client.post("https://api.exa.ai/search",
                            json={"query": query, "numResults": n},
                            headers={"x-api-key": key, "User-Agent": UA})
@@ -321,11 +404,62 @@ def _search_exa(query: str, n: int) -> list[dict]:
     return out
 
 
+def _bing_real_url(href: str) -> str:
+    """Bing 结果是 ck/a 跳转链, 真实地址在 u=a1<base64url> 参数里。"""
+    href = _html.unescape(href)
+    m = re.search(r"[?&]u=a1([^&]+)", href)
+    if m:
+        raw = m.group(1)
+        raw += "=" * (-len(raw) % 4)
+        try:
+            return base64.urlsafe_b64decode(raw).decode("utf-8", "replace")
+        except Exception:
+            return href
+    return href
+
+
+def _parse_bing(html_text: str, n: int) -> list[dict]:
+    out = []
+    for m in re.finditer(r'<li class="b_algo".*?</li>', html_text, re.S):
+        block = m.group(0)
+        a = re.search(r'<h2[^>]*><a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
+        if not a:
+            continue
+        snip = re.search(r"<p[^>]*>(.*?)</p>", block, re.S)
+        out.append({"title": _strip_tags(a.group(2)),
+                    "url": _bing_real_url(a.group(1)),
+                    "snippet": _strip_tags(snip.group(1))[:300] if snip else ""})
+        if len(out) >= n:
+            break
+    return out
+
+
+def _search_bing(query: str, n: int) -> list[dict]:
+    """Bing 网页搜索: 无需 Key, 国内可达(cn.bing.com 优先, 国际版兜底)。"""
+    errors = []
+    for host in ("https://cn.bing.com", "https://www.bing.com"):
+        try:
+            with _http_client(timeout=20, headers={"User-Agent": UA},
+                              follow_redirects=True) as client:
+                resp = client.get(host + "/search",
+                                  params={"q": query, "setlang": "zh-CN"})
+            resp.raise_for_status()
+            results = _parse_bing(resp.text, n)
+            if results:
+                return results
+            errors.append(f"{host}: 0 结果")
+        except Exception as e:
+            errors.append(f"{host}: {str(e)[:60]}")
+    raise ToolError("; ".join(errors))
+
+
 def _search_ddg(query: str, n: int) -> list[dict]:
-    with httpx.Client(timeout=30, headers={"User-Agent": UA},
+    with _http_client(timeout=20, headers={"User-Agent": UA},
                       follow_redirects=True) as client:
         resp = client.post("https://html.duckduckgo.com/html/", data={"q": query})
     resp.raise_for_status()
+    if "anomaly-modal" in resp.text:
+        raise ToolError("DuckDuckGo 反爬拦截")
     html_text = resp.text
     links = [(m.group(1), _strip_tags(m.group(2)))
              for m in re.finditer(r'<a[^>]+class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>',
@@ -345,36 +479,44 @@ def _search_ddg(query: str, n: int) -> list[dict]:
 
 def _search_chain(query: str, n: int) -> tuple[str, list[dict]]:
     errors = []
-    for provider in ("tavily", "exa"):                 # 有 key 的免费档先试
+    for provider in ("tavily", "exa"):                 # 有免费 key 时优先
         if os.environ.get(provider.upper() + "_API_KEY"):
             try:
                 results = ({"tavily": _search_tavily, "exa": _search_exa}[provider])(query, n)
-                return provider, results
+                if results:
+                    return provider, results
+                errors.append(f"{provider}: 0 结果")
             except Exception as e:
                 errors.append(f"{provider}: {str(e)[:80]}")
-    try:                                               # 零 key 兜底(部分网络会被反爬)
-        return "duckduckgo", _search_ddg(query, n)
-    except Exception as e:
-        errors.append(f"duckduckgo: {str(e)[:80]}")
-    raise ToolError("所有搜索渠道失败 — " + "; ".join(errors))
+    for provider, fn in (("bing", _search_bing), ("duckduckgo", _search_ddg)):
+        try:                                           # 无 Key 链, 空结果也降级
+            results = fn(query, n)
+            if results:
+                return provider, results
+            errors.append(f"{provider}: 0 结果")
+        except Exception as e:
+            errors.append(f"{provider}: {str(e)[:80]}")
+    raise ToolError("联网搜索这次没成功(各渠道都不可达: " + "; ".join(errors) +
+                    ")。请如实告诉用户没查到, 不要凭记忆编造最新信息; "
+                    "可以换个说法重试, 或请用户检查网络/代理。")
 
 
 @tool("web.search",
-      "只读网络搜索, 返回标题/URL/摘要列表(不自动打开结果页, 打开用 web.open_page)。"
-      "免费链自动降级(tavily 有 key 时优先 → duckduckgo 零 key 兜底); "
-      "搜索 key 只在工具内部使用, 不会出现在结果或日志里。",
+      "联网搜索(无需 API Key): 查最新信息、新闻、价格、版本、事实核查时用它, "
+      "不要凭记忆回答时效性问题。返回标题/URL/摘要; 重要结论再用 web.open_page "
+      "打开来源核对, 回答里标注来源 URL。免费链自动降级"
+      "(有 Tavily/Exa key 时优先 → Bing 无 key → DuckDuckGo 无 key)。",
       args={"query": ("str", True), "max_results": ("int", False)},
       risk="medium", side_effects=False, approval="never", idempotent=True)
 def search(workspace_root: str, args: dict) -> str:
     query = str(args["query"]).strip()
     n = max(1, min(int(args.get("max_results", 6)), SEARCH_MAX))
     provider, results = _search_chain(query, n)
-    if not results:
-        return f"[web.search] provider={provider} · 0 结果"
-    out = [f"[web.search] provider={provider} · {len(results)} 结果"]
+    out = [f"[web.search] provider={provider} · {len(results)} 结果 · 查询: {query}"]
     for i, r in enumerate(results, 1):
         out.append(f"{i}. {r['title'][:120]}")
-        out.append(f"   {r['url']}")
+        out.append(f"   来源: {r['url']}")
         if r["snippet"]:
             out.append(f"   {r['snippet']}")
+    out.append("(引用时标注来源 URL; 重要结论先用 web.open_page 打开核对。)")
     return "\n".join(out)

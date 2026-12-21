@@ -58,7 +58,9 @@ class Reflector:
         self.budget_left -= 1
         try:
             resp = await self.provider.chat([
-                {"role": "system", "content": REFLECTOR_SYSTEM},
+                {"role": "system", "content": REFLECTOR_SYSTEM + "\n"
+                 + __import__("learning_harness.harness.orchestrator",
+                              fromlist=["current_time_line"]).current_time_line()},
                 {"role": "user", "content": "TRAJECTORY:\n" + trajectory_text[:16_000]}])
         except Exception as e:  # 反思失败隔离(LRN-008)
             return {**empty, "error": f"reflector call failed: {type(e).__name__}"}

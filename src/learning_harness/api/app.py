@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime as _dt
 import json
 import os
 import threading
@@ -1283,7 +1284,10 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
 
             def stage_frame(event, stage):
                 elapsed_ms = int((time.monotonic() - started) * 1000)
+                _now = _dt.datetime.now().astimezone()
                 return frame(event, {**stage, "elapsed_ms": elapsed_ms,
+                                     "at": _now.isoformat(),
+                                     "clock": _now.strftime("%H:%M:%S"),
                                      "elapsed_text": format_elapsed(elapsed_ms),
                                      "steps_done": steps_done,
                                      "expected_steps": expected_steps,

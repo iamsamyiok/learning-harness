@@ -95,6 +95,9 @@ display:flex;flex-direction:column}
 #previewFrame{flex:1;border:none;width:100%;background:#fff}
 #previewText{flex:1;overflow:auto;padding:16px 20px;white-space:pre-wrap;word-break:break-word;font-size:14px}
 @media(max-width:760px){#side{position:fixed;z-index:10;height:100vh;box-shadow:2px 0 16px rgba(0,0,0,.15)}}
+.steps-fold{margin:4px 0}.steps-fold>summary{cursor:pointer;list-style:none;color:var(--muted,#888);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.steps-fold>summary::-webkit-details-marker{display:none}
+.steps-fold .step-time{color:var(--muted,#888);font-variant-numeric:tabular-nums;margin-right:6px}
 </style>
 </head>
 <body>
@@ -113,6 +116,7 @@ display:flex;flex-direction:column}
   <div id="topbar">
     <button class="icon-btn" onclick="toggleSide()" title="收起/展开侧边栏">☰</button>
     <b>learning-harness</b><span id="meta">加载中…</span>
+    <span id="clockBar" class="tag" title="当前时间">--:--:--</span>
     <span id="activityBar" class="tag" title="它现在在做什么">正在启动…</span>
     <button class="chip" onclick="toggleTimeline()">过程</button>
     <span style="margin-left:auto"></span>
@@ -374,16 +378,31 @@ async function send(retryPayload){
   const sb = $('stopBtn'); sb.disabled = false; sb.textContent = '■ 停止'; sb.classList.remove('hidden');
   const wait = addMsg('assistant', '<span class="typing"></span> 正在找以前的经验…');
   const body = wait.querySelector('.body');
-  let steps = '', streamed = '', liveText = '正在找以前的经验', liveMeta = '';
+  let stepList = [], streamed = '', liveText = '正在找以前的经验', liveMeta = '', stepsOpen = false;
   const t0 = Date.now();
+  const clockNow = () => new Date().toTimeString().slice(0, 8);
+  const stepsHtml = (summaryText) => {
+    if(!stepList.length) return '';
+    const lines = stepList.map(st => '<div class="check-line"><span class="step-time">'
+      + esc(st.clock) + '</span>· ' + esc(st.text)
+      + (st.detail ? ' <span class="meta">' + esc(st.detail) + '</span>' : '') + '</div>').join('');
+    // 默认折叠只显示一行当前进展; 点开看全部(每步带执行时刻)
+    return '<details class="steps-fold"' + (stepsOpen ? ' open' : '')
+      + ' ontoggle="this.dataset.open=this.open?1:''"><summary>▸ '
+      + esc(summaryText) + '（点开看全部 ' + stepList.length + ' 步）</summary>'
+      + lines + '</details>';
+  };
+  const syncStepsOpen = () => { const d = body.querySelector('.steps-fold');
+    if(d) stepsOpen = d.open; };
   const renderLive = () => {
     if(body.querySelector('[id^="confirm-"]')) return;  // 确认卡在时不刷掉它
+    syncStepsOpen();
     const secs = ((Date.now() - t0) / 1000).toFixed(0);
-    body.innerHTML = steps + (streamed
-      ? '<div style="white-space:pre-wrap">' + esc(streamed) + '</div>' : '')
+    body.innerHTML = stepsHtml(liveText)
+      + (streamed ? '<div style="white-space:pre-wrap">' + esc(streamed) + '</div>' : '')
       + '<div class="check-line"><span class="typing"></span> ' + esc(liveText)
-      + ' <span class="meta">已用 ' + secs + ' 秒' + (liveMeta ? ' · ' + esc(liveMeta) : '')
-      + '</span></div>';
+      + ' <span class="meta">' + clockNow() + ' · 已用 ' + secs + ' 秒'
+      + (liveMeta ? ' · ' + esc(liveMeta) : '') + '</span></div>';
   };
   const tick = setInterval(renderLive, 500); renderLive();
   try{
@@ -409,27 +428,28 @@ async function send(retryPayload){
             + (data.expected_steps || '?') + ' 步'
             + (data.waiting_for ? ' · 等' + data.waiting_for : '');
           renderLive(); }
-        else if(ev === 'step'){ steps += '<div class="check-line">· ' + esc(data.text)
-            + (data.detail ? ' <span class="meta">' + esc(data.detail) + '</span>' : '')
-            + '</div>'; renderLive(); }
+        else if(ev === 'step'){ stepList.push({text: data.text, detail: data.detail || '',
+            clock: data.clock || clockNow()}); renderLive(); }
         else if(ev === 'confirm'){
           const cid = data.confirm_id;
-          body.innerHTML = steps + '<div class="item" id="confirm-' + cid + '">' +
+          body.innerHTML = stepsHtml('等你确认') + '<div class="item" id="confirm-' + cid + '">' +
             '<div class="title">它想做一步需要你同意的操作</div>' +
             '<div class="meta">' + esc(data.detail) + '</div>' +
             '<div class="row"><button class="btn" onclick="answerConfirm(\'' + cid + '\',true)">同意，继续</button>' +
             '<button class="btn danger" onclick="answerConfirm(\'' + cid + '\',false)">不要做</button></div></div>';
         }
         else if(ev === 'delta'){ streamed += data.text; renderLive(); }
-        else if(ev === 'done'){ clearInterval(tick);
-          body.innerHTML = steps + resultHtml(data); }
+        else if(ev === 'done'){ clearInterval(tick); syncStepsOpen();
+          body.innerHTML = stepsHtml('过程 ' + stepList.length + ' 步 · '
+            + clockNow() + ' 完成') + resultHtml(data);
+          autoOpenPreview(data); }
         else if(ev === 'error'){ throw new Error(data.detail || '没做成'); }
         $('chat').scrollTop = $('chat').scrollHeight;
       }
     }
   }catch(e){
     clearInterval(tick);
-    body.innerHTML = steps + '<span class="tag bad">没做成</span><div>' + esc(e.message) + '</div>' +
+    body.innerHTML = stepsHtml('过程 ' + stepList.length + ' 步') + '<span class="tag bad">没做成</span><div>' + esc(e.message) + '</div>' +
       '<div class="row"><button class="btn ghost" onclick="send(lastPayload)">重试</button>' +
       '<button class="btn ghost" onclick="showView(\'logs\')">看日志排查</button></div>';
   }
@@ -445,6 +465,13 @@ function zhTitle(t){
 const STATUS_ZH = {active:'正在用', monitored:'先试用看看', rejected:'不靠谱，已丢掉',
   validation_failed:'没通过检查', pending_review:'等你确认', retired:'已不用了',
   merged_support:'和以前的经验合并了', approved:'已确认', superseded:'已被新经验替代'};
+function autoOpenPreview(out){
+  // 生成的网页自动打开预览, 不用手动点(优先 HTML, 其次第一个文件)
+  const files = out.files || (out.artifacts || []).map(p => ({path: p,
+    preview_url: '/preview/' + p.split('/').map(encodeURIComponent).join('/')}));
+  const target = files.find(f => /\.html?$/i.test(f.path)) || null;
+  if(target) openPreview(target.preview_url, target.path);
+}
 function resultHtml(out){
   // 未自动验证只说一次、说人话: 区分没填标准 / 填了但没法自动判定
   const outcome = out.passed === true ? '<span class="tag ok">✓ 检查通过，真的做对了</span>'
@@ -472,7 +499,7 @@ function resultHtml(out){
     const isHtml = /\.html?$/i.test(fl.path);
     html += '<div class="check-line">📄 <a href="#" onclick="openPreview(\'' +
       esc(fl.preview_url) + '\',\'' + esc(fl.path) + '\');return false">' + esc(fl.path) + '</a> ' +
-      (isHtml ? '← 点开就能看这个网页' : '← 点开预览') +
+      (isHtml ? '← 已自动打开预览' : '← 点开预览') +
       ' <a href="' + esc(fl.preview_url) + '" target="_blank" rel="noopener" class="meta">新窗口</a></div>';
   });
   if(out.status === 'waiting_user')
@@ -898,11 +925,15 @@ async function pollActivity(){
     const bg = a.background || {};
     $('bgState').textContent = Object.values(bg).map(b=>b.text).join(' · ');
     _timeline = a.timeline || [];
+    if(a.server_clock) $('clockBar').textContent = a.server_clock;
     $('timelineList').innerHTML = _timeline.slice(-30).map(e=>
-      '<div class="check-line">· '+esc(e.text)+'</div>').join('');
+      '<div class="check-line"><span class="step-time">'+esc(e.clock||'')+'</span>· '
+      +esc(e.text)+'</div>').join('');
   }catch(e){ $('activityBar').textContent='状态暂时取不到, 不影响使用'; }
 }
 pollActivity(); setInterval(pollActivity, 1000);
+setInterval(()=>{ const el=$('clockBar'); if(el) el.textContent =
+  new Date().toTimeString().slice(0,8); }, 1000);
 get('/api/onboarding').then(o=>{ if(o && !o.ready){ const el=document.getElementById('onboardingHint'); if(el) el.textContent='先完成设置: '+(o.next_hint||o.next_step||o.hint||'去设置里选渠道、填 Key、选工作文件夹'); }}).catch(()=>{});
 </script>
 </body>

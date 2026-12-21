@@ -7,6 +7,7 @@ Chat → 行动解析 → 权限引擎 → 工具执行 → 观察 → 循环, �
 from __future__ import annotations
 
 import asyncio
+import datetime
 import hashlib
 import json
 import time
@@ -32,13 +33,24 @@ RULES
 3. Use only the tools listed below, with exactly the argument names and types given.
 4. If a tool is refused or fails, do not repeat the same call; change approach or finish.
 5. When the task is done, reply with {"type":"final", ...} stating what was done and where.
-6. Showing files to the user: after you write or edit a file (HTML, image, text), the chat UI automatically shows a clickable preview link that opens it in a new browser tab. NEVER start a web server (http.server, uvicorn, npm run dev, ...) to "open" a page — such long-running commands are blocked and hang the task. NEVER claim there is no browser or that you cannot open the page. Just write the file and tell the user to click the preview link below your reply.
+6. Showing files to the user: after you write or edit a file (HTML, image, text), the chat UI AUTOMATICALLY opens the preview panel for the user — they do not need to click anything. NEVER start a web server (http.server, uvicorn, npm run dev, ...) to "open" a page — such long-running commands are blocked and hang the task. NEVER claim there is no browser or that you cannot open the page. Just write the file and say it is already open in the preview.
 7. Be economical: do not read files unrelated to the task or re-verify conventions from old outputs when the task/memory already states them. Once you have the needed data, write the artifact directly.
 8. Programming / calculation / example / demo requests MUST be done for real, never answered with a concept list only: write a runnable code file with workspace.write_file, run it with shell.run, and put the actual output (numbers/result) in your final reply. This applies even when no check standard was given — the file plus its real output is the evidence. Listing methods without code and output is a failed task.
-9. Simple tasks take the fast path: a simple question gets a direct final answer in the first reply (no exploratory tool calls); a simple file/page gets written in the first tool call and finished right after. Do not plan, list files, or re-read what you just wrote unless something failed. Keep final replies short and to the point.
+9. WEB / CURRENT INFO: you CAN access the internet. For anything time-sensitive or external (latest news, prices, versions, releases, weather, facts you are unsure of, anything after your training data), use web.search first (no API key needed), then web.open_page to verify the important source, and cite source URLs in your final reply. NEVER answer current-information questions from memory alone, and never claim you cannot browse. If search fails, say so honestly instead of fabricating.
+10. TIME: the CURRENT TIME line below is the real local date/time right now. Trust it over your training data for "today/now/latest" reasoning.
+11. Simple tasks take the fast path: a simple question gets a direct final answer in the first reply (no exploratory tool calls); a simple file/page gets written in the first tool call and finished right after. Do not plan, list files, or re-read what you just wrote unless something failed. Keep final replies short and to the point.
 
 TOOLS
 """
+
+
+def current_time_line(now: datetime.datetime | None = None) -> str:
+    """真实当前时间行(本地时区): 每轮注入系统提示, 修模型用训练日期答「今天」。"""
+    moment = now or datetime.datetime.now().astimezone()
+    weekday = "一二三四五六日"[moment.weekday()]
+    tz = moment.tzname() or ""
+    return (f"CURRENT TIME: {moment:%Y-%m-%d %H:%M:%S} 星期{weekday} {tz} "
+            f"(local time, UTC{moment:%z}). Today is {moment:%Y-%m-%d}.")
 
 
 def estimate_tokens(messages: list[dict]) -> int:
@@ -119,7 +131,7 @@ class Orchestrator:
         # 工具名/参数名/类型/必填/描述一个不少, 只是换编码。
         cache_key = (self.prompt_guidance, tuple(self.registry.names()))
         if self._system_prompt_cache and self._system_prompt_cache[:2] == cache_key:
-            return self._system_prompt_cache[2]
+            return self._system_prompt_cache[2] + "\n" + current_time_line()
         lines = []
         for t in self.registry.specs():
             args = ",".join(
@@ -138,7 +150,8 @@ class Orchestrator:
                    + render_guidance_block(self.prompt_guidance)
                    + "\nTOOLS\n" + tools_text)
         self._system_prompt_cache = (*cache_key, out)
-        return out
+        # 当前时间每轮现取、不进缓存: 模型拿到的永远是真实此刻, 不是启动/历史时间
+        return out + "\n" + current_time_line()
 
     # ── 模型调用: 有上限的重试 ──
     async def _await_cancellable(self, coro):
@@ -263,6 +276,10 @@ class Orchestrator:
         if not self.budget:
             self.budget = Budget(self.cfg.max_turns, self.cfg.max_tool_calls, self.cfg.run_timeout_s,
                                  getattr(self.cfg, "max_run_tokens", 0))
+        if messages and messages[0].get("role") == "system":
+            base = messages[0]["content"].split("\nCURRENT TIME:")[0]
+            messages[0] = {"role": "system",
+                           "content": base + "\n" + current_time_line()}
         messages.append({"role": "user", "content": f"[user answer] {answer}"})
         self.on_event("run.resumed", {})
         return await self._loop(messages, cancel_check, confirm_fn)
