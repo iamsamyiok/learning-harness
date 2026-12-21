@@ -174,6 +174,8 @@ def test_search_falls_back_to_ddg_when_no_key(monkeypatch):
             pass
 
     monkeypatch.setattr(httpx.Client, "post", lambda self, url, **kw: FakeResp())
+    monkeypatch.setattr(httpx.Client, "get",
+                        lambda self, url, **kw: (_ for _ in ()).throw(IOError("bing down")))
     out = web.search(".", {"query": "test"})
     assert "provider=duckduckgo" in out and "Result One" in out
     assert "https://x.example/a" in out                 # uddg 解码
@@ -198,6 +200,8 @@ def test_search_provider_error_falls_back(monkeypatch):
                               "raise_for_status": lambda s: None})()
 
     monkeypatch.setattr(httpx.Client, "post", post)
+    monkeypatch.setattr(httpx.Client, "get",
+                        lambda self, url, **kw: (_ for _ in ()).throw(IOError("bing down")))
     out = web.search(".", {"query": "test"})
     assert "provider=duckduckgo" in out and "B" in out
 

@@ -147,8 +147,11 @@ def test_system_prompt_compact_tools(cfg):
     prompt = orch.system_prompt()
     assert "workspace.write_file(path:str*,content:str*" in prompt
     assert '"risk":' not in prompt.split("TOOLS\n", 1)[1]
-    assert len(prompt) < 5500  # 旧版约 6920 字符
-    assert orch.system_prompt() is prompt  # 缓存, 不每轮重拼
+    assert len(prompt) < 6200  # 旧版约 6920 字符(紧凑工具规格; 含联网/时间规则)
+    # 基础提示缓存不每轮重拼; 只有末尾 CURRENT TIME 行每轮现取
+    again = orch.system_prompt()
+    assert again.split("\nCURRENT TIME:")[0] == prompt.split("\nCURRENT TIME:")[0]
+    assert "CURRENT TIME:" in again
 
 
 def test_sse_status_step_heartbeat_shape(cfg):

@@ -58,7 +58,7 @@ def test_shell_timeout_kills_and_reports(tmp_path):
 
 
 def test_prompt_tells_model_preview_link_not_server():
-    assert "preview link" in EXECUTOR_SYSTEM_PROMPT
+    assert "AUTOMATICALLY opens the preview" in EXECUTOR_SYSTEM_PROMPT
     assert "NEVER start a web server" in EXECUTOR_SYSTEM_PROMPT
     assert "no browser" in EXECUTOR_SYSTEM_PROMPT
 
