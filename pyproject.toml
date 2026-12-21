@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "learning-harness"
-version = "0.18.1"
+version = "0.18.2"
 description = "Self-learning agent harness: controlled execution, evidence-graded memory, automatic learning contract, local-first"
 readme = "README.md"
 requires-python = ">=3.11"

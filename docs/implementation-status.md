@@ -128,4 +128,6 @@ standalone build workflow is unchanged; the executable remains unsigned.
 | Version update UI (0.15.1) | Sidebar/settings version, PyPI check (auto/manual, silent offline), one-click fixed-command update with pre-update backup | tests/unit/test_update_check.py |
 | Gap round (0.15.0) | Real tasks 8/10 Ark; synonym recall@5 1.0 hand set; preference learning; web.open_page; scheduler; progress; onboarding | tests/unit/test_scheduler.py, test_web_tools.py, test_preference_learning.py, test_onboarding.py, test_windows_simulation.py |
 
+- Full-width file preview (0.18.2): in-page preview panel for generated HTML/Markdown/images, 全宽 toggle fills the window, choice persisted in local config `preview_full_width` across restarts (OpenCode-inspired, no code reused).
 - Full-process perceptibility (0.18.1): unified activity center (`core/activity.py`), `GET /api/activity` + SSE stream, top status bar, expandable timeline, background states, learning-decision lines.
+- Usefulness-ranked private index (Unreleased): `last_used_at` recorded on injection/outcome, decay ages from later of creation/last use, retrieval utility blends usefulness (success/frequency/recent use), SDK `memory_index(capacity)` ranks topics by usefulness with keep/archive-candidate reason codes, never deletes (Qwen Code-inspired, no code reused) | tests/unit/test_usefulness_index.py

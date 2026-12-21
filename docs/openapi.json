@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "learning-harness",
-  "version": "0.18.1"
+  "version": "0.18.2"
  },
  "paths": {
   "/": {
@@ -2859,6 +2859,17 @@
        }
       ],
       "title": "Dreaming Enabled"
+     },
+     "preview_full_width": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Preview Full Width"
      }
     },
     "type": "object",
