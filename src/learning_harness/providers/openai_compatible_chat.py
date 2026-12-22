@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 
@@ -99,6 +100,9 @@ class ChatProvider:
             provider = ProviderConfig(**provider)
         self.p = provider
         self.client = client or self._make_client(provider)
+        # 本渠道实测出现过思考占满空回答 → 之后每次直接关思考, 不再先等一轮空转
+        self._thinking_empty_seen = False
+        self._thinking_unsupported = False
 
     @staticmethod
     def _make_client(provider: ProviderConfig) -> httpx.AsyncClient:
@@ -226,29 +230,47 @@ class ChatProvider:
     async def chat(self, messages: list[dict], overrides: dict | None = None) -> dict:
         """返回 {content, usage, model, latency_ms}。失败抛 HarnessError 子类。
 
-        空回答自动降级重试(2026-12-20 用户实测 bug: 思考模型 reasoning 占满
-        max_tokens → content=null, 旧代码直接报错且反思连带未触发):
-        第 2 次加大 max_tokens, 第 3 次再关思考。仍为空才报错(人话),
-        全过程记日志(model 环节), 界面不出现内部代码。"""
+        空回答快速降级(2026-12-22 用户日志: 思考占满 finish_reason=length 空回答
+        等了 89 秒, 旧 plan 先加额度仍开思考再等满 120 秒超时, 外层又重试两遍,
+        总拖 473 秒): 首次空回答立即关思考重试(只加一倍额度), 不再第三轮空转;
+        本渠道出现过空回答后, 后续调用直接关思考。
+        单次调用总预算 = timeout_s 硬上限(含全部降级重试): 每请求只给剩余时间,
+        超时提示报实际等待秒数, 与硬上限一致。"""
         from ..core.logsys import log_event
-        plan = [{}, {"boost": 2}, {"boost": 4, "thinking": "disabled"}]
+        budget_s = max(5.0, float(self.p.timeout_s or 90))
+        deadline = time.monotonic() + budget_s
+        started_all = time.monotonic()
+        # plan: (thinking_override 或 None, max_tokens 倍数)
+        first_thinking = None
+        if self._thinking_empty_seen and not self._thinking_unsupported \
+                and not (overrides or {}).get("thinking"):
+            first_thinking = "disabled"
+        plan: list[tuple[str | None, int]] = [(first_thinking, 1)]
         attempt = 0
         while attempt < len(plan):
-            step = plan[attempt]
-            body = self._body(messages, {**(overrides or {}),
-                                         **({"thinking": step["thinking"]}
-                                            if "thinking" in step else {})})
-            if step.get("boost"):
+            thinking, boost = plan[attempt]
+            ov = dict(overrides or {})
+            if thinking:
+                ov["thinking"] = thinking
+            body = self._body(messages, ov)
+            if boost > 1:
                 base = int((overrides or {}).get("max_tokens")
                            or self.p.max_tokens or 4096)
-                body["max_tokens"] = min(base * step["boost"], 32000)
+                body["max_tokens"] = min(base * boost, 32000)
+            remaining = deadline - time.monotonic()
+            if remaining < 3:
+                break
             start = time.monotonic()
             try:
-                resp = await self.client.post(self.p.endpoint,
-                                              headers=self._headers(), json=body)
-            except httpx.TimeoutException as e:
+                resp = await asyncio.wait_for(
+                    self.client.post(self.p.endpoint, headers=self._headers(),
+                                     json=body, timeout=httpx.Timeout(remaining)),
+                    timeout=remaining)
+            except (httpx.TimeoutException, asyncio.TimeoutError) as e:
+                waited = int(round(time.monotonic() - started_all))
                 raise errors.MODEL_TIMEOUT(
-                    f"等模型回复等了 {self.p.timeout_s} 秒还没等到, 可能渠道太慢。稍等再试, 或换个模型。") from e
+                    f"等模型回复等了 {waited} 秒还没等到(上限 {int(budget_s)} 秒), "
+                    "可能渠道太慢。稍等再试, 或换个模型。") from e
             except httpx.HTTPError as e:
                 raise errors.MODEL_UNAVAILABLE("连不上模型渠道, 检查一下网络和接口地址。") from e
             latency = int((time.monotonic() - start) * 1000)
@@ -257,10 +279,14 @@ class ChatProvider:
                 err = self.classify_status(resp.status_code, server)
                 if resp.status_code in (400, 404, 422):
                     err.details = {"server_message": server}
-                if "thinking" in step and resp.status_code in (400, 422):
+                sent_thinking = "thinking" in body
+                if sent_thinking and resp.status_code in (400, 422) \
+                        and attempt + 1 < 3:
+                    # 渠道不接受 thinking 参数: 去掉后重试一次, 并记住不再发送
+                    self._thinking_unsupported = True
                     log_event("model", "WARN", "渠道不接受关思考参数, 去掉后重试",
                               code="THINKING_PARAM_REJECTED")
-                    plan.append({"boost": 4})
+                    plan.append((None, boost))
                     attempt += 1
                     continue
                 raise err
@@ -278,16 +304,24 @@ class ChatProvider:
                         "model": v.get("model", self.p.model_name),
                         "latency_ms": latency}
             reasoning = str(msg.get("reasoning_content") or msg.get("reasoning") or "")
+            already_off = (body.get("thinking") or {}).get("type") == "disabled"
             log_event("model", "WARN",
                       f"模型返回空回答(第 {attempt + 1} 次), "
                       f"finish_reason={choices[0].get('finish_reason')}, "
-                      f"思考内容 {len(reasoning)} 字",
+                      f"思考内容 {len(reasoning)} 字"
+                      + ("" if already_off else ", 立即关思考重试"),
                       code="MODEL_EMPTY_RESPONSE",
                       context={"model": self.p.model_name,
                                "max_tokens": body.get("max_tokens", "")})
+            if reasoning or choices[0].get("finish_reason") == "length":
+                self._thinking_empty_seen = True
+            if attempt == 0 and len(plan) == 1:
+                # 首次空回答: 立即关思考(渠道不支持则只加额度), 不等满超时再说
+                nxt = None if (already_off or self._thinking_unsupported) else "disabled"
+                plan.append((nxt, 2))
             attempt += 1
         raise errors.MODEL_EMPTY_RESPONSE(
-            "模型这次没有给出回答(可能想太久, 把额度用完了)。已经自动重试过, "
+            "模型这次没有给出回答(可能想太久, 把额度用完了)。已经自动关思考重试过, "
             "可以再发一次; 还不行就在「设置」里把思考模式改成「不用想, 直接答」。")
 
     async def chat_stream(self, messages: list[dict], overrides: dict | None = None):

@@ -29,8 +29,8 @@ PRESETS: dict[str, dict] = {
         "model_name": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
         "key_env": "MODELSCOPE_API_TOKEN",
         "key_hint": "modelscope.cn → 登录 → 头像/账号菜单 → 访问令牌(Access Token)",
-        "thinking": "auto",
-        "thinking_note": "thinking=auto(渠道默认); 思考型模型生成大文件超时时改 --thinking disabled",
+        "thinking": "disabled",
+        "thinking_note": "thinking=disabled 默认不用想直接答(更快, 不会想太久没回答); 想让它先想清楚可在设置里改",
     },
     "openrouter": {
         "label": "OpenRouter(免费模型池)",
@@ -38,8 +38,8 @@ PRESETS: dict[str, dict] = {
         "model_name": "nvidia/nemotron-3-ultra-550b-a55b:free",
         "key_env": "OPENROUTER_API_KEY",
         "key_hint": "openrouter.ai → 注册 → 右上角头像 → Keys → Create Key",
-        "thinking": "auto",
-        "thinking_note": "thinking=auto(免费模型池默认); 个别思考型模型超时时改 --thinking disabled",
+        "thinking": "disabled",
+        "thinking_note": "thinking=disabled 默认不用想直接答(免费思考模型容易想太久没回答); 可在设置里改",
     },
     "ark": {
         "label": "火山引擎 Agent Plan(付费, 深思考质量档)",
@@ -48,8 +48,8 @@ PRESETS: dict[str, dict] = {
         "model_name": "doubao-seed-2.1-turbo",
         "key_env": "ARK_API_KEY",
         "key_hint": "console.volcengine.com → Agent Plan → API Key(国内直连无需代理)",
-        "thinking": "auto",
-        "thinking_note": "thinking=auto(深思考质量档默认开启思考); 只求快/生成大文件超时时改 --thinking disabled",
+        "thinking": "disabled",
+        "thinking_note": "thinking=disabled 默认不用想直接答(实测深思考会想太久返回空回答); 想要深思考可在设置里改回",
     },
 }
 
@@ -179,7 +179,7 @@ class ProviderConfig(BaseModel):
     api_key_env: str = ""   # 密钥所在环境变量名(推荐)
     temperature: float = 0.2
     max_tokens: int = 2048
-    timeout_s: int = 120
+    timeout_s: int = 90  # 单次模型调用总预算(含空回答降级重试), 硬上限与提示一致
     param_whitelist: list[str] = Field(
         default_factory=lambda: ["temperature", "max_tokens", "stream", "top_p"])
     capabilities: ProviderCapabilities = Field(default_factory=ProviderCapabilities)
@@ -230,9 +230,10 @@ class HarnessConfig(BaseModel):
     data_dir: str = ""         # 空=~/.learning-harness/data
     max_turns: int = 50
     max_tool_calls: int = 100
-    request_timeout_s: int = 120
+    request_timeout_s: int = 90
     tool_timeout_s: int = 120
-    run_timeout_s: int = 1800
+    run_timeout_s: int = 900  # 总任务时限熔断(15 分钟), 不再拖半小时
+    model_turn_timeout_s: int = 120  # 单轮模型等待总上限(含外层重试), 禁止重试拖数分钟
     # 联网熔断(0.18.5): 单任务搜索/打开次数与联网总时长封顶, 够用就答不反复搜
     web_search_max_per_run: int = 4
     web_open_max_per_run: int = 5

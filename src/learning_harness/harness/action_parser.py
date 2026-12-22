@@ -28,18 +28,64 @@ class ParsedAction:
         self.repeats = repeats  # 同一行动在一条回复里重复出现的次数(退化信号)
 
 
-def _validate(value) -> ParsedAction | None:
+_KIND_ALIASES = {"tool_call": "tool_call", "tool": "tool_call",
+                 "function_call": "tool_call", "call_tool": "tool_call",
+                 "final": "final", "answer": "final", "response": "final",
+                 "reply": "final", "done": "final",
+                 "ask_user": "ask_user", "question": "ask_user"}
+_CONTENT_KEYS = ("content", "reply", "answer", "text", "message", "output")
+_NAME_KEYS = ("name", "tool", "tool_name", "function")
+_ARG_KEYS = ("arguments", "args", "parameters", "params", "input")
+
+
+def _normalize(value) -> dict | None:
+    """容错归一(2026-12-22 日志: 回复格式不对连重说两次, 白等两轮):
+    action 代替 type、reply/answer 代替 content、tool/args 代替 name/arguments、
+    arguments 是 JSON 字符串、缺 type 但形状明确 —— 都直接认, 不让模型重说。
+    形状不明确(未知 type 又无工具名/内容)仍拒绝, 不猜。"""
     if not isinstance(value, dict):
         return None
-    kind = value.get("type")
+    v = dict(value)
+    kind = _KIND_ALIASES.get(str(v.get("type") or v.get("action") or "").strip().lower())
+    name = next((v[k] for k in _NAME_KEYS if isinstance(v.get(k), str) and v[k]), "")
+    content = next((v[k] for k in _CONTENT_KEYS
+                    if isinstance(v.get(k), str) and v[k].strip()), "")
+    if kind is None:
+        if name:
+            kind = "tool_call"
+        elif content and not (v.get("type") or v.get("action")):
+            kind = "final"
+        else:
+            return None
+    if kind == "tool_call":
+        args = next((v[k] for k in _ARG_KEYS if k in v), {})
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except json.JSONDecodeError:
+                return None
+        if not name or not isinstance(args, dict):
+            return None
+        return {"type": "tool_call", "name": name, "arguments": args,
+                "reason": str(v.get("reason") or "")}
+    if not content:
+        return None
+    return {"type": kind, "content": content}
+
+
+def _validate(value) -> ParsedAction | None:
+    norm = _normalize(value)
+    if norm is None:
+        return None
+    kind = norm["type"]
     try:
         if kind == "tool_call":
-            m = ToolCallAction.model_validate(value)
+            m = ToolCallAction.model_validate(norm)
             return ParsedAction("tool_call", m.name, dict(m.arguments))
         if kind == "final":
-            return ParsedAction("final", content=FinalAction.model_validate(value).content)
+            return ParsedAction("final", content=FinalAction.model_validate(norm).content)
         if kind == "ask_user":
-            return ParsedAction("ask_user", content=AskUserAction.model_validate(value).content)
+            return ParsedAction("ask_user", content=AskUserAction.model_validate(norm).content)
     except ValueError:
         return None
     return None
@@ -76,7 +122,7 @@ def _salvage(text: str) -> ParsedAction | None:
     first = found[0]
     same = all(a.kind == "tool_call" and a.name == first.name
                and a.arguments == first.arguments for a in found)
-    if len(found) == 1 and first.kind == "tool_call":
+    if len(found) == 1:
         first.salvaged, first.repeats = True, 1
         return first
     if same and first.kind == "tool_call":
@@ -93,26 +139,34 @@ def parse_action(text: str) -> tuple[ParsedAction | None, str | None]:
         text = fenced.group(1)
     start, end = text.find("{"), text.rfind("}")
     if start == -1 or end <= start:
+        # 像完整回答的纯文本直接当最终回答(容错): 让模型为格式重说两轮纯属白等;
+        # 短句/重复退化文本仍走格式纠正(解析退化修复重试靠它触发)。
+        sentences = [x for x in re.split(r"[。！？.!?\n]+", text) if x.strip()]
+        repetitive = len(sentences) >= 3 and len(set(sentences)) <= len(sentences) // 2
+        if len(text) >= 24 and not repetitive:
+            return ParsedAction("final", content=text, salvaged=True), None
         return None, PARSE_RETRY_NOTE
+    blob = text[start:end + 1]
     try:
-        value = json.loads(text[start:end + 1])
-    except json.JSONDecodeError as e:
-        salvaged = _salvage(text)
-        if salvaged is not None:
+        value = json.loads(blob)
+    except json.JSONDecodeError:
+        try:  # 尾逗号是模型最常见的 JSON 小毛病, 修掉直接认
+            value = json.loads(re.sub(r",\s*([}\]])", r"\1", blob))
+        except json.JSONDecodeError as e:
+            salvaged = _salvage(text)
+            if salvaged is not None:
+                return salvaged, None
+            return None, f"{PARSE_RETRY_NOTE} (JSON 解析失败: {e.msg})"
+    action = _validate(value)
+    if action is not None:
+        # JSON 外还有解释文字时仍认(单对象), 但多对象歧义由 _salvage 规则把关
+        if text[:start].strip() or text[end + 1:].strip():
+            salvaged = _salvage(text)
+            if salvaged is None:
+                return None, PARSE_RETRY_NOTE
             return salvaged, None
-        return None, f"{PARSE_RETRY_NOTE} (JSON 解析失败: {e.msg})"
-    if not isinstance(value, dict):
-        return None, PARSE_RETRY_NOTE
-    kind = value.get("type")
-    try:
-        if kind == "tool_call":
-            model = ToolCallAction.model_validate(value)
-            return ParsedAction("tool_call", model.name, dict(model.arguments)), None
-        if kind == "final":
-            return ParsedAction("final", content=FinalAction.model_validate(value).content), None
-        if kind == "ask_user":
-            return ParsedAction("ask_user", content=AskUserAction.model_validate(value).content), None
-    except ValueError as e:
-        first = str(e).splitlines()[1 if str(e).startswith("1 ") else 0:][:120]
-        return None, f"{PARSE_RETRY_NOTE} (字段校验失败: {first})"
-    return None, f"{PARSE_RETRY_NOTE} (未知 type: {kind})"
+        return action, None
+    salvaged = _salvage(text)
+    if salvaged is not None:
+        return salvaged, None
+    return None, f"{PARSE_RETRY_NOTE} (未知 type: {value.get('type') if isinstance(value, dict) else type(value).__name__})"
