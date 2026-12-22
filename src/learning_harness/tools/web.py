@@ -4,6 +4,11 @@
 联网方案(借 Agent Reach 思想, 不借代码/不装其脚手架): 渠道可插拔、失败换源。
 搜索: 有 Key 时 Tavily → Exa → Brave → Jina Search(设置页填 Key 即用, 都有
 免费额度); 无 Key 走 Bing(国内可达) → Exa 免 Key MCP → DuckDuckGo。
+新闻类中文查询相关性修正(2026-12-22 实测: 「AI 新闻」前五全是官网首页、
+「人工智能 最新消息」返回无关页, 英文带日期查询立刻准): 新闻/最新/今天类
+中文查询自动并行补一条带日期的英文查询并合并去重, Google News RSS(中/英)
+作来源之一并入, 排序对官网首页/词典/导航页降权、对带日期的新闻条目加权;
+全部仍在同一 15 秒预算内并行跑, 慢源快速放弃。非新闻查询不补查不重排。
 读页直连失败/超时/403/JS 空壳时降级 Jina Reader(r.jina.ai, 无 key 可用,
 填 JINA_API_KEY 额度更高)。可靠性纪律(2026-12-21 实测教训: 单页超时
 120 秒拖垮整任务): 搜索与读页各有 15 秒总预算, 单渠道短超时快速失败换
@@ -31,6 +36,7 @@ import socket
 import ssl
 import threading
 import time
+from datetime import date
 from urllib.parse import quote, unquote, urljoin, urlparse
 
 import httpx
@@ -218,40 +224,47 @@ def _needs_reader_fallback(page: dict, body: str) -> bool:
 
 
 
-def _parse_feed(text: str, max_items: int = 20) -> str:
-    """RSS/Atom 订阅源 → 条目清单(标题/时间/链接)。新闻类任务模型常打开
-    Google News RSS, 原始 XML 又长又难读; 解析后直接可用。非订阅源返回空。"""
+def _parse_feed_items(text: str, max_items: int = 20) -> list[dict]:
+    """RSS/Atom → 结构化条目 [{title,url,snippet,when}]; 非订阅源返回 []。"""
     head = text[:2000].lower()
     if "<rss" not in head and "<feed" not in head and "<rdf" not in head:
-        return ""
+        return []
     items = re.findall(r"(?is)<(?:item|entry)\b[^>]*>(.*?)</(?:item|entry)>", text)
-    if not items:
-        return ""
     out = []
     for it in items[:max_items]:
-        def _tag(name):
-            m = re.search(rf"(?is)<{name}\b[^>]*>(.*?)</{name}>", it)
+        def _tag(name, _it=it):
+            m = re.search(rf"(?is)<{name}\b[^>]*>(.*?)</{name}>", _it)
             if not m:
                 return ""
             v = re.sub(r"(?s)<!\[CDATA\[(.*?)\]\]>", r"\1", m.group(1))
-            return _strip_tags(v)
+            return _strip_tags(_html.unescape(v))
         title, link = _tag("title"), _tag("link")
         if not link:
             m = re.search(r"""(?is)<link\b[^>]*href\s*=\s*["']([^"']+)["']""", it)
             link = _html.unescape(m.group(1)) if m else ""
-        when = _tag("pubDate") or _tag("published") or _tag("updated")
-        desc = _tag("description") or _tag("summary")
         if not title and not link:
             continue
-        line = f"- {title[:140]}"
-        if when:
-            line += f" ({when[:40]})"
-        if link:
-            line += f"\n  来源: {link}"
-        if desc:
-            line += f"\n  {desc[:200]}"
-        out.append(line)
-    return "\n".join(out)
+        out.append({"title": title[:200], "url": link,
+                    "snippet": (_tag("description") or _tag("summary"))[:300],
+                    "when": (_tag("pubDate") or _tag("published")
+                             or _tag("updated"))[:60]})
+    return out
+
+
+def _parse_feed(text: str, max_items: int = 20) -> str:
+    """RSS/Atom 订阅源 → 条目清单(标题/时间/链接)。新闻类任务模型常打开
+    Google News RSS, 原始 XML 又长又难读; 解析后直接可用。非订阅源返回空。"""
+    lines = []
+    for it in _parse_feed_items(text, max_items):
+        line = f"- {it['title'][:140]}"
+        if it["when"]:
+            line += f" ({it['when'][:40]})"
+        if it["url"]:
+            line += f"\n  来源: {it['url']}"
+        if it["snippet"]:
+            line += f"\n  {it['snippet'][:200]}"
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def _is_ssrf_error(exc: Exception) -> bool:
@@ -711,24 +724,185 @@ _SEARCH_CACHE: dict = {}
 _SEARCH_CACHE_LOCK = threading.Lock()
 
 
-def _search_chain(query: str, n: int) -> tuple[str, list[dict]]:
-    """渠道链: 有 Key 的可靠 API 优先 → 无 Key 链; 每渠道分总预算一小块,
-    失败/超时立刻换下一个(等于自动换渠道重试), 总时长封顶 15 秒。"""
+# ── 新闻类查询相关性: 英文补查 + RSS 并入 + 官网/词典降权 ──
+
+_NEWS_HINTS = ("新闻", "最新消息", "头条", "资讯", "快讯", "最新", "今天",
+               "今日", "最近", "刚刚", "latest news", "breaking news",
+               "news today", "headlines")
+# 这些意图不是找新闻, 即使带「最新」也不补查不重排(防搞坏正常查询)
+_NON_NEWS_HINTS = ("版本", "下载", "官网", "文档", "教程", "怎么", "如何",
+                   "价格", "多少钱", "什么意思")
+# 常见中文核心词 → 英文(只映射高频词; 专名/英文词原样保留, 未映射中文也保留,
+# 英文搜索引擎对「中文核心词 + latest news + 日期」同样能命中新闻条目)
+_NEWS_TERM_MAP = {
+    "人工智能": "artificial intelligence", "大模型": "large language models",
+    "芯片": "semiconductor chips", "半导体": "semiconductors",
+    "机器人": "robots", "自动驾驶": "self-driving cars",
+    "新能源汽车": "electric vehicles", "电动汽车": "electric vehicles",
+    "股市": "stock market", "股票": "stocks", "经济": "economy",
+    "科技": "technology", "手机": "smartphones", "天气": "weather",
+    "地震": "earthquake", "战争": "war", "选举": "election",
+    "奥运会": "Olympics", "世界杯": "World Cup", "足球": "football",
+    "篮球": "basketball", "电影": "movies", "游戏": "video games",
+    "航天": "spaceflight", "火箭": "rockets", "气候": "climate",
+    "疫情": "outbreak", "疫苗": "vaccine", "医疗": "healthcare",
+    "教育": "education", "房地产": "real estate", "油价": "oil prices",
+    "金价": "gold prices", "汇率": "exchange rates", "关税": "tariffs",
+    "贸易": "trade", "外交": "diplomacy", "军事": "military",
+}
+_NEWS_DOMAINS = ("reuters.com", "apnews.com", "bbc.com", "bbc.co.uk",
+                 "cnn.com", "cnbc.com", "bloomberg.com", "wsj.com",
+                 "nytimes.com", "theguardian.com", "techcrunch.com",
+                 "theverge.com", "arstechnica.com", "wired.com",
+                 "xinhuanet.com", "people.com.cn", "caixin.com", "36kr.com",
+                 "ithome.com", "jiqizhixin.com", "qbitai.com", "jiemian.com",
+                 "yicai.com", "cls.cn", "stcn.com", "thepaper.cn",
+                 "guancha.cn", "huanqiu.com", "chinanews.com",
+                 "sina.com.cn", "sohu.com", "163.com", "qq.com")
+
+
+def _is_news_query(query: str) -> bool:
+    q = query.lower()
+    if any(h in q for h in _NON_NEWS_HINTS):
+        return False
+    return any(h in q for h in _NEWS_HINTS)
+
+
+def _news_core(query: str) -> str:
+    """去掉新闻意图词与日期, 留下核心词(排序加权/补查共用)。"""
+    core = re.sub(r"\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日?", " ", query)
+    core = re.sub(r"\d{4}[-/]\d{1,2}[-/]\d{1,2}", " ", core)
+    for w in ("最新消息", "新闻", "头条", "资讯", "快讯", "最新", "今天",
+              "今日", "最近", "刚刚", "消息", "动态", "报道"):
+        core = core.replace(w, " ")
+    return re.sub(r"\s+", " ", core).strip(" ,，、")
+
+
+def _english_news_query(query: str, today: date | None = None) -> str:
+    """中文新闻查询 → 带日期的英文补查; 无中文/无核心词返回空(不补查)。"""
+    if not re.search(r"[\u4e00-\u9fff]", query):
+        return ""
+    core = _news_core(query)
+    if not core:
+        return ""
+    mapped = core
+    for zh, en in sorted(_NEWS_TERM_MAP.items(), key=lambda kv: -len(kv[0])):
+        mapped = mapped.replace(zh, f" {en} ")
+    mapped = re.sub(r"\s+", " ", mapped).strip()
+    m = re.search(r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})", query)
+    if m:
+        try:
+            when = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            when = today or date.today()
+    else:
+        when = today or date.today()
+    return f"{mapped} latest news {when.strftime('%B')} {when.day}, {when.year}"
+
+
+def _search_google_news_rss(query: str, n: int, timeout_s: float,
+                            lang: str = "zh") -> list[dict]:
+    """Google News RSS 作新闻来源: 无 Key, 条目自带时间; 超时由调用方封顶,
+    慢/不可达快速放弃, 不拖死整次搜索。"""
+    if lang == "en":
+        params = {"q": query, "hl": "en-US", "gl": "US", "ceid": "US:en"}
+    else:
+        params = {"q": query, "hl": "zh-CN", "gl": "CN", "ceid": "CN:zh-Hans"}
+    with _http_client(timeout=max(0.5, timeout_s), headers={"User-Agent": UA},
+                      follow_redirects=True) as client:
+        resp = client.get("https://news.google.com/rss/search", params=params)
+    resp.raise_for_status()
+    out = []
+    for it in _parse_feed_items(resp.text, n):
+        snippet = it["snippet"]
+        if it["when"]:
+            snippet = (it["when"] + (" · " + snippet if snippet else ""))[:300]
+        out.append({"title": it["title"], "url": it["url"],
+                    "snippet": snippet, "_rss": True})
+    if not out:
+        raise ToolError("Google News RSS 无条目")
+    return out
+
+
+def _rank_news_results(query: str, results: list[dict]) -> list[dict]:
+    """新闻排序: 官网首页/词典/导航/概念解释页降权, 带日期的新闻条目、
+    新闻域名、标题含核心词加权。只用于新闻类查询, 非新闻原样返回。"""
+    core = _news_core(query).lower()
+    ascii_tokens = [t for t in re.findall(r"[a-z0-9]{2,}", core)]
+    cjk = re.sub(r"[^\u4e00-\u9fff]", "", core)
+    cjk_tokens = [cjk[i:i + 2] for i in range(len(cjk) - 1)] or ([cjk] if cjk else [])
+    this_year = date.today().year
+
+    def score(idx_r):
+        idx, r = idx_r
+        url = r.get("url", "")
+        p = urlparse(url)
+        host = (p.hostname or "").lower()
+        title = (r.get("title") or "").lower()
+        text = title + " " + (r.get("snippet") or "").lower()
+        s = -0.3 * idx
+        if r.get("_rss"):
+            s += 3.0
+        if any(host == d or host.endswith("." + d) for d in _NEWS_DOMAINS):
+            s += 4.0
+        if "news" in host or "/news/" in p.path or "xinwen" in host:
+            s += 3.0
+        if re.search(r"\d+\s*(分钟前|小时前|天前)|\b\d+\s*(hours?|days?)\s+ago\b",
+                     text):
+            s += 3.0
+        years = [int(y) for y in re.findall(r"\b(20\d{2})\b", text)]
+        if years:
+            s += 3.0 if max(years) >= this_year else -3.0
+        dm = re.search(r"\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|"
+                       r"Oct|Nov|Dec)\s+(20\d{2})\b", r.get("snippet") or "")
+        if dm:
+            months = {m: i + 1 for i, m in enumerate(
+                ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug",
+                 "Sep", "Oct", "Nov", "Dec"))}
+            try:
+                age = (date.today() - date(int(dm.group(3)),
+                                           months[dm.group(2)],
+                                           int(dm.group(1)))).days
+            except ValueError:
+                age = 0
+            if age > 30:
+                s -= 5.0
+            elif age > 7:
+                s -= 2.0
+        if any(t in title for t in ascii_tokens + cjk_tokens):
+            s += 2.0
+        if p.path in ("", "/") and not p.query:
+            s -= 8.0                      # 官网首页: 不是新闻条目
+        if (re.search(r"(^|\.)(dict|dictionary|cidian)\.", host)
+                or any(w in title for w in ("词典", "字典", "dictionary",
+                                            "definition", "是什么意思",
+                                            "百科全书"))
+                or host.endswith("britannica.com") or "baike." in host):
+            s -= 8.0                      # 词典/百科页
+        if "导航" in title or "daohang" in host:
+            s -= 6.0
+        if re.match(r"\s*(what is|什么是|何为)", title):
+            s -= 4.0                      # 概念解释页不是新闻
+        return s
+
+    ranked = [r for _i, r in sorted(enumerate(results),
+                                    key=lambda ir: -score(ir))]
+    for r in ranked:
+        r.pop("_rss", None)
+    return ranked
+
+
+def _run_chain(query: str, n: int, deadline: _Deadline):
+    """一条渠道链: 有 Key 的可靠 API 优先 → 无 Key 链; 每渠道分总预算一小块,
+    失败/超时立刻换下一个。返回 (provider, results, errors), 不抛错。"""
     keyed = [("tavily", _search_tavily, "TAVILY_API_KEY"),
              ("exa", _search_exa, "EXA_API_KEY"),
              ("brave", _search_brave, "BRAVE_API_KEY"),
              ("jina", _search_jina, "JINA_API_KEY")]
-    present = tuple(env for _id, _fn, env in keyed if os.environ.get(env))
-    cache_key = (query.lower(), n, present)
-    with _SEARCH_CACHE_LOCK:
-        hit = _SEARCH_CACHE.get(cache_key)
-        if hit and time.monotonic() - hit[0] < SEARCH_CACHE_TTL_S:
-            return hit[1], [dict(r) for r in hit[2]]
-    deadline = _Deadline(SEARCH_BUDGET_S)
-    errors = []
     chain = [(pid, fn) for pid, fn, env in keyed if os.environ.get(env)]
     chain += [("bing", _search_bing), ("exa_mcp", _search_exa_mcp),
               ("duckduckgo", _search_ddg)]
+    errors = []
     for provider, fn in chain:
         if deadline.expired():
             errors.append("总预算用完")
@@ -736,17 +910,91 @@ def _search_chain(query: str, n: int) -> tuple[str, list[dict]]:
         try:
             results = fn(query, n, deadline.slice())
             if results:
-                with _SEARCH_CACHE_LOCK:
-                    _SEARCH_CACHE[cache_key] = (time.monotonic(), provider,
-                                                [dict(r) for r in results])
-                return provider, results
+                return provider, results, errors
             errors.append(f"{provider}: 0 结果")
         except Exception as e:
             errors.append(f"{provider}: {str(e)[:60]}")
-    raise ToolError("联网搜索这次没成功(各渠道都不可达: " + "; ".join(errors) +
-                    ")。请如实告诉用户没查到, 不要凭记忆编造最新信息; "
-                    "可以在设置里填一个免费搜索 Key(Tavily/Exa)让联网更稳, "
-                    "或请用户检查网络/代理。")
+    return "", [], errors
+
+
+def _search_chain(query: str, n: int) -> tuple[str, list[dict]]:
+    """搜索总入口: 总时长封顶 15 秒, 结果缓存 10 分钟。
+
+    非新闻查询走原渠道链原样返回; 新闻类查询在同一预算内并行跑
+    原查询 + 英文带日期补查(中文时) + Google News RSS(中/英),
+    合并去重后按新闻相关性重排, 慢源超时放弃不拖死。"""
+    present = tuple(env for env in ("TAVILY_API_KEY", "EXA_API_KEY",
+                                    "BRAVE_API_KEY", "JINA_API_KEY")
+                    if os.environ.get(env))
+    cache_key = (query.lower(), n, present)
+    with _SEARCH_CACHE_LOCK:
+        hit = _SEARCH_CACHE.get(cache_key)
+        if hit and time.monotonic() - hit[0] < SEARCH_CACHE_TTL_S:
+            return hit[1], [dict(r) for r in hit[2]]
+    deadline = _Deadline(SEARCH_BUDGET_S)
+    if not _is_news_query(query):
+        provider, results, errors = _run_chain(query, n, deadline)
+        if not results:
+            raise ToolError(_search_failure_text(errors))
+        with _SEARCH_CACHE_LOCK:
+            _SEARCH_CACHE[cache_key] = (time.monotonic(), provider,
+                                        [dict(r) for r in results])
+        return provider, results
+
+    en_query = _english_news_query(query)
+    rss_timeout = min(6.0, deadline.slice())
+    jobs = [("main", lambda: _run_chain(query, n, deadline))]
+    if en_query:
+        jobs.append(("en", lambda: _run_chain(en_query, n, deadline)))
+        jobs.append(("rss_en", lambda: ("google_news_rss_en",
+                                        _search_google_news_rss(
+                                            en_query, n, rss_timeout, "en"),
+                                        [])))
+    jobs.append(("rss_zh", lambda: ("google_news_rss",
+                                    _search_google_news_rss(
+                                        query, n, rss_timeout, "zh"), [])))
+    from concurrent.futures import ThreadPoolExecutor
+    pool = ThreadPoolExecutor(max_workers=len(jobs))
+    futures = {name: pool.submit(fn) for name, fn in jobs}
+    providers, merged, seen, errors = [], [], set(), []
+    try:
+        for name, fut in futures.items():
+            try:
+                provider, results, errs = fut.result(
+                    timeout=max(0.5, deadline.remaining()))
+            except Exception as e:      # 超时/渠道全挂: 放弃这一路, 不拖死
+                errors.append(f"{name}: {str(e)[:60] or type(e).__name__}")
+                continue
+            errors.extend(errs)
+            if not results:
+                continue
+            providers.append(provider if name == "main" else f"{name}:{provider}"
+                             if not provider.startswith("google_news")
+                             else provider)
+            for r in results:
+                key = re.sub(r"^https?://(www\.)?", "",
+                             (r.get("url") or "").lower()).rstrip("/")
+                if not key or key in seen:
+                    continue
+                seen.add(key)
+                merged.append(dict(r))
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    if not merged:
+        raise ToolError(_search_failure_text(errors))
+    ranked = _rank_news_results(query, merged)[:n]
+    provider_label = "+".join(dict.fromkeys(providers)) or "news"
+    with _SEARCH_CACHE_LOCK:
+        _SEARCH_CACHE[cache_key] = (time.monotonic(), provider_label,
+                                    [dict(r) for r in ranked])
+    return provider_label, ranked
+
+
+def _search_failure_text(errors: list[str]) -> str:
+    return ("联网搜索这次没成功(各渠道都不可达: " + "; ".join(errors) +
+            ")。请如实告诉用户没查到, 不要凭记忆编造最新信息; "
+            "可以在设置里填一个免费搜索 Key(Tavily/Exa)让联网更稳, "
+            "或请用户检查网络/代理。")
 
 
 @tool("web.search",
@@ -754,6 +1002,7 @@ def _search_chain(query: str, n: int) -> tuple[str, list[dict]]:
       "不要凭记忆回答时效性问题。返回标题/URL/摘要; 重要结论再用 web.open_page "
       "打开来源核对, 回答里标注来源 URL。渠道自动降级(有 Tavily/Exa/Brave/Jina "
       "key 时优先 → Bing → Exa 免 key → DuckDuckGo), 单次最多 15 秒。"
+      "中文新闻/最新类查询会自动补英文带日期查询与新闻 RSS 并重排, 直接搜中文即可。"
       "搜索结果够回答就立刻作答, 不要换着说法反复搜。",
       args={"query": ("str", True), "max_results": ("int", False)},
       risk="medium", side_effects=False, approval="never", idempotent=True)
