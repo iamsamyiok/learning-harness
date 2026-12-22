@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.18.7] - 2026-12-22
+
+### Fixed
+- Model-call stall (user log 2026-12-22: thinking model returned empty `finish_reason=length` after 89s, the old degrade plan raised max_tokens but left thinking on and waited out another 120s timeout, outer retries repeated the whole thing — 473s total until the user stopped it; the timeout message said 120s while 210s had actually elapsed). Now: first empty reply immediately retries with thinking disabled (and double token budget), no third empty round; a channel that once returned a thinking-empty reply gets thinking disabled from the start on later calls; provider presets default to thinking disabled with plain-language notes. One model call has a hard total budget (`timeout_s`, default 90s) covering all degrade retries — each request only gets the remaining time and the timeout message reports actual elapsed seconds. Orchestrator no longer re-retries timeout/empty errors wholesale (provider already degraded inside its budget), single-turn model wait is capped (`model_turn_timeout_s`, default 120s) and the whole-run cap drops to 900s, so retries cannot drag for seven minutes. Action parsing is tolerant instead of asking the model to re-say it twice: `action`/`reply`/`answer`/`tool`/`args` aliases, arguments as a JSON string, trailing commas, missing `type` with clear shape, and answer-like plain text are accepted directly; ambiguous or repetitive degenerate output still goes through correction/repair. Real free thinking-model check: thinking-filled empty reply degraded to thinking-off and answered in 3.9s total.
+
 ## [0.18.6] - 2026-12-22
 
 ### Fixed

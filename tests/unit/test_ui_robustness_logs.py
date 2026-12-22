@@ -178,18 +178,16 @@ def _resp(content, finish="stop", reasoning=""):
 
 
 @pytest.mark.asyncio
-async def test_empty_content_null_retries_with_boost_then_thinking_off():
+async def test_empty_content_null_immediately_thinking_off():
     prov, calls = _provider_with([
         _resp(None, finish="length", reasoning="想了很久" * 50),
-        _resp("", finish="length", reasoning="还在想" * 50),
         _resp('{"action":"final","reply":"好了"}'),
     ])
     out = await prov.chat([{"role": "user", "content": "hi"}])
     assert "好了" in out["content"]
-    assert len(calls) == 3
-    assert calls[1]["max_tokens"] == 200          # 第 2 次加大额度
-    assert calls[2]["max_tokens"] == 400
-    assert calls[2]["thinking"] == {"type": "disabled"}   # 第 3 次关思考
+    assert len(calls) == 2                       # 首次空回答立即降级, 不第三轮
+    assert calls[1]["max_tokens"] == 200          # 加一倍额度
+    assert calls[1]["thinking"] == {"type": "disabled"}   # 立即关思考
     errs = logsys.read_recent(stage="model")
     assert errs and errs[0]["code"] == "MODEL_EMPTY_RESPONSE"  # 日志可排查
 
@@ -203,7 +201,7 @@ async def test_empty_content_all_attempts_human_error():
     assert ei.value.code == "MODEL_EMPTY_RESPONSE"
     assert "没有给出回答" in ei.value.message_safe
     assert "content" not in ei.value.message_safe   # 界面不出现内部说法
-    assert len(calls) == 3
+    assert len(calls) == 2
 
 
 @pytest.mark.asyncio

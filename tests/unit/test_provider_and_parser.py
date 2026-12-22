@@ -139,6 +139,7 @@ def test_parse_rejects_non_object_arguments():
     assert a is None
 
 
-def test_parse_no_json():
-    a, note = parse_action("I think the answer is 42")
-    assert a is None and note
+def test_parse_no_json_plain_text_is_final():
+    # 容错(2026-12-22): 纯文本直接当最终回答, 不为格式让模型重说两轮
+    a, note = parse_action("I think the answer is 42, because 6 times 7 equals 42.")
+    assert a is not None and a.kind == "final" and "42" in a.content

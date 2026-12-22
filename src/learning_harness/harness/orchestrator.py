@@ -183,6 +183,10 @@ class Orchestrator:
 
     async def _call_model(self, messages: list[dict]) -> dict:
         last: Exception | None = None
+        # 单轮模型等待总上限(含全部重试): 2026-12-22 日志内层空回答重试叠外层
+        # 重试拖了 473 秒。超时/空回答在 provider 内已降级过, 外层不再整轮重来。
+        turn_budget = float(getattr(self.cfg, "model_turn_timeout_s", 120) or 120)
+        turn_deadline = time.monotonic() + turn_budget
         for attempt in range(self.cfg.retry_max + 1):
             self.on_event("model.requested", {
                 "attempt": attempt + 1, "turn": self.budget.turns if self.budget else 1,
@@ -217,6 +221,10 @@ class Orchestrator:
                                                "message_safe": e.message_safe,
                                                "retryable": e.retryable})
                 if e.code == "RUN_CANCELLED":
+                    raise
+                if e.code in ("MODEL_TIMEOUT", "MODEL_EMPTY_RESPONSE"):
+                    raise  # provider 内已关思考降级/等满预算, 整轮重试只会再拖一遍
+                if time.monotonic() >= turn_deadline:
                     raise
                 if e.retryable and attempt < self.cfg.retry_max:
                     wait_s = self.cfg.retry_backoff_s * (2 ** attempt)
