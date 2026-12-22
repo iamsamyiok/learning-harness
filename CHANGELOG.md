@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.18.6] - 2026-12-22
+
+### Fixed
+- Chinese news search relevance (2026-12-22 retest: `AI 新闻 2026年12月22日` returned five official homepages/explainers, `人工智能 最新消息` returned unrelated pages, while an English dated query was immediately on target): news/latest/today Chinese queries now run, in parallel within the same 15s budget, the original query plus an auto-generated English dated query (core terms mapped/kept + `latest news` + date) plus Google News RSS (Chinese + English) as a source; results are merged, de-duplicated and re-ranked with official homepages, dictionary/encyclopedia and navigation pages demoted and dated news items, news domains and title core-term matches promoted. Slow sources are abandoned at the budget deadline. Non-news queries (including `最新版本下载`-style intents) are untouched: no supplement, no re-ranking. Still no key required.
+
 ## [0.18.5] - 2026-12-21
 
 ### Fixed
