@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.19.0] - 2026-12-23
+
+### Added
+- Claude Code parity core (gap list + influence roadmap in `docs/claude-code-gap.md`): terminal chat REPL (`learning-harness chat`, bare command enters chat when configured) with slash commands (`/help` `/memory` `/status` `/new` `/exit`), one-line folded progress, learned-experience line after each turn; session recovery in terminal (`chat --continue`, `chat --session <id>`, `sessions` list, same session store as the web UI); sub-agent delegation tool `agent.delegate` (isolated context, depth cap 1, sub-run with a plain-language check goes through the same learning contract, only a summary returns to the parent); read-only git tools `git.status`/`git.diff`/`git.log`; MCP management CLI (`mcp list/add/remove/test`, no hand-written JSON); project instructions (`init` generates `AGENTS.md`, auto-loaded every run, cannot override system rules or tool permissions). Learning governance stays the differentiator: terminal and sub-agent turns still learn only through the contract.
+
 ## [0.18.7] - 2026-12-22
 
 ### Fixed

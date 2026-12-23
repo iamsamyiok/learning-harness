@@ -199,6 +199,10 @@ If the memory does not apply, the run says why instead of staying silent:
 
 ```bash
 learning-harness serve              # opens http://127.0.0.1:8765 in your browser (127.0.0.1 only; --no-open to skip)
+learning-harness chat               # terminal multi-turn chat (--continue resumes; /help in chat)
+learning-harness sessions           # list conversations
+learning-harness init               # generate AGENTS.md project instructions (auto-loaded)
+learning-harness mcp list           # MCP servers: list/add/remove/test
 ```
 
 New task · run history with full event timeline · learning candidates (contract decisions + reason codes; manual revoke as emergency override) · memory (rollback / retire). HTTP API with interactive docs at `/api/docs`; a static copy of the OpenAPI spec is in [`docs/openapi.json`](docs/openapi.json).

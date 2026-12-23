@@ -196,3 +196,5 @@ Interactive docs at `http://127.0.0.1:8765/api/docs`; static schema in `docs/ope
 <!-- 0.15.2: interaction fixes - check-state, code example auto-check, faster simple tasks -->
 <!-- 0.15.1: in-UI version update check + one-click update -->
 <!-- 0.15.0: scheduled tasks, web.open_page, chat preference learning, progress dashboard, onboarding -->
+
+<!-- 0.19.0: chat REPL + sessions + init AGENTS.md + mcp list/add/remove/test + agent.delegate + git tools -->

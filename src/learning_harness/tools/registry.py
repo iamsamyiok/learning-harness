@@ -7,6 +7,8 @@ from . import shell as _shell  # noqa: F401  注册副作用: shell.run 进 work
 from . import bgshell as _bg  # noqa: F401  注册副作用: 后台 shell 三件套
 from . import planning as _pl  # noqa: F401  注册副作用: plan 工具
 from . import web as _web  # noqa: F401  注册副作用: web.fetch/web.search 进 workspace.TOOLS
+from . import git_tools as _git  # noqa: F401  注册副作用: git 只读三件套
+from . import delegate as _delegate  # noqa: F401  注册副作用: agent.delegate 子 agent 委派
 
 
 class ToolRegistry:

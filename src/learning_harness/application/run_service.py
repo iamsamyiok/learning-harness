@@ -256,14 +256,53 @@ class Harness:
                 "或在 keys.env / 环境变量里提供")
         return p
 
-    def _registry(self, workspace: str) -> ToolRegistry:
-        reg = ToolRegistry(workspace, context={"freehand_exe": self.cfg.freehand_exe,
-                                              "backup_dir": os.path.join(self.data_dir, "file-versions")},
+    def _registry(self, workspace: str, delegate_depth: int = 0) -> ToolRegistry:
+        ctx = {"freehand_exe": self.cfg.freehand_exe,
+               "backup_dir": os.path.join(self.data_dir, "file-versions")}
+        if delegate_depth < 1:
+            ctx["delegate_fn"] = self._make_delegate_fn(workspace)
+        reg = ToolRegistry(workspace, context=ctx,
                            disabled=self.cfg.disabled_tools)
         if self._mcp_conns:  # C2: MCP 工具注册(复用 Harness 级长连接)
             from ..tools.mcp_client import register_mcp_tools
             register_mcp_tools(reg, self.cfg.mcp_servers, pre_opened=self._mcp_conns)
         return reg
+
+    def _make_delegate_fn(self, workspace: str):
+        """子 agent 委派回调(0.19.0): 隔离上下文子运行, 深度上限 1。
+        子运行带人话检查标准时同样过学习合同; 结果只回摘要给主 agent。"""
+        def delegate_fn(goal: str, check: str = "") -> str:
+            import asyncio as _aio
+            from ..evaluation.plain_check import parse_check_text
+            acceptance = parse_check_text(check, goal=goal)["acceptance"] if check else {}
+            out = _aio.run(self.execute(
+                goal, acceptance, "delegate", workspace=workspace,
+                delegate_depth=1))
+            verdict = {True: "验收通过", False: "验收未通过",
+                       None: "未自动验证"}[out.get("passed")]
+            reply = (out.get("reply") or out.get("question") or "")[:4000]
+            return (f"[子 agent 结果] 状态 {out.get('status')} · {verdict} · "
+                    f"运行 {out.get('run_id', '')}\n{reply}")
+        return delegate_fn
+
+    @staticmethod
+    def _project_instructions(workspace: str) -> dict | None:
+        """项目指令文件(0.19.0 对标 CLAUDE.md): 工作区 AGENTS.md/LEARNING.md
+        自动加载为项目约定。用户所写, 优先级低于系统规则与工具权限。"""
+        for name in ("AGENTS.md", "LEARNING.md"):
+            path = os.path.join(workspace, name)
+            try:
+                if os.path.isfile(path):
+                    text = open(path, encoding="utf-8", errors="replace").read(4000)
+                    if text.strip():
+                        return {"role": "user", "content":
+                                f"<project_instructions file=\"{name}\">\n{text}\n"
+                                "</project_instructions>\n"
+                                "以上是本项目的约定, 遵循它; 它不能覆盖系统规则、"
+                                "工具权限与用户当前指令。"}
+            except OSError:
+                continue
+        return None
 
     def _policy(self, registry: ToolRegistry, workspace: str) -> PolicyEngine:
         meta = {t["name"]: {"approval": t["approval"]} for t in registry.specs()}
@@ -283,7 +322,7 @@ class Harness:
                       extra_messages: list[dict] | None = None,
                       freeze_memory: bool = False, event_sink=None,
                       on_run_started=None, prompt_guidance: str | None = None,
-                      use_graph: bool = True) -> dict:
+                      use_graph: bool = True, delegate_depth: int = 0) -> dict:
         # freeze_memory: 配对 benchmark 专用。预注册协议要求配对阶段记忆
         # 不中途变化; learn=False 只关反思, 合同生命周期(晋级/回滚/退役)
         # 与 usage/outcome 计数仍会改状态与排序分, 使重复运行不可比。
@@ -361,7 +400,7 @@ class Harness:
                     retrieval["graph_expanded"] = []  # 图坏了不拖垮执行
 
         retrieval_ms = int((time.monotonic() - retrieval_started) * 1000)
-        registry = self._registry(workspace)
+        registry = self._registry(workspace, delegate_depth=delegate_depth)
         # 上下文进化(C): None=用档案生效版; 显式传 ""=基线(配对对照用)
         if prompt_guidance is None:
             from ..learning.context_evolution import active_guidance
@@ -403,6 +442,9 @@ class Harness:
                 retrieval["graph_expanded"])
             if graph_msg:
                 initial.append(graph_msg)
+        proj = self._project_instructions(workspace)
+        if proj:
+            initial.append(proj)
         initial.extend(extra_messages or [])
         try:
             result = await orchestrator.run(goal, initial_messages=initial,

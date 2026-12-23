@@ -1603,6 +1603,112 @@ def _free_port(start: int) -> int:
     return start
 
 
+# ── 终端聊天 / 会话 / 项目初始化 / MCP 管理(0.19.0 对标 Claude Code) ──
+def cmd_chat(args) -> None:
+    from .terminal import run_chat
+    h = _harness(args)
+    h.cfg.stream_terminal = False
+    try:
+        run_chat(h, session_id=getattr(args, "session", None),
+                 continue_latest=getattr(args, "continue_latest", False),
+                 confirm_fn=_terminal_confirm() if sys.stdin.isatty() else None)
+    finally:
+        h.close()
+
+
+def cmd_sessions(args) -> None:
+    h = _harness(args)
+    try:
+        rows = h.sessions.list(limit=args.limit)
+        if args.json:
+            print(json.dumps(rows, ensure_ascii=False, indent=2, default=str))
+            return
+        if not rows:
+            print("还没有对话。learning-harness chat 开一个。")
+            return
+        for r in rows:
+            print(f"{r['id']}  {r.get('updated_at', '')}  "
+                  f"{r.get('message_count', 0)} 条  {r.get('title') or '(无标题)'}")
+        print("\n接着聊: learning-harness chat --continue  或  chat --session <id>")
+    finally:
+        h.close()
+
+
+def cmd_init(args) -> None:
+    """项目初始化: 在工作区生成 AGENTS.md 项目约定模板(不覆盖已有)。"""
+    cfg = _cfg(args)
+    workspace = cfg.resolved_workspace()
+    os.makedirs(workspace, exist_ok=True)
+    target = os.path.join(workspace, "AGENTS.md")
+    if os.path.exists(target) and not args.force:
+        print(f"已有 {target}, 不覆盖。--force 可重写模板。")
+        return
+    template = """# 项目约定(learning-harness 每次任务自动加载)
+
+## 这个项目是什么
+(一句话说清项目目标)
+
+## 约定
+- (例: 报表负数金额写括号, 日期用 DD-Mon-YYYY)
+- (例: 代码函数名用动词+名词, 错误统一返回 Result)
+
+## 检查标准
+- (例: 改完要跑测试并贴出结果)
+"""
+    with open(target, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(template)
+    print(f"{OK} 已生成 {target}")
+    print("把项目约定写进去, 以后每次任务它都会先读。学到的经验另走学习合同。")
+
+
+def cmd_mcp(args) -> None:
+    """MCP 扩展管理: list/add/remove/test, 配置存 config.json 的 mcp_servers。"""
+    cfg = _cfg(args)
+    servers = dict(cfg.mcp_servers or {})
+    if args.mcp_cmd == "list":
+        if not servers:
+            print("还没配置 MCP 服务器。添加: learning-harness mcp add <名字> -- <命令> [参数...]")
+            print("例: learning-harness mcp add files -- npx -y @modelcontextprotocol/server-filesystem .")
+            return
+        for name, sc in sorted(servers.items()):
+            print(f"{name}: {sc.get('command', '')} {' '.join(sc.get('args') or [])}")
+    elif args.mcp_cmd == "add":
+        rest = list(args.rest or [])
+        if rest and rest[0] == "--":
+            rest = rest[1:]
+        if not args.name or not rest:
+            _fail("用法: learning-harness mcp add <名字> -- <命令> [参数...]")
+        servers[args.name] = {"command": rest[0], "args": rest[1:]}
+        cfg.mcp_servers = servers
+        cfg.save(getattr(args, "config", None))
+        print(f"{OK} 已添加 MCP 服务器 {args.name}(下次任务自动加载其工具)")
+        print(f"验证一下: learning-harness mcp test {args.name}")
+    elif args.mcp_cmd == "remove":
+        if args.name not in servers:
+            _fail(f"没有这个 MCP 服务器: {args.name}")
+        del servers[args.name]
+        cfg.mcp_servers = servers
+        cfg.save(getattr(args, "config", None))
+        print(f"{OK} 已移除 {args.name}")
+    elif args.mcp_cmd == "test":
+        sc = servers.get(args.name or "")
+        if not sc:
+            _fail(f"没有这个 MCP 服务器: {args.name}(先 mcp list 看已配置)")
+        from .tools.mcp_client import McpConnection
+        try:
+            conn = McpConnection(args.name, sc["command"], sc.get("args") or [],
+                                 sc.get("env") or {}, cwd=sc.get("cwd"),
+                                 timeout_s=int(sc.get("timeout_s") or 30))
+        except Exception as e:
+            _fail(f"MCP 服务器 {args.name} 连不上: {str(e)[:300]}")
+        try:
+            names = [t.get("name", "") for t in conn.tools]
+            print(f"{OK} {args.name} 连接成功, 提供 {len(names)} 个工具: {', '.join(names)}")
+        finally:
+            conn.close()
+
+
+
 def cmd_serve(args) -> None:
     _utf8_stdio()  # Windows 英文控制台 cp1252 下打印中文提示不能崩
     try:
@@ -1904,6 +2010,21 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp = add("restore", "从备份恢复(损坏的备份会被拒绝)", cmd_restore)
     sp.add_argument("file")
 
+    sp = add("chat", "终端多轮聊天: 会学习的 agent, 会话可恢复(--continue 接着上次)", cmd_chat)
+    sp.add_argument("--continue", dest="continue_latest", action="store_true",
+                    help="接着最近一次对话")
+    sp.add_argument("--session", help="接着指定对话 id(sessions 命令可查)")
+    sp = add("sessions", "查看对话列表(终端与网页共用同一会话库)", cmd_sessions)
+    sp.add_argument("--limit", type=int, default=20)
+    sp.add_argument("--json", action="store_true", help="以 JSON 输出")
+    sp = add("init", "项目初始化: 生成 AGENTS.md 项目约定模板(每次任务自动加载)", cmd_init)
+    sp.add_argument("--force", action="store_true", help="覆盖已有 AGENTS.md")
+    sp = add("mcp", "MCP 扩展管理: list/add/remove/test 外部工具服务器", cmd_mcp)
+    sp.add_argument("mcp_cmd", choices=["list", "add", "remove", "test"])
+    sp.add_argument("name", nargs="?", help="服务器名字(add/remove/test 用)")
+    sp.add_argument("rest", nargs=argparse.REMAINDER,
+                    help="add 时: -- <命令> [参数...]")
+
     sp = add("serve", "启动网页界面并自动打开浏览器(仅本机)", cmd_serve)
     sp.add_argument("--port", type=int, default=8765)
     sp.add_argument("--no-open", action="store_true", help="只启动服务, 不自动打开浏览器")
@@ -1931,6 +2052,15 @@ def main(argv: list[str] | None = None) -> None:
         argv = ["run"] + argv[1:]  # -p "任务" → run "任务"
     # 双击 exe 修复(2026-12-13): 无参数 + 交互终端 = 显示欢迎并暂停, 不秒退
     if not argv and sys.stdout.isatty() and sys.stdin.isatty():
+        try:
+            load_keys_env()
+            _cfg0 = HarnessConfig.load()
+            if _cfg0.executor() is not None and _cfg0.executor().resolved_api_key:
+                _args0 = build_parser().parse_args(["chat"])
+                _args0.func(_args0)
+                return
+        except Exception:
+            pass
         print("╔══════════════════════════════════════════════════╗")
         print("║   learning-harness — 学习受合同约束, 全自动准入    ║")
         print("║                                                  ║")
