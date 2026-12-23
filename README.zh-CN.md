@@ -185,6 +185,10 @@ learning-harness rollback <mem>     # 可选手动干预：停止注入某条记
 
 ```bash
 learning-harness serve              # 自动打开浏览器 http://127.0.0.1:8765(只监听本机; --no-open 不自动打开)
+learning-harness chat               # 终端多轮聊天(--continue 接着上次; 聊天里 /help)
+learning-harness sessions           # 查看对话列表
+learning-harness init               # 生成 AGENTS.md 项目约定(自动加载)
+learning-harness mcp list           # MCP 扩展: list/add/remove/test
 ```
 
 新建任务 · 运行记录（完整事件时间线）· 学习候选（合同决定与原因码；撤销为紧急手动干预）· 记忆库（回滚 / 退役）。HTTP 接口的交互式文档在 `/api/docs`，OpenAPI 结构的静态副本见 [`docs/openapi.json`](docs/openapi.json)。

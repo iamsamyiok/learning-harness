@@ -26,6 +26,7 @@ behaviour breaks · **○ untested** — code exists but no test exercises it ·
 
 | Area | Behaviour | Verified by |
 |---|---|---|
+| Claude Code parity core (0.19.0) | terminal `chat` REPL (slash commands, folded one-line progress, learned line), `chat --continue/--session` + `sessions`, `agent.delegate` sub-agent (depth cap 1, contract-governed sub-run), `git.status/diff/log` read-only, `mcp list/add/remove/test`, `init` AGENTS.md auto-loaded project instructions; gap/roadmap in docs/claude-code-gap.md | `tests/unit/test_claude_code_parity.py` |
 | Execution loop | one JSON action per turn, tool then final, observations as `<untrusted_data>` | `test_loop_runs_tools_then_final` |
 | Budgets | turn limit stops an endless loop; refused calls still consume the proposal budget; per-run token budget `max_run_tokens` cumulative across retries | `test_turn_budget_stops_an_endless_loop`, `test_run_token_budget_stops_run` |
 | Degeneration guard | repeated/embedded tool-call JSON executes only the first (circuit breaker), degenerate reply truncated in context, format correction x2, acceptance-failure repair retry with lesson (off under benchmark freeze) | `test_tool_degeneration_fix.py` |

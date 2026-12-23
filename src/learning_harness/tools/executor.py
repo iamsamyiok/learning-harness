@@ -40,8 +40,12 @@ class ToolExecutor:
         t.start()
         # 分段等待(2026-12-21): 点停止不用等工具超时(最长 120s)。
         # 线程杀不掉: 有副作用记 uncertain(绝不重放), 只读直接弃权。
-        limit = min(self.timeout_s, WEB_TOOL_TIMEOUT_S) if name.startswith("web.") \
-            else self.timeout_s
+        if name.startswith("web."):
+            limit = min(self.timeout_s, WEB_TOOL_TIMEOUT_S)
+        elif name == "agent.delegate":
+            limit = max(self.timeout_s, 600)  # 子 agent 是完整子运行, 给足时间
+        else:
+            limit = self.timeout_s
         deadline = time.monotonic() + limit
         while t.is_alive():
             t.join(timeout=0.2)
