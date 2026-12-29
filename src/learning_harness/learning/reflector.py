@@ -56,14 +56,32 @@ class Reflector:
         if self.budget_left <= 0:
             return {**empty, "error": "reflection budget exhausted"}
         self.budget_left -= 1
+        system = REFLECTOR_SYSTEM + "\n" + __import__(
+            "learning_harness.harness.orchestrator",
+            fromlist=["current_time_line"]).current_time_line()
         try:
             resp = await self.provider.chat([
-                {"role": "system", "content": REFLECTOR_SYSTEM + "\n"
-                 + __import__("learning_harness.harness.orchestrator",
-                              fromlist=["current_time_line"]).current_time_line()},
+                {"role": "system", "content": system},
                 {"role": "user", "content": "TRAJECTORY:\n" + trajectory_text[:16_000]}])
         except Exception as e:  # 反思失败隔离(LRN-008)
-            return {**empty, "error": f"reflector call failed: {type(e).__name__}"}
+            code = getattr(e, "code", type(e).__name__)
+            if code not in ("MODEL_TIMEOUT", "MODEL_UNAVAILABLE",
+                            "MODEL_EMPTY_RESPONSE", "MODEL_RATE_LIMIT"):
+                return {**empty, "error": f"reflector call failed: {code}"}
+            # 降级重试一次: 轨迹压缩到头+尾 6000 字、关思考、限输出,
+            # 慢免费模型也更可能在预算内答完; 仍失败才放弃本次学习。
+            text = trajectory_text
+            compact = text if len(text) <= 6_000 else (
+                text[:3_500] + "\n...[中间省略]...\n" + text[-2_500:])
+            try:
+                resp = await self.provider.chat([
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": "TRAJECTORY:\n" + compact}],
+                    overrides={"thinking": "disabled", "max_tokens": 2048})
+            except Exception as e2:
+                return {**empty, "error":
+                        f"reflector call failed after compact retry: "
+                        f"{getattr(e2, 'code', type(e2).__name__)}"}
         raw = resp.get("content") or ""
         start, end = raw.find("{"), raw.rfind("}")
         if start == -1 or end <= start:

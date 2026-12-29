@@ -424,7 +424,7 @@ def embedding_status(mode: str = "hash", probe: bool = False) -> dict:
         return {"mode": mode, "effective_mode": "off", "fallback": "none",
                 "hint": "向量信号已关闭, 只用关键词/类型/时近排序"}
     return {"mode": "hash", "effective_mode": "hash", "fallback": "none",
-            "hint": "本地哈希向量(特征哈希, 非神经语义; 真语义可选 semantic/siliconflow)"}
+            "hint": "本地哈希向量(特征哈希, 非神经语义; 真语义可选 semantic/siliconflow/cloudflare)"}
 
 
 def siliconflow_scores(query: str, documents: list[str],
