@@ -169,6 +169,8 @@ def test_slow_source_does_not_break_budget(monkeypatch):
 
     monkeypatch.setattr(web, "_search_bing", slow_bing)
     monkeypatch.setattr(web, "_search_google_news_rss", fast_rss)
+    monkeypatch.setattr(web, "_search_bing_news_rss",
+                        lambda q, n, timeout_s: (_ for _ in ()).throw(IOError("down")))
     started = time.monotonic()
     _provider, results = web._search_chain("AI 新闻", 5)
     assert time.monotonic() - started < 2.5
@@ -181,6 +183,9 @@ def test_news_all_sources_fail_human_error(monkeypatch):
     monkeypatch.setattr(web, "_search_google_news_rss",
                         lambda q, n, t, lang="zh": (_ for _ in ()).throw(
                             IOError("rss down")))
+    monkeypatch.setattr(web, "_search_bing_news_rss",
+                        lambda q, n, timeout_s: (_ for _ in ()).throw(
+                            IOError("bing rss down")))
     with pytest.raises(Exception) as exc:
         web._search_chain("AI 新闻", 5)
     assert "没查到" in str(exc.value) and "不要凭记忆编造" in str(exc.value)
