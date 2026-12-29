@@ -221,3 +221,36 @@ def test_sdk_and_provider_accept_siliconflow(monkeypatch, tmp_path):
     # provider 无 key 回退哈希向量(维度一致, 不崩)
     vecs = asyncio.run(SiliconFlowEmbeddingProvider().embed(["a", "b"]))
     assert len(vecs) == 2 and len(vecs[0]) == len(vecs[1]) > 0
+
+
+def test_cloudflare_mode_and_token_env(monkeypatch):
+    """cloudflare 模式: CLOUDFLARE_API_TOKEN 环境变量 + 自定义 base_url/model。"""
+    monkeypatch.delenv("SILICONFLOW_API_KEY", raising=False)
+    monkeypatch.delenv("EMBEDDING_API_KEY", raising=False)
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", FAKE_KEY)
+    seen = {}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        seen["url"] = url
+        seen["model"] = json["model"]
+        seen["auth"] = headers["Authorization"]
+        return _Resp(_ok_payload())
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    cfg = HarnessConfig(memory_embedding="cloudflare",
+                        memory_embedding_model="@cf/baai/bge-m3",
+                        memory_embedding_base_url=(
+                            "https://api.cloudflare.com/client/v4/accounts"
+                            "/acct/ai/v1"))
+    assert cfg.memory_embedding == "cloudflare"
+    scores = siliconflow_scores(
+        "查询", DOCS, model=cfg.memory_embedding_model,
+        base_url=cfg.memory_embedding_base_url)
+    assert seen["url"].endswith("/ai/v1/embeddings")
+    assert seen["model"] == "@cf/baai/bge-m3"
+    assert seen["auth"] == f"Bearer {FAKE_KEY}"
+    assert scores[0] > scores[1]
+    from learning_harness.memory.embedding import embedding_status
+    st = embedding_status("cloudflare")
+    assert st["key_configured"] is True
+    assert st["effective_mode"] == "cloudflare"

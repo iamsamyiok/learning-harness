@@ -1,8 +1,8 @@
 # learning-harness
 
-> A local-first agent harness (Python 3.11+, SQLite, MIT) in which **learning is governed by an automatic contract, not a human approval queue**. It runs tasks through any OpenAI-compatible Chat Completions endpoint (free tiers included), verifies results with deterministic acceptance criteria instead of trusting the model, reflects on the trajectory, and admits learning candidates as capped **trial memories** only when the contract is satisfied (verified run, real evidence refs, specific scope, low risk); otherwise they are auto-rejected with reason codes. Memory is evidence-graded (E0–E4), versioned and rollback-able. Whether memory helps is measured by a paired benchmark that refuses to overstate weak evidence.
+> A local agent that really does work and learns from it (Python 3.11+, SQLite, MIT): contract-governed memory admission, promotion and rollback, with measured—not claimed—learning. Install: `python -m pip install learning-harness`, then `learning-harness setup`, then `learning-harness serve`. It runs tasks through any OpenAI-compatible Chat Completions endpoint (free tiers included), verifies results with deterministic acceptance criteria instead of trusting the model, reflects on the trajectory, and admits learning candidates as capped **trial memories** only when the contract is satisfied (verified run, real evidence refs, specific scope, low risk); otherwise they are auto-rejected with reason codes. Memory is evidence-graded (E0–E4), versioned and rollback-able. Whether memory helps is measured by a paired benchmark that refuses to overstate weak evidence.
 >
-> Repository: https://github.com/iamsamyiok/learning-harness · License: MIT · Status: alpha (v0.8.3) · Author: iamsamyiok
+> Repository: https://github.com/iamsamyiok/learning-harness · License: MIT · Status: alpha (v0.20.0) · Author: iamsamyiok
 
 ## When to use it
 
@@ -28,7 +28,9 @@
 
 Windows without Python: download `learning-harness-…-win-x64.zip` from the latest release, unzip, run `1-配置向导.bat` (setup wizard); the executable is unsigned.
 
-From source (Python 3.11+):
+From PyPI (Python 3.11+): `python -m pip install learning-harness`, then `learning-harness setup`, then `learning-harness serve`.
+
+From source:
 
 ```bash
 git clone https://github.com/iamsamyiok/learning-harness.git

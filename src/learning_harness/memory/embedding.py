@@ -284,6 +284,21 @@ class SemanticEmbeddingProvider:
 # 无 key / 超时 / HTTP 错误 / 响应形状不对 → 一律回退本地哈希信号,
 # 检索照常进行(fail-closed), 不抛错、不误注入。
 SILICONFLOW_API_KEY_ENV = "SILICONFLOW_API_KEY"
+# 远程嵌入 key 环境变量(任一即可): 通用 EMBEDDING_API_KEY 优先,
+# 其次硅基流动/Cloudflare 各自惯用名。2026-12-29 实测 Cloudflare
+# Workers AI bge-m3(OpenAI 兼容 /ai/v1/embeddings)中文召回 19/20,
+# base_url=https://api.cloudflare.com/client/v4/accounts/<account_id>/ai/v1
+# model=@cf/baai/bge-m3, memory_embedding="cloudflare"。
+EMBEDDING_API_KEY_ENVS = ("EMBEDDING_API_KEY", "SILICONFLOW_API_KEY",
+                          "CLOUDFLARE_API_TOKEN")
+
+
+def _remote_embedding_api_key() -> str:
+    for env in EMBEDDING_API_KEY_ENVS:
+        key = sanitize_api_key(os.environ.get(env, ""))
+        if key:
+            return key
+    return ""
 SILICONFLOW_DEFAULT_MODEL = "BAAI/bge-m3"
 SILICONFLOW_DEFAULT_BASE_URL = "https://api.siliconflow.cn/v1"
 SILICONFLOW_DEFAULT_TIMEOUT_S = 10.0
@@ -315,7 +330,7 @@ def siliconflow_embed(texts: list[str],
     cache_key = (model, base_url or "", tuple(texts))
     if cache_key in _SF_CACHE:
         return [list(v) for v in _SF_CACHE[cache_key]]
-    api_key = sanitize_api_key(os.environ.get(SILICONFLOW_API_KEY_ENV, ""))
+    api_key = _remote_embedding_api_key()
     if not api_key or not api_key_header_safe(api_key):
         _SF_LAST.update(ok=False, detail="no usable key")
         return None
@@ -372,18 +387,18 @@ def embedding_status(mode: str = "hash", probe: bool = False) -> dict:
     probe=True 时真探活一次(semantic 首次探活会下载模型缓存,
     siliconflow 会发一次小请求); 默认只报已知状态, 不产生副作用。"""
     mode = (mode or "hash").lower()
-    if mode == "siliconflow":
-        has_key = bool(sanitize_api_key(os.environ.get(SILICONFLOW_API_KEY_ENV, "")))
+    if mode in ("siliconflow", "cloudflare", "remote"):
+        has_key = bool(_remote_embedding_api_key())
         last = dict(_SF_LAST)
-        effective = "siliconflow" if has_key and last.get("ok") is not False \
+        effective = mode if has_key and last.get("ok") is not False \
             else "hash"
         return {"mode": mode, "effective_mode": effective,
                 "key_configured": has_key, "last_probe": last,
                 "fallback": "hash",
-                "hint": "" if effective == "siliconflow" else
-                ("未配置 SILICONFLOW_API_KEY, 实际使用本地哈希"
+                "hint": "" if effective == mode else
+                ("未配置远程嵌入 key(EMBEDDING_API_KEY 等), 实际使用本地哈希"
                  if not has_key else
-                 f"硅基流动上次调用失败({last.get('detail')}), 实际回退本地哈希")}
+                 f"远程嵌入上次调用失败({last.get('detail')}), 实际回退本地哈希")}
     if mode == "semantic":
         installed = semantic_installed()
         probe_result = semantic_probe() if probe else None

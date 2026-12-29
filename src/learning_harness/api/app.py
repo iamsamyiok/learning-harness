@@ -368,7 +368,10 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         d["preview_full_width"] = cfg.preview_full_width
         d["workspace_effective"] = cfg.resolved_workspace()
         d["has_api_key"] = bool(ex and ex.resolved_api_key)
-        d["has_embedding_api_key"] = bool(os.environ.get("SILICONFLOW_API_KEY"))
+        d["has_embedding_api_key"] = any(
+            os.environ.get(e) for e in ("EMBEDDING_API_KEY",
+                                        "SILICONFLOW_API_KEY",
+                                        "CLOUDFLARE_API_TOKEN"))
         from ..tools.web import web_channels
         d["web_channels"] = web_channels()
         d["presets"] = {k: {"label": v["label"], "base_url": v["base_url"],
@@ -436,7 +439,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
             proxy=preset.get("proxy", ex.proxy if ex else "auto"), thinking=thinking)
         cfg.providers = [p for p in cfg.providers if p.role != "executor"] + [provider]
         if body.memory_embedding:
-            if body.memory_embedding not in ("hash", "semantic", "siliconflow", "off"):
+            if body.memory_embedding not in ("hash", "semantic", "siliconflow",
+                                             "cloudflare", "remote", "off"):
                 raise HTTPException(400, "记东西的方式选得不对")
             cfg.memory_embedding = body.memory_embedding
         if body.memory_embedding_model:

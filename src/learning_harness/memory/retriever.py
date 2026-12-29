@@ -447,7 +447,8 @@ class Retriever:
         # 可选 embedding 信号 {item_id: 0~1}; 无显式分数时用本地哈希向量
         self.embedding_scores = embedding_scores or {}
         self.embedding_mode = (embedding_mode if embedding_mode in
-                               ("hash", "semantic", "siliconflow", "off") else "off")
+                               ("hash", "semantic", "siliconflow",
+                                "cloudflare", "remote", "off") else "off")
         # siliconflow 远程嵌入参数(模型/base_url/超时可改; key 只读环境变量
         # SILICONFLOW_API_KEY, 不经此对象传递、不落日志)
         self.embedding_model = embedding_model or "BAAI/bge-m3"
@@ -655,7 +656,8 @@ class Retriever:
             docs = [f"{c.get('title','')} {(c.get('content') or {}).get('content','')}"
                     for c in candidates]
             emb_scores = dict(self.embedding_scores)
-            if self.embedding_mode in ("hash", "semantic", "siliconflow") and candidates:
+            if self.embedding_mode in ("hash", "semantic", "siliconflow",
+                                       "cloudflare", "remote") and candidates:
                 # 规模保护: 只对初筛 top-50 算向量信号, 其余为 0(千级记忆时
                 # 全量哈希曾占检索耗时大头; top-k 注入不受影响)。semantic/
                 # siliconflow 不可用时各自回退哈希信号, 检索不崩。
@@ -666,7 +668,8 @@ class Retriever:
                 if self.embedding_mode == "semantic":
                     from .embedding import semantic_scores
                     emb = semantic_scores(goal_text, picked)
-                elif self.embedding_mode == "siliconflow":
+                elif self.embedding_mode in ("siliconflow", "cloudflare",
+                                             "remote"):
                     from .embedding import siliconflow_scores
                     emb = siliconflow_scores(
                         goal_text, picked, model=self.embedding_model,
