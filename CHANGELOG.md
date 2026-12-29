@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.20.0] - 2026-12-29
+
+### Added
+- Free semantic embedding via Cloudflare Workers AI: new `memory_embedding="cloudflare"` mode (generic alias `"remote"`) reusing the OpenAI-compatible remote channel. Set `memory_embedding_base_url="https://api.cloudflare.com/client/v4/accounts/<account_id>/ai/v1"`, `memory_embedding_model="@cf/baai/bge-m3"`, and put the Workers AI token in `CLOUDFLARE_API_TOKEN` (or `EMBEDDING_API_KEY`). Measured 2026-12-29 on 20 fixed Chinese paraphrase queries: Recall@1 19/20, Recall@3 20/20, versus 12/20 and 17/20 for the local hash fallback. Cloudflare's free allocation (10,000 Neurons/day, roughly 9.3M bge-m3 embedding tokens/day) needs no card; overage fails instead of billing. No key or a failed call still falls back to the local hash signal, retrieval never crashes. Remote key lookup now accepts `EMBEDDING_API_KEY`, `SILICONFLOW_API_KEY`, or `CLOUDFLARE_API_TOKEN`.
+
+### Changed
+- README first screen (English and Chinese): value line, install/start commands, and the measured convention-transfer result (`0/60 -> 53/60`, second model `0/60 -> 24/60`, with evidence boundaries) now come before theory. Chinese README gains the PyPI install path.
+
 ## [0.19.0] - 2026-12-23
 
 ### Added

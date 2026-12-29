@@ -59,7 +59,8 @@ class LearningHarness:
             raise LearningHarnessError("min_relevance 必须在 0~1 之间")
         if int(top_k) < 1:
             raise LearningHarnessError("top_k 必须 >= 1")
-        if embedding_mode not in ("hash", "semantic", "siliconflow", "off"):
+        if embedding_mode not in ("hash", "semantic", "siliconflow",
+                                  "cloudflare", "remote", "off"):
             raise LearningHarnessError(
                 "embedding_mode 必须是 'hash'、'semantic'、'siliconflow' 或 'off'")
         os.makedirs(data_dir, exist_ok=True)

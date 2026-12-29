@@ -9,7 +9,21 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange)](CHANGELOG.md)
 
-> **An agent harness where learning is governed by an automatic contract, not a human approval queue.**
+> **A local agent that really does work and learns from it** — contract-governed memory admission, promotion and rollback, with measured, not claimed, learning.
+
+## Install and start
+
+```bash
+python -m pip install learning-harness
+learning-harness setup
+learning-harness serve
+```
+
+`setup` runs once (free OpenAI-compatible models work); `serve` opens the local web UI at `http://127.0.0.1:8765`. Windows without Python: download the zip from the [latest release](https://github.com/iamsamyiok/learning-harness/releases/latest).
+
+**Measured, with limits:** in a preregistered convention-transfer test, teaching the agent an arbitrary project convention moved deepseek-v4-flash from **0/60 without memory to 53/60 with memory**; a second model replicated the direction (Hy4-flash 0/60 → 24/60). This is preliminary evidence for learning project conventions — not for general reasoning improvement. See the [learning report card](docs/learning-report-card.md).
+
+## How learning is governed
 
 `learning-harness` runs tasks with an LLM, checks the result **deterministically** instead of trusting the model's "done", reflects on what happened, and puts every learning candidate through an **automatic learning contract**: candidates from deterministically verified runs, with real evidence refs, a specific scope and low risk, are published automatically as **trial memories** (injection cap + TTL); everything else is auto-rejected with a machine-readable reason code. Trial memories that keep helping are promoted automatically; regressions roll them back automatically. No human approval queue. And when you ask "is it actually learning?", it answers with a measurement — or says it can't tell.
 
@@ -17,7 +31,6 @@
 - Works with any OpenAI-compatible Chat Completions endpoint, **including free tiers** (presets for ModelScope and OpenRouter).
 - Plain chat completions only — no native tool-calling required.
 - Your API key never appears in config files, logs or exports (covered by tests).
-- **Measured, with limits:** convention transfer is *preliminarily effective on two models* (Hy4-flash 0/60 → 24/60; deepseek-v4-flash 0/60 → 53/60). That is evidence for learning arbitrary project conventions, not for general reasoning improvement — see the [learning report card](docs/learning-report-card.md).
 
 ## Why it exists
 
@@ -366,7 +379,7 @@ Add a numbered suffix (`file_exists_2`) to use a kind more than once. All checks
 | `context_limit_tokens` | 32000 | Old tool results are trimmed first; system prompt and goal never are |
 | `disabled_tools` | `[]` | Remove tools from the agent entirely |
 | `language` | `zh` | Core CLI/UI language: `zh` or `en` |
-| `memory_embedding` | `hash` | Retrieval embedding signal: `hash` = local deterministic hash vector (default); `semantic` = optional local neural embedding (`pip install learning-harness[semantic]`); `siliconflow` = SiliconFlow remote semantic embedding (default model `BAAI/bge-m3` via `https://api.siliconflow.cn/v1/embeddings`, key read only from the `SILICONFLOW_API_KEY` environment variable — never stored in config or logs); `semantic`/`siliconflow` fall back to the hash signal when unavailable (no key, timeout, API error), so retrieval never crashes; `off` disables it |
+| `memory_embedding` | `hash` | Retrieval embedding signal: `hash` = local deterministic hash vector (default); `semantic` = optional local neural embedding (`pip install learning-harness[semantic]`); `siliconflow` = SiliconFlow remote semantic embedding (default model `BAAI/bge-m3`); `cloudflare` = free Cloudflare Workers AI embedding (set base URL to `https://api.cloudflare.com/client/v4/accounts/<account_id>/ai/v1`, model `@cf/baai/bge-m3`, token in `CLOUDFLARE_API_TOKEN`; 10,000 free Neurons/day, no card); remote keys are read only from environment variables (`EMBEDDING_API_KEY`/`SILICONFLOW_API_KEY`/`CLOUDFLARE_API_TOKEN`) — never stored in config or logs; `semantic`/remote modes fall back to the hash signal when unavailable (no key, timeout, API error), so retrieval never crashes; `off` disables it |
 | `memory_embedding_model` / `memory_embedding_base_url` / `memory_embedding_timeout_s` | `BAAI/bge-m3` / `https://api.siliconflow.cn/v1` / `10` | SiliconFlow embedding model, base URL (write up to `/v1`, or the full `/v1/embeddings`), and request timeout in seconds (timeout falls back to hash) |
 | `core_memory_budget_chars` | 1000 | Resident core-memory block budget (active memories with `scope.core` only) |
 

@@ -3,11 +3,27 @@
 [English](README.md) · **简体中文**
 
 [![CI](https://github.com/iamsamyiok/learning-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/iamsamyiok/learning-harness/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/learning-harness)](https://pypi.org/project/learning-harness/)
+[![PyPI - Downloads](https://img.shields.io/pypi/dm/learning-harness)](https://pypi.org/project/learning-harness/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange)](CHANGELOG.md)
 
-> **一个「学习受自动合同约束、无需人工审批」的 Agent 运行框架。**
+> **一个真干活、并从工作中学习的本地 Agent**——记忆准入、晋级与回滚受合同约束，学习效果实测、不靠宣称。
+
+## 安装与启动
+
+```bash
+python -m pip install learning-harness
+learning-harness setup
+learning-harness serve
+```
+
+`setup` 只需一次（免费的 OpenAI 兼容模型可用）；`serve` 自动打开本地网页 `http://127.0.0.1:8765`。Windows 无 Python：从[最新 Release](https://github.com/iamsamyiok/learning-harness/releases/latest)下载免安装 zip。
+
+**有实测、有限定：**预注册的惯例迁移测试中，教 Agent 一条任意项目惯例后，deepseek-v4-flash 从**无记忆 0/60 升到有记忆 53/60**；第二个模型方向复现（Hy4-flash 0/60 → 24/60）。这是「学会项目惯例」的初步证据，不证明通用推理提升。见[学习报告卡](docs/learning-report-card.md)。
+
+## 学习如何受合同约束
 
 `learning-harness` 用大模型执行任务，但**不采信模型自己说的「完成了」**，而是用确定性规则去验收；任务结束后它会反思并提出**学习候选**，每条候选都经过**自动学习合同**判定：来源运行通过确定性验收、证据引用真实、适用范围具体且内容低风险的，自动发布为**试用记忆**（有注入上限与有效期）；其余自动拒绝并给出机器可读的原因码。试用记忆持续带来已验证成功就自动晋级，出现回归就自动回滚——**没有人工审批队列**。当你问「它到底有没有学到东西？」，它用测量来回答，或者老实说「测不出来」。
 
@@ -15,7 +31,6 @@
 - 支持任何 OpenAI 兼容的 Chat Completions 接口，**包括免费额度**（内置魔搭 ModelScope 与 OpenRouter 两个预置）。
 - 只用普通对话接口——不要求模型支持原生工具调用（function calling）。
 - 你的 API Key 绝不出现在配置文件、日志、导出物里（有测试保证）。
-- **有实测、有限定：**惯例迁移在两个模型上*初步有效*（Hy4-flash 0/60 → 24/60；deepseek-v4-flash 0/60 → 53/60）。这证明的是「学会任意项目惯例」，不证明通用推理提升——见[学习报告卡](docs/learning-report-card.md)。
 
 ## 为什么做这个
 
@@ -84,7 +99,13 @@ learning-harness exam from-run <run_id>  # 失败运行一键转考题; 下一�
 
 **Windows 免安装版（不需要 Python）。** 在 [最新 Release](https://github.com/iamsamyiok/learning-harness/releases/latest) 下载 `learning-harness-…-win-x64.zip`，解压后双击 `1-配置向导.bat` 完成配置。跑任务时在该文件夹打开终端，把下文示例里的 `learning-harness …` 换成 `.\learning-harness.exe …`。这个可执行文件没有数字签名（Windows 会提示「已保护你的电脑」），每次启动需 1–3 秒；详见[教程](docs/tutorial.zh-CN.md#2-下载并安装)。
 
-**从源码安装（Windows / macOS / Linux，Python 3.11+）。**
+**从 PyPI 安装（推荐，Windows / macOS / Linux，Python 3.11+）。**
+
+```bash
+python -m pip install learning-harness
+```
+
+或从源码安装：
 
 ```bash
 git clone https://github.com/iamsamyiok/learning-harness.git
@@ -351,7 +372,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `contract_promote_verified` / `contract_rollback_regressions` | 3 / 2 | 自动晋级与自动回滚阈值 |
 | `context_limit_tokens` | 32000 | 超限时先裁剪旧的工具结果；系统提示和任务目标永不裁剪 |
 | `disabled_tools` | `[]` | 彻底移除某些工具 |
-| `memory_embedding` | `hash` | 检索嵌入信号：`hash`=本地确定性哈希向量（默认）；`semantic`=可选本地语义模型（`pip install learning-harness[semantic]`）；`siliconflow`=硅基流动远程语义嵌入（默认模型 `BAAI/bge-m3`，接口 `https://api.siliconflow.cn/v1/embeddings`，key 只从环境变量 `SILICONFLOW_API_KEY` 读取，绝不写入 config/日志）；`semantic`/`siliconflow` 不可用（无 key/超时/API 错误）时自动回退哈希信号，检索不崩；`off` 关闭 |
+| `memory_embedding` | `hash` | 检索嵌入信号：`hash`=本地确定性哈希向量（默认）；`semantic`=可选本地语义模型（`pip install learning-harness[semantic]`）；`siliconflow`=硅基流动远程语义嵌入（默认模型 `BAAI/bge-m3`）；`cloudflare`=免费 Cloudflare Workers AI 嵌入（base_url 填 `https://api.cloudflare.com/client/v4/accounts/<account_id>/ai/v1`、模型 `@cf/baai/bge-m3`、Token 放环境变量 `CLOUDFLARE_API_TOKEN`，每天 1 万 Neurons 免费免绑卡）；远程 key 只从环境变量读取（`EMBEDDING_API_KEY`/`SILICONFLOW_API_KEY`/`CLOUDFLARE_API_TOKEN`），绝不写入 config/日志；`semantic`/远程模式不可用（无 key/超时/API 错误）时自动回退哈希信号，检索不崩；`off` 关闭 |
 | `memory_embedding_model` / `memory_embedding_base_url` / `memory_embedding_timeout_s` | `BAAI/bge-m3` / `https://api.siliconflow.cn/v1` / `10` | 硅基流动嵌入的模型、base_url（写到 `/v1` 即可，也可写全 `/v1/embeddings`）与请求超时秒数（超时回退哈希） |
 
 环境变量：`LEARNING_HARNESS_HOME`（数据目录）· `LEARNING_HARNESS_KEYS`（另一个密钥文件）· `LEARNING_HARNESS_DEBUG=1`（未预期错误时显示完整堆栈）· 渠道密钥本身（如 `MODELSCOPE_API_TOKEN`），不想用 `keys.env` 时可直接设置 · `SILICONFLOW_API_KEY`（仅 `memory_embedding: siliconflow` 需要；CLI 也会把 `keys.env` 里的它装入环境变量，绝不写入 `config.json`）。

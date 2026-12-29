@@ -333,9 +333,11 @@ class HarnessConfig(BaseModel):
     @field_validator("memory_embedding")
     @classmethod
     def validate_memory_embedding(cls, value: str) -> str:
-        if value not in ("hash", "semantic", "siliconflow", "off"):
+        if value not in ("hash", "semantic", "siliconflow", "cloudflare",
+                         "remote", "off"):
             raise ValueError(
-                "memory_embedding 必须是 hash | semantic | siliconflow | off")
+                "memory_embedding 必须是 hash | semantic | siliconflow | "
+                "cloudflare | remote | off")
         return value
 
     @field_validator("memory_embedding_model", "memory_embedding_base_url")
