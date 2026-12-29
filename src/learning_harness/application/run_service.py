@@ -104,8 +104,33 @@ class RunRecorder:
         self.h = harness
         self.run_id = run_id
         self.usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        self._started = time.monotonic()
+        self._last_stage = ""
+        self._last_event = self._started
+        # 等待心跳: 阶段行只在事件到达时打, 单次模型调用可沉默
+        # 60-90 秒(非流式渠道), 用户以为卡死。沉默超阈值每 15 秒
+        # 报一次已用时间; 终态/长沉默自动停, daemon 不拖进程退出。
+        if getattr(harness.cfg, "progress_terminal", False):
+            import threading
+            threading.Thread(target=self._heartbeat, daemon=True).start()
+
+    def _heartbeat(self) -> None:
+        import sys as _sys
+        interval = float(getattr(self.h.cfg, "heartbeat_s", 15) or 15)
+        while True:
+            time.sleep(interval)
+            silence = time.monotonic() - self._last_event
+            if silence > 180:      # 任务大概率已结束/进程将退出
+                return
+            if silence >= interval:
+                stage = self._last_stage or "正在处理"
+                _sys.stderr.write(
+                    f"[已用 {int(time.monotonic() - self._started)} 秒] "
+                    f"{stage}…还在进行中, 没有卡住\n")
+                _sys.stderr.flush()
 
     def __call__(self, event_type: str, payload: dict) -> None:
+        self._last_event = time.monotonic()
         payload = dict(payload or {})
         self.h.events.append(self.run_id, event_type, payload)
         if event_type == "model.responded":
@@ -115,10 +140,31 @@ class RunRecorder:
                 if isinstance(_v, int):
                     self.usage_total[_k] += _v
         # A2(2026-12-13): model.delta 直接回显到 stderr(流式体感; --json 下关闭)
-        if event_type == "model.delta" and getattr(self.h.cfg, "stream_terminal", False):
+        # 阶段行与流式解耦(2026-12-29 评测: 非 tty 时 stream 关, 长任务全程
+        # 空白等待; progress_terminal 开则阶段行照打 stderr)。
+        if getattr(self.h.cfg, "stream_terminal", False) or \
+                getattr(self.h.cfg, "progress_terminal", False):
             import sys as _sys
-            _sys.stderr.write(payload.get("text", ""))
-            _sys.stderr.flush()
+            if event_type == "model.delta":
+                if getattr(self.h.cfg, "stream_terminal", False):
+                    from ..terminal import strip_terminal_controls as _stc
+                    _sys.stderr.write(_stc(payload.get("text", "")))
+                    _sys.stderr.flush()
+            else:
+                # CLI 长任务人话阶段行(2026-12-29 评测: 非流式渠道此前
+                # 只有空白等待, 网页有阶段 CLI 没有)。同文案不重复刷。
+                try:
+                    from ..harness.progress import humanize_event
+                    stage = humanize_event(event_type, payload) or {}
+                    text = stage.get("text") or ""
+                    if text and text != self._last_stage:
+                        self._last_stage = text
+                        from ..terminal import strip_terminal_controls as _stc
+                        _sys.stderr.write(
+                            f"\n[已用 {int(time.monotonic() - self._started)} 秒] {_stc(text)}\n")
+                        _sys.stderr.flush()
+                except Exception:
+                    pass
         if event_type in ("tool.execution_failed", "tool.execution_uncertain"):
             # 只记终态人话一行; intended/started/succeeded 不再刷英文行
             # (界面活动流已有人话阶段, 权威事件仍全量进时间线库)
@@ -370,8 +416,22 @@ class Harness:
             emit_ui("phase.retrieving", {})
             if not freeze_memory:
                 self.governance.sweep_trial()  # 过期/耗尽的试用记忆先自动退役
+                # 衰减清扫也要自动跑(2026-12-29 衰减演练: sweep_stale
+                # 此前只有手动 forget --stale 入口, 久未用且无验证的
+                # active 记忆永远不会自动失效, 与「学错能退」承诺不符)
+                try:
+                    self.governance.sweep_stale()
+                except Exception:
+                    pass  # 清扫失败不挡任务, 下轮再扫
+                try:
+                    self.governance.merge_duplicate_actives()
+                except Exception:
+                    pass  # 重复合并失败不挡任务, 下轮再扫
+            # usage 计数延后到模型真应答后(见下方): 检索时就 bump 会让
+            # 限速/断网/鉴权失败的运行也烧试用注入额度, 记忆没被模型
+            # 看见就 trial_exhausted 退役(2026-12-30 Kilo 鉴权失败实测)。
             retrieval = self.retriever.retrieve(goal, task_type, self.strategy["budget_chars"],
-                                                run_id=rid, record_usage=not freeze_memory)
+                                                run_id=rid, record_usage=False)
             recorder("memory.retrieved", {
                 "injected": [i["id"] for i in retrieval["injected"]],
                 "skipped": (retrieval.get("skipped") or [])[:30],
@@ -388,9 +448,6 @@ class Harness:
                                             for i in retrieval["injected"]},
                         exclude_ref_ids={rid})
                     retrieval["graph_expanded"] = found["expanded"]
-                    for item in found["expanded"]:
-                        if item.get("memory_id"):
-                            self.memory.bump_usage(item["memory_id"])
                     if found["expanded"]:
                         recorder("graph.retrieved", {
                             "expanded": [i["memory_id"]
@@ -520,6 +577,13 @@ class Harness:
             else:
                 recorder("run.repair_retry", {"action": "still_failed"})
                 result = {**result, "repair_flag": "REPAIR_FAILED"}
+        if not freeze_memory and result.get("model_calls"):
+            # 模型真应答了才算注入发生: 试用额度/效用统计只记真曝光
+            for item in retrieval.get("injected") or []:
+                self.memory.bump_usage(item["id"])
+            for item in retrieval.get("graph_expanded") or []:
+                if item.get("memory_id"):
+                    self.memory.bump_usage(item["memory_id"])
         return await self._finish(rid, goal, result, acceptance, workspace, retrieval, learn,
                                   recorder, started, path, task_type=task_type or "",
                                   freeze_memory=freeze_memory, retrieval_ms=retrieval_ms,
@@ -579,10 +643,23 @@ class Harness:
             emit_ui("phase.checking", {})
         evaluation = AcceptanceCriteria(acceptance).evaluate(result, workspace)
         evaluation["latency_ms"] = latency
+        if (result["status"] == "error" and evaluation.get("passed")
+                and evaluation.get("checks")):
+            # 终态已确定性验收通过, 只是收尾模型调用失败(限流/空回答):
+            # 任务实际完成, 显示 error 是误导(2026-12-29 实测 calc 修复
+            # 验收过却状态 error)。以终态为准, 错误码保留供诊断。
+            result = {**result, "status": "done",
+                      "reply": (result.get("reply") or
+                                "任务已完成并通过验收(收尾时模型限流, 不影响结果)。")}
         self.evaluations.record(rid, "deterministic", acceptance, evaluation)
         run_status, reason = STATUS_TO_RUN[result["status"]]
         self.runs.set_status(rid, run_status.value, f"{reason}; acceptance={evaluation['outcome']}")
         passed = evaluation["passed"]
+        if result["status"] == "error":
+            # 基础设施/模型无回答导致的失败不是记忆的回归证据
+            # (2026-12-29 实测: 两次模型无回答把无关记忆回滚掉):
+            # 验收照常记录, 但不奖惩被注入记忆。
+            passed = None
         injected_ids = [i["id"] for i in retrieval.get("injected", [])]
         graph_ids = [i["memory_id"] for i in
                      retrieval.get("graph_expanded") or []

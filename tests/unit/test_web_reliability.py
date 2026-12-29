@@ -61,7 +61,7 @@ def test_open_page_timeout_falls_back_to_jina(monkeypatch):
             return _Resp("Title: 新闻页\n\n正文内容在这里, 足够长。" * 3)
         raise httpx.ReadTimeout("timed out")
 
-    monkeypatch.setattr(httpx.Client, "get", fake_get)
+    monkeypatch.setattr(web._CappedClient, "get", fake_get)
     started = time.monotonic()
     out = web.open_page(".", {"url": "https://news.example.com/rss"})
     assert time.monotonic() - started < 5
@@ -70,7 +70,7 @@ def test_open_page_timeout_falls_back_to_jina(monkeypatch):
 
 def test_open_page_all_fail_human_not_raise(monkeypatch):
     import httpx
-    monkeypatch.setattr(httpx.Client, "get",
+    monkeypatch.setattr(web._CappedClient, "get",
                         lambda self, url, **kw: (_ for _ in ()).throw(
                             httpx.ConnectTimeout("slow")))
     out = web.open_page(".", {"url": "https://slow.example.com/"})
@@ -86,7 +86,7 @@ def test_open_page_rss_parsed(monkeypatch):
            "<description>摘要文字</description></item>"
            "<item><title>第二条</title><link>https://a.example/2</link></item>"
            "</channel></rss>")
-    monkeypatch.setattr(httpx.Client, "get",
+    monkeypatch.setattr(web._CappedClient, "get",
                         lambda self, url, **kw: _Resp(rss, ctype="application/rss+xml"))
     out = web.open_page(".", {"url": "https://news.example.com/rss"})
     assert "订阅源" in out and "AI 大新闻" in out
@@ -105,7 +105,7 @@ def test_search_brave_channel(monkeypatch):
         seen["url"] = url
         return _Resp(payload=payload)
 
-    monkeypatch.setattr(httpx.Client, "get", fake_get)
+    monkeypatch.setattr(web._CappedClient, "get", fake_get)
     out = web.search(".", {"query": "brave test unique"})
     assert "provider=brave" in out and "Brave 结果" in out
     assert "api.search.brave.com" in seen["url"]
@@ -116,7 +116,7 @@ def test_search_jina_channel(monkeypatch):
     monkeypatch.setenv("JINA_API_KEY", "jina-test")
     payload = {"data": [{"title": "Jina 结果", "url": "https://j.example/",
                          "description": "正文摘要"}]}
-    monkeypatch.setattr(httpx.Client, "get",
+    monkeypatch.setattr(web._CappedClient, "get",
                         lambda self, url, **kw: _Resp(payload=payload))
     out = web.search(".", {"query": "jina test unique"})
     assert "provider=jina" in out and "https://j.example/" in out
@@ -134,7 +134,7 @@ def test_search_keyed_failure_switches_channel(monkeypatch):
     payload = {"web": {"results": [{"title": "兜底成功", "url": "https://b.example/",
                                     "description": "x"}]}}
     monkeypatch.setattr(httpx.Client, "post", fake_post)
-    monkeypatch.setattr(httpx.Client, "get",
+    monkeypatch.setattr(web._CappedClient, "get",
                         lambda self, url, **kw: _Resp(payload=payload))
     out = web.search(".", {"query": "switch channel unique"})
     assert "provider=brave" in out and "兜底成功" in out
@@ -149,7 +149,7 @@ def test_search_cache_no_repeat_network(monkeypatch):
         calls["n"] += 1
         return _Resp(html)
 
-    monkeypatch.setattr(httpx.Client, "get", fake_get)
+    monkeypatch.setattr(web._CappedClient, "get", fake_get)
     web.search(".", {"query": "cache unique query"})
     web.search(".", {"query": "cache unique query"})
     assert calls["n"] == 1

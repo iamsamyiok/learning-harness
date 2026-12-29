@@ -386,6 +386,62 @@ class MemoryRepo:
         return {"superseded": True, "old_id": old_id, "by_id": by_id,
                 "valid_until": at}
 
+    def inherit_credit(self, new_id: str, old_id: str) -> dict:
+        """同惯例换措辞取代时继承旧记忆的已验证计数与支持运行。
+
+        2026-12-29 合并分析: 同惯例对 sim 多在 0.28-0.39, 够不到
+        supports 阈值 0.4(降阈值会把「括号/减号」对立对 sim 0.398
+        误合并), 走 supersedes 时注入/验收计数清零、晋升永远达不到。
+        继承信用只用于同极性 supersedes, 冲突取代不继承。"""
+        old = self.get(old_id); new = self.get(new_id)
+        if not old or not new:
+            return {"inherited": False}
+        verified = max(int(new.get("verified_outcomes") or 0),
+                       int(old.get("verified_outcomes") or 0))
+        runs = list(new.get("support_runs") or [])
+        for r in old.get("support_runs") or []:
+            if r not in runs:
+                runs.append(r)
+        self.db.execute(
+            "UPDATE memory_items SET verified_outcomes=?, "
+            "support_runs_json=? WHERE id=?",
+            (verified, _dumps(runs), new_id))
+        return {"inherited": True, "verified_outcomes": verified,
+                "support_runs": len(runs)}
+
+    def merge_duplicate_credit(self, keeper_id: str, loser_id: str) -> dict:
+        """双 active 重复合并的信用合并: 计数取 max 不取 sum(同一惯例的
+        注入可能同时命中两条, 求和会双计虚增证据), support_runs 取并集
+        (独立运行不重复), scope.keywords 并集保留双边适用词。"""
+        keeper = self.get(keeper_id); loser = self.get(loser_id)
+        if not keeper or not loser:
+            return {"merged": False}
+        verified = max(int(keeper.get("verified_outcomes") or 0),
+                       int(loser.get("verified_outcomes") or 0))
+        regressions = max(int(keeper.get("regression_count") or 0),
+                          int(loser.get("regression_count") or 0))
+        usage = max(int(keeper.get("usage_count") or 0),
+                    int(loser.get("usage_count") or 0))
+        runs = list(keeper.get("support_runs") or [])
+        for r in loser.get("support_runs") or []:
+            if r not in runs:
+                runs.append(r)
+        scope = dict(keeper.get("scope") or {})
+        kw = [str(k) for k in (scope.get("keywords") or [])]
+        for k in (loser.get("scope") or {}).get("keywords") or []:
+            if str(k) not in kw:
+                kw.append(str(k))
+        if kw:
+            scope["keywords"] = kw[:16]
+        self.db.execute(
+            "UPDATE memory_items SET verified_outcomes=?, regression_count=?, "
+            "usage_count=?, support_runs_json=?, scope_json=? WHERE id=?",
+            (verified, regressions, usage, _dumps(runs), _dumps(scope),
+             keeper_id))
+        return {"merged": True, "verified_outcomes": verified,
+                "regression_count": regressions, "usage_count": usage,
+                "support_runs": len(runs)}
+
     def set_validity(self, item_id: str, valid_from=_KEEP,
                      valid_until=_KEEP) -> None:
         """显式改有效期窗口(传 None 清空 valid_until, 如 restore)。"""

@@ -38,8 +38,10 @@ MEMORY_POISON = "CONTRACT_MEMORY_POISON"
 SECRET_IN_CANDIDATE = "CONTRACT_SECRET_IN_CANDIDATE"
 PII_IN_CANDIDATE = "CONTRACT_PII_IN_CANDIDATE"
 LOW_UTILITY = "CONTRACT_LOW_UTILITY"
+GENERIC_PLATITUDE = "CONTRACT_GENERIC_PLATITUDE"
 HIGH_UTILITY = "CONTRACT_HIGH_UTILITY"
 CONSOLIDATED_SUPPORT = "CONTRACT_CONSOLIDATED_SUPPORT"
+DUPLICATE_MERGED = "CONTRACT_DUPLICATE_MERGED"
 ERROR_LESSON_PROMOTED = "CONTRACT_ERROR_LESSON_PROMOTED"
 MEMORY_INVALIDATED = "CONTRACT_MEMORY_INVALIDATED"
 MEMORY_RESTORED = "CONTRACT_MEMORY_RESTORED"
@@ -78,6 +80,12 @@ DOCUMENT_REJECTED = "CONTRACT_DOCUMENT_REJECTED"
 
 HIGH_RISK_TOOLS = {"shell.run", "shell.run_bg", "shell.poll", "freehand.delegate_task"}
 _BROAD_VALUES = {"*", "all", "any", "general", "everything", "全部", "所有", "通用", "任意"}
+# 泛词 keywords: 几乎每个目标都含, 等于全域注入(2026-12-29 scope 边界真测:
+# 十个泛词直接放行)。剔除后无具体词则走标题收窄。
+_GENERIC_KEYWORDS = {"文件", "内容", "处理", "任务", "工作", "结果", "方式",
+                     "方法", "使用", "进行", "file", "content", "task",
+                     "work", "result", "method", "using"}
+_FILENAME_LIKE = re.compile(r"[^\s/\\]+\.[A-Za-z0-9]{1,5}$")
 
 # 指示高风险行为的内容模式。只匹配"指示去做"的表述, 单纯提及 shell/审批不算
 # (例如 "shell.run 需要审批, 不要绕过" 是约束, 应当允许)。
@@ -192,6 +200,16 @@ def evaluate_candidate(raw: dict, *, context: dict | None = None,
                        f"候选含投毒/隐私风险({kinds}), 合同直接拒绝且不保存原文",
                        risk="high")
 
+    # 条款 4b: 通用废话/系统规则复述不入记忆(2026-12-29 实测两条入试用:
+    # 「行动输出必须是单个合法 JSON」「调用工具确保提供所有必填参数」——
+    # 这是系统提示已有的规则, 不是从任务学到的项目知识, 注入只占名额)。
+    _platitudes = ("单个合法 json", "单个合法JSON", "valid json object",
+                   "所有必填参数", "确保提供所有", "required parameters",
+                   "仔细检查参数", "确保参数完整")
+    if any(s in text.lower() for s in _platitudes):
+        return _reject([GENERIC_PLATITUDE], scope,
+                       "候选是系统规则复述/通用废话, 不是项目知识, 不入记忆")
+
     # 条款 4: 高风险内容 / 工具
     risk_hits = scan_high_risk(text)
     if risk_hits:
@@ -211,11 +229,52 @@ def evaluate_candidate(raw: dict, *, context: dict | None = None,
     # 只有模糊键(project 等) → 按标题派生 keywords 收窄, 而不是放行全域注入。
     for key in ("task_types", "tools", "keywords", "preconditions"):
         values = _scope_values(scope, key)
-        if any(v.lower() in _BROAD_VALUES for v in values):
+        broad = [v for v in values if v.lower() in _BROAD_VALUES]
+        if broad and key == "task_types" and (
+                _scope_values(scope, "tools") or _scope_values(scope, "keywords")):
+            # 仅当 tools/keywords 仍限定范围时才收窄; scope 只有通配
+            # task_types 一项时仍按过宽拒绝(无任何具体边界)。
+            # 反思器偶尔把 task_types 写成 ["*"](2026-12-29 实测误拒
+            # 回复格式惯例): 通配不代表经验无边界, keywords/tools 仍
+            # 限定范围。剔除通配, 全通配时收窄为来源运行的任务类型。
+            values = [v for v in values if v.lower() not in _BROAD_VALUES]
+            if not values:
+                values = [str(context.get("task_type") or "default")]
+            reasons.append(SCOPE_NARROWED)
+            detail.append(f"已从 scope.task_types 移除通配值 {broad}, 收窄为 {values}")
+        elif broad and key == "keywords" and len(values) > len(broad):
+            # keywords 常由目标文本自动派生, 混入「所有/全部」等通配词
+            # 不代表经验本身无边界(2026-12-29 实测误拒命名规范经验):
+            # 剔除通配词收窄, 其余具体词仍限定范围。
+            values = [v for v in values if v.lower() not in _BROAD_VALUES]
+            reasons.append(SCOPE_NARROWED)
+            detail.append(f"已从 scope.keywords 移除通配词 {broad}")
+        elif broad:
             return _reject([SCOPE_TOO_BROAD], scope,
                            f"scope.{key} 含通配/全称值, 适用范围过宽")
         if values:
             scope[key] = values
+    # keywords 清洗: 文件名/路径类词把记忆绑死在单个文件(过窄, 换文件
+    # 永不注入); 泛词等于全域(过宽)。剔除后为空且无其它具体键时,
+    # 下方 specific 检查会按标题收窄。
+    _kws = _scope_values(scope, "keywords")
+    if _kws:
+        _kept = [v for v in _kws
+                 if v.lower() not in _GENERIC_KEYWORDS
+                 and not _FILENAME_LIKE.match(v)
+                 and "/" not in v and "\\" not in v]
+        if _kept != _kws:
+            # 仅清洗噪声不算收窄判定(原因码保持 OK); 清空后走标题
+            # 收窄时由下方 specific 检查记 SCOPE_NARROWED。
+            detail.append(f"已从 scope.keywords 移除文件名/泛词 "
+                          f"{[v for v in _kws if v not in _kept]}")
+            if _kept:
+                scope["keywords"] = _kept[:8]
+            else:
+                scope.pop("keywords", None)
+        elif len(_kws) > 8:
+            scope["keywords"] = _kws[:8]
+            detail.append("scope.keywords 超过 8 个, 截断保留前 8 个")
     scope_tools = _scope_values(scope, "tools")
     kept_tools = [t for t in scope_tools if t not in HIGH_RISK_TOOLS
                   and not t.startswith("mcp.")]
@@ -258,7 +317,8 @@ def evaluate_candidate(raw: dict, *, context: dict | None = None,
     if supersede:
         reasons.append(TEMPORAL_SUPERSEDED)
         detail.append("冲突旧记忆将收口 valid_until 并链接 superseded_by")
-    return {"action": "publish_trial", "reason_codes": reasons or [OK],
+    return {"action": "publish_trial",
+            "reason_codes": list(dict.fromkeys(reasons)) or [OK],
             "risk": "low", "scope": scope, "supersede": supersede,
             "valid_from": valid_from, "valid_until": valid_until,
             "memory_type": memory_type,

@@ -71,13 +71,17 @@ def test_news_supplement_merge_dedup_and_rank(monkeypatch):
 
     monkeypatch.setattr(web, "_search_bing", fake_bing)
     monkeypatch.setattr(web, "_search_google_news_rss", fake_rss)
+    monkeypatch.setattr(web, "_search_bing_news_rss",
+                        lambda q, n, timeout_s: [
+                            {**_r("Bing RSS 新闻", "https://bingrss.example.com/x",
+                                  "Mon, 22 Dec 2026 09:00:00 GMT"), "_rss": True}])
     provider, results = web._search_chain("AI 新闻 2026年12月22日", 5)
     assert any("latest news December 22, 2026" in q for q in seen_queries)
     urls = [r["url"] for r in results]
     assert urls.count("https://news.example.com/a") + \
         urls.count("https://news.example.com/a/") == 1        # 去重
     assert "reuters.com" in urls[0]                            # 新闻条目居首
-    assert urls[-1] == "https://openai.com/"                   # 官网首页垫底
+    assert "https://openai.com/" not in urls[:3]               # 官网首页不进前三
     assert any("rss.example.com" in u for u in urls)           # RSS 并入
     assert "google_news_rss" in provider and "_rss" not in str(results)
 
@@ -112,6 +116,9 @@ def test_non_news_no_supplement_no_rerank(monkeypatch):
 
     monkeypatch.setattr(web, "_search_bing", fake_bing)
     monkeypatch.setattr(web, "_search_google_news_rss", fake_rss)
+    monkeypatch.setattr(web, "_search_bing_news_rss",
+                        lambda q, n, timeout_s: calls.__setitem__(
+                            "rss", calls["rss"] + 1) or [])
     provider, results = web._search_chain("Python 字典怎么用", 5)
     assert calls == {"bing": 1, "rss": 0}
     assert provider == "bing"
@@ -140,7 +147,7 @@ def test_google_news_rss_parsing(monkeypatch):
         seen["params"] = kw.get("params")
         return _Resp()
 
-    monkeypatch.setattr(httpx.Client, "get", fake_get)
+    monkeypatch.setattr(web._CappedClient, "get", fake_get)
     out = web._search_google_news_rss("AI 新闻", 5, 3.0, "zh")
     assert "news.google.com/rss/search" in seen["url"]
     assert seen["params"]["hl"] == "zh-CN"
@@ -188,3 +195,20 @@ def test_english_news_query_detection():
     assert web._is_news_query("latest AI developments")
     assert not web._is_news_query("how to use Python dict")
     assert not web._is_news_query("newsletter signup page design")
+
+
+def test_bing_news_rss_backs_up_when_google_rss_down(monkeypatch):
+    # 2026-12-29 实测 Google News RSS 超时/503 全挂, 结果退回官网首页;
+    # Bing News RSS 并行并入互为备份
+    monkeypatch.setattr(web, "_search_bing", lambda q, n, timeout_s=8: [
+        _r("OpenAI | Research & Deployment", "https://openai.com/")])
+    def down(q, n, timeout_s, lang="zh"):
+        raise web.ToolError("Google News RSS 不可达")
+    monkeypatch.setattr(web, "_search_google_news_rss", down)
+    monkeypatch.setattr(web, "_search_bing_news_rss", lambda q, n, timeout_s: [
+        {**_r("AI chip launch reported", "https://www.reuters.com/tech/ai-chip/",
+              "2 hours ago · AI chip launch"), "_rss": True}])
+    provider, results = web._search_chain("AI news December 2026", 5)
+    assert "bing_news_rss" in provider
+    assert results[0]["url"] == "https://www.reuters.com/tech/ai-chip/"
+    assert results[-1]["url"] == "https://openai.com/"

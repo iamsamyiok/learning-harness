@@ -164,6 +164,11 @@ def humanize_event(event_type: str, payload: dict | None) -> dict | None:
         secs = int((p.get("elapsed_ms") or 0) / 1000)
         return _stage("thinking", f"还在等模型回复, 已等 {secs} 秒(可以点停止)",
                       waiting_for="模型回复")
+    if event_type == "model.retry_wait":
+        wait = int(p.get("wait_s") or 0)
+        why = "被渠道限速了" if p.get("code") == "MODEL_RATE_LIMIT" else "渠道临时抖动"
+        return _stage("thinking", f"{why}, 等 {wait} 秒自动重试(可以点停止)",
+                      waiting_for="模型回复")
     if event_type == "model.failed":
         return _stage("thinking", "模型这次没回上, 正在处理", waiting_for="模型回复",
                       detail=_clip(p.get("message_safe"), 100))

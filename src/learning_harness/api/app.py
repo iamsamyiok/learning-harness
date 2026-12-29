@@ -12,8 +12,6 @@ import json
 import os
 import threading
 import time
-from typing import Any
-
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
@@ -33,6 +31,57 @@ from ..evaluation.plain_check import infer_task_type, parse_check_text
 from ..providers.openai_compatible_chat import ChatProvider
 
 UI_PATH = os.path.join(os.path.dirname(__file__), "..", "ui", "static", "index.html")
+
+
+class _BodySizeCapMiddleware:
+    """写请求体有界(纯 ASGI, 在解析前拦截): 无上限时超大 JSON 全量载入
+    涨内存, 超长字段还会落盘(实测 30MB api_key 被存进 keys.env)。
+    文档导入给大一点额度; 其余写操作 2MB 足够。"""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http" or scope.get("method") not in (
+                "POST", "PUT", "DELETE", "PATCH"):
+            await self.app(scope, receive, send)
+            return
+        cap = (8 * 1024 * 1024 if scope.get("path") == "/api/documents/import"
+               else 2 * 1024 * 1024)
+        chunks, total = [], 0
+        while True:
+            msg = await receive()
+            if msg["type"] == "http.disconnect":
+                return
+            if msg["type"] != "http.request":
+                continue
+            chunk = msg.get("body", b"")
+            total += len(chunk)
+            if total > cap:
+                body = json.dumps(
+                    {"detail": f"提交内容太大了(上限 {cap // (1024 * 1024)}MB), "
+                               "请拆小一点再试", "code": "BODY_TOO_LARGE"},
+                    ensure_ascii=False).encode("utf-8")
+                await send({"type": "http.response.start", "status": 413,
+                            "headers": [(b"content-type",
+                                         b"application/json; charset=utf-8"),
+                                        (b"content-length",
+                                         str(len(body)).encode())]})
+                await send({"type": "http.response.body", "body": body})
+                return
+            chunks.append(chunk)
+            if not msg.get("more_body"):
+                break
+        replayed = False
+
+        async def _receive():
+            nonlocal replayed
+            if not replayed:
+                replayed = True
+                return {"type": "http.request", "body": b"".join(chunks),
+                        "more_body": False}
+            return await receive()
+        await self.app(scope, _receive, send)
 
 
 class RunIn(BaseModel):
@@ -277,6 +326,7 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
     if os.environ.get("LEARNING_HARNESS_NO_SCHEDULER") != "1":
         threading.Thread(target=_scheduler_loop, daemon=True).start()
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
+    app.add_middleware(_BodySizeCapMiddleware)
 
     @app.middleware("http")
     async def same_origin_writes(request: Request, call_next):
@@ -375,30 +425,122 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         from ..tools.web import web_channels
         d["web_channels"] = web_channels()
         d["presets"] = {k: {"label": v["label"], "base_url": v["base_url"],
-                            "model_name": v["model_name"], "key_hint": v.get("key_hint", "")}
+                            "model_name": v["model_name"], "key_hint": v.get("key_hint", ""),
+                            "thinking": v.get("thinking", "auto")}
                         for k, v in PRESETS.items()}
         return d
 
     @app.post("/api/settings")
     def save_settings(body: SettingsIn):
         """网页里直接配置, 不用回黑窗口。Key 只进 keys.env, 不回显。"""
-        # 只改自动检查开关时不要求模型配置齐全
-        if ((body.auto_check_update is not None
-                or body.dreaming_enabled is not None
-                or body.preview_full_width is not None)
-                and not body.preset and not body.base_url
-                and not body.model_name and not body.api_key):
+        def apply_common():
+            """与模型无关的设置: 校验+应用。部分保存与完整保存共用,
+            避免两条路径校验不一致(实测: 只选工作文件夹曾被误报
+            「请填写模型接口地址」, 根目录 / 曾被接受为工作区,
+            javascript: 嵌入地址与 10 万字模型名曾原样落盘)。"""
+            if body.memory_embedding:
+                if body.memory_embedding not in ("hash", "semantic", "siliconflow",
+                                                 "cloudflare", "remote", "off"):
+                    raise HTTPException(400, "记东西的方式选得不对")
+                pass  # 校验阶段不落内存, 全部通过后统一应用(见下)
+            if body.memory_embedding_model:
+                model = body.memory_embedding_model.strip()
+                if len(model) > 200:
+                    raise HTTPException(400, "嵌入模型名太长了, 检查一下是不是粘错了")
+            if body.memory_embedding_base_url:
+                url = body.memory_embedding_base_url.strip().rstrip("/")
+                if not url.startswith(("http://", "https://")) or len(url) > 500:
+                    raise HTTPException(400, "嵌入接口地址要以 http:// 或 https:// 开头")
+            if body.language:
+                lang = body.language.strip().lower()
+                if not lang.startswith(("zh", "en")):
+                    raise HTTPException(400, "语言只能选中文或 English")
             if body.auto_check_update is not None:
                 cfg.auto_check_update = bool(body.auto_check_update)
             if body.dreaming_enabled is not None:
                 cfg.dreaming_enabled = bool(body.dreaming_enabled)
             if body.preview_full_width is not None:
                 cfg.preview_full_width = bool(body.preview_full_width)
-            cfg.save(cfg.source_path)
-            return {"saved": True, "auto_check_update": cfg.auto_check_update,
+            # 全部校验通过后统一应用, 任一字段非法不污染内存配置
+            if body.memory_embedding:
+                cfg.memory_embedding = body.memory_embedding
+            if body.memory_embedding_model:
+                cfg.memory_embedding_model = body.memory_embedding_model.strip()
+            if body.memory_embedding_base_url:
+                cfg.memory_embedding_base_url = \
+                    body.memory_embedding_base_url.strip().rstrip("/")
+            if body.language:
+                cfg.language = ("en" if body.language.strip().lower().startswith("en")
+                                else "zh")
+            if body.workspace_root:
+                root = os.path.expanduser(body.workspace_root.strip())
+                # 根目录当工作区 = 整个文件系统都在信任区内, 边界失效
+                if os.path.dirname(root.rstrip("/\\")) == root.rstrip("/\\") or root in ("/", "\\"):
+                    raise HTTPException(400, "不能把整个磁盘根目录当工作文件夹, "
+                                             "选一个专门干活的文件夹")
+                if os.path.exists(root) and not os.path.isdir(root):
+                    raise HTTPException(400, "这个路径是个文件, 不是文件夹, 换一个文件夹路径")
+                try:
+                    os.makedirs(root, exist_ok=True)
+                except OSError as exc:
+                    raise HTTPException(
+                        400, "这个文件夹建不了, 换一个你能正常使用的文件夹") from exc
+                cfg.workspace_root = root
+            for _field, _env in (("tavily_api_key", "TAVILY_API_KEY"),
+                                 ("exa_api_key", "EXA_API_KEY"),
+                                 ("brave_api_key", "BRAVE_API_KEY"),
+                                 ("jina_api_key", "JINA_API_KEY"),
+                                 ("embedding_api_key", "SILICONFLOW_API_KEY")):
+                _val = getattr(body, _field)
+                if _val:
+                    _k = sanitize_api_key(_val)
+                    if not api_key_header_safe(_k):
+                        raise HTTPException(400, "Key 里有奇怪字符, 请只粘贴纯 Key 本体")
+                    write_key_env(_env, _k)
+
+        def finish(model_name="", base_url="", thinking="auto", has_key=False):
+            try:
+                cfg.save(cfg.source_path)
+            except OSError as exc:
+                log_event("config", "ERROR", f"保存设置失败: {exc}", code="CONFIG_SAVE")
+                raise HTTPException(500, "设置没保存上, 原因记到日志里了") from exc
+            log_event("config", "INFO", "网页设置已保存",
+                      context={"model": model_name} if model_name else {})
+            r = getattr(h, "retriever", None)
+            if r is not None:
+                for attr, val in (("embedding_mode", cfg.memory_embedding),
+                                  ("embedding_model", cfg.memory_embedding_model),
+                                  ("embedding_base_url", cfg.memory_embedding_base_url)):
+                    if hasattr(r, attr):
+                        setattr(r, attr, val)
+            return {"saved": True, "workspace_effective": cfg.resolved_workspace(),
+                    "model_name": model_name, "base_url": base_url,
+                    "thinking": thinking, "memory_embedding": cfg.memory_embedding,
+                    "has_api_key": has_key,
+                    "auto_check_update": cfg.auto_check_update,
                     "dreaming_enabled": cfg.dreaming_enabled,
                     "preview_full_width": cfg.preview_full_width,
                     "version": __version__}
+
+        provider_fields = (body.preset or body.base_url or body.model_name
+                           or body.api_key or body.thinking)
+        common_fields = (body.workspace_root or body.language
+                         or body.memory_embedding or body.memory_embedding_model
+                         or body.memory_embedding_base_url
+                         or body.auto_check_update is not None
+                         or body.dreaming_enabled is not None
+                         or body.preview_full_width is not None
+                         or body.tavily_api_key or body.exa_api_key
+                         or body.brave_api_key or body.jina_api_key
+                         or body.embedding_api_key)
+        # 只改与模型无关的设置时不要求模型配置齐全(首次配置先选
+        # 工作文件夹/语言是正常顺序, 不该被模型表单挡住)
+        if common_fields and not provider_fields:
+            apply_common()
+            ex = cfg.executor()
+            return finish(ex.model_name if ex else "", ex.base_url if ex else "",
+                          ex.thinking if ex else "auto",
+                          bool(ex and ex.resolved_api_key))
         preset = PRESETS.get(body.preset or "", {})
         ex = cfg.executor()
         base_url = (body.base_url or preset.get("base_url")
@@ -407,9 +549,11 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                       or (ex.model_name if ex else "")).strip()
         if not base_url or not model_name:
             raise HTTPException(400, "请填写模型接口地址和模型名")
-        if not base_url.startswith(("http://", "https://")):
+        if not base_url.startswith(("http://", "https://")) or len(base_url) > 500:
             raise HTTPException(400, "模型接口地址要以 http:// 或 https:// 开头")
-        thinking = body.thinking or (ex.thinking if ex else preset.get("thinking", "auto"))
+        if len(model_name) > 200:
+            raise HTTPException(400, "模型名太长了, 检查一下是不是粘错了")
+        thinking = body.thinking or preset.get("thinking") or (ex.thinking if ex else "auto")
         if thinking not in ("auto", "disabled", "enabled"):
             raise HTTPException(400, "思考模式只能选: 自动 / 关闭 / 开启")
         key_env = preset.get("key_env") or (ex.api_key_env if ex else "") or "LLM_API_KEY"
@@ -418,69 +562,15 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
             if not api_key_header_safe(key):
                 raise HTTPException(400, "Key 里有奇怪字符, 请只粘贴纯英文数字的 Key 本体")
             write_key_env(key_env, key)
-        for _field, _env in (("tavily_api_key", "TAVILY_API_KEY"),
-                             ("exa_api_key", "EXA_API_KEY"),
-                             ("brave_api_key", "BRAVE_API_KEY"),
-                             ("jina_api_key", "JINA_API_KEY")):
-            _val = getattr(body, _field)
-            if _val:
-                _k = sanitize_api_key(_val)
-                if not api_key_header_safe(_k):
-                    raise HTTPException(400, "联网搜索 Key 里有奇怪字符, 请只粘贴纯 Key 本体")
-                write_key_env(_env, _k)
-        if body.embedding_api_key:
-            ekey = sanitize_api_key(body.embedding_api_key)
-            if not api_key_header_safe(ekey):
-                raise HTTPException(400, "嵌入 Key 里有奇怪字符, 请只粘贴纯 Key 本体")
-            write_key_env("SILICONFLOW_API_KEY", ekey)
         provider = ProviderConfig(
             id=body.preset or (ex.id if ex else "custom"), role="executor",
             base_url=base_url, model_name=model_name, api_key_env=key_env,
-            proxy=preset.get("proxy", ex.proxy if ex else "auto"), thinking=thinking)
+            proxy=preset.get("proxy", ex.proxy if ex else "auto"), thinking=thinking,
+            max_tokens=int(preset.get("max_tokens", ex.max_tokens if ex else 2048)))
+        apply_common()  # 先校验公共字段, 失败时不污染内存中的 provider
         cfg.providers = [p for p in cfg.providers if p.role != "executor"] + [provider]
-        if body.memory_embedding:
-            if body.memory_embedding not in ("hash", "semantic", "siliconflow",
-                                             "cloudflare", "remote", "off"):
-                raise HTTPException(400, "记东西的方式选得不对")
-            cfg.memory_embedding = body.memory_embedding
-        if body.memory_embedding_model:
-            cfg.memory_embedding_model = body.memory_embedding_model.strip()
-        if body.memory_embedding_base_url:
-            cfg.memory_embedding_base_url = body.memory_embedding_base_url.strip().rstrip("/")
-        if body.language:
-            cfg.language = "en" if body.language.startswith("en") else "zh"
-        if body.auto_check_update is not None:
-            cfg.auto_check_update = bool(body.auto_check_update)
-        if body.dreaming_enabled is not None:
-            cfg.dreaming_enabled = bool(body.dreaming_enabled)
-        if body.preview_full_width is not None:
-            cfg.preview_full_width = bool(body.preview_full_width)
-        if body.workspace_root:
-            cfg.workspace_root = body.workspace_root.strip()
-            try:
-                os.makedirs(cfg.workspace_root, exist_ok=True)
-            except OSError as exc:
-                raise HTTPException(
-                    400, f"这个文件夹建不了, 换一个试试({exc.strerror or exc})") from exc
-        try:
-            cfg.save(cfg.source_path)
-        except OSError as exc:
-            log_event("config", "ERROR", f"保存设置失败: {exc}", code="CONFIG_SAVE")
-            raise HTTPException(500, "设置没保存上, 原因记到日志里了") from exc
-        log_event("config", "INFO", "网页设置已保存",
-                  context={"model": model_name})
-        # 让正在运行的服务立刻生效(检索器嵌入设置同步)
-        r = getattr(h, "retriever", None)
-        if r is not None:
-            for attr, val in (("embedding_mode", cfg.memory_embedding),
-                              ("embedding_model", cfg.memory_embedding_model),
-                              ("embedding_base_url", cfg.memory_embedding_base_url)):
-                if hasattr(r, attr):
-                    setattr(r, attr, val)
-        return {"saved": True, "workspace_effective": cfg.resolved_workspace(),
-                "model_name": model_name, "base_url": provider.base_url,
-                "thinking": thinking, "memory_embedding": cfg.memory_embedding,
-                "has_api_key": bool(provider.resolved_api_key)}
+        return finish(model_name, provider.base_url, thinking,
+                      bool(provider.resolved_api_key))
 
     # ── 版本更新(0.15.1): 界面检查/一键更新, 只走 PyPI 官方源 ──
     _update_cache: dict = {}
@@ -1002,6 +1092,7 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         return runs
 
     _seen_requests: dict[str, dict] = {}
+    _inflight_requests: set[str] = set()
     _seen_lock = threading.Lock()
 
     @app.post("/api/runs")
@@ -1015,53 +1106,64 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         if req_id:
             with _seen_lock:
                 cached = _seen_requests.get(req_id)
+                if cached is None and req_id in _inflight_requests:
+                    # 并发重复提交: 先到者还没跑完, 后到者不能再执行一遍
+                    # (副作用不可重放), 明确告知正在做。
+                    raise HTTPException(409, "这个任务正在做, 不用重复提交")
+                if cached is None:
+                    _inflight_requests.add(req_id)
             if cached is not None:
                 return {**cached, "duplicate": True}
-        workspace = body.workspace
-        if workspace:
-            # Web API 不得把授权工作区扩大到配置之外(CSRF/误操作防线);
-            # CLI 的 --workspace 是本机用户显式选择, 不受此限。
-            from pathlib import Path
-            root = Path(cfg.resolved_workspace()).resolve()
-            target = Path(workspace).resolve()
-            if target != root and root not in target.parents:
-                raise HTTPException(400, "只能在设置里定的文件夹里干活")
-            workspace = str(target)
-        # 人话检查标准 → 确定性验收; 判不了的如实带回界面, 不伪造通过
-        parsed = parse_check_text(body.check_text, goal=goal)
-        acceptance = {**(body.acceptance or {}), **parsed["acceptance"]}
-        task_type = body.task_type or infer_task_type(goal)
-        log_event("ui", "INFO", "收到新任务", context={
-            "goal_chars": len(goal), "task_type": task_type,
-            "checks": len(acceptance),
-            "undecidable": len(parsed["undecidable"])})
         try:
-            out = asyncio.run(h.execute(goal, acceptance, task_type,
-                                        use_memory=body.use_memory, learn=body.learn,
-                                        workspace=workspace))
-        except Exception as exc:
-            log_event("model", "ERROR", f"任务执行出错: {type(exc).__name__}: {exc}",
-                      code="RUN_FAILED")
-            raise HTTPException(
-                502, "这次没做成, 原因已经记到日志里。可以点重试; "
-                     "一直不行就打开「日志」页发给 Muse 排查。") from exc
-        out = {**out, "check_understood": parsed["understood"],
-               "check_undecidable": parsed["undecidable"],
-               "check_state": parsed.get("state", ""),
-               "check_hint": parsed.get("hint", ""),
-               "task_type": task_type}
-        stage = "acceptance" if acceptance else "system"
-        log_event(stage, "INFO" if out.get("passed") is not False else "WARN",
-                  f"任务完成 status={out.get('status')} passed={out.get('passed')}",
-                  code="" if out.get("passed") is not False else "CHECK_FAILED",
-                  context={"run_id": out.get("run_id", "")})
-        out = _public_out(out)
-        if req_id:
-            with _seen_lock:
-                if len(_seen_requests) > 200:
-                    _seen_requests.clear()
-                _seen_requests[req_id] = out
-        return out
+            workspace = body.workspace
+            if workspace:
+                # Web API 不得把授权工作区扩大到配置之外(CSRF/误操作防线);
+                # CLI 的 --workspace 是本机用户显式选择, 不受此限。
+                from pathlib import Path
+                root = Path(cfg.resolved_workspace()).resolve()
+                target = Path(workspace).resolve()
+                if target != root and root not in target.parents:
+                    raise HTTPException(400, "只能在设置里定的文件夹里干活")
+                workspace = str(target)
+            # 人话检查标准 → 确定性验收; 判不了的如实带回界面, 不伪造通过
+            parsed = parse_check_text(body.check_text, goal=goal)
+            acceptance = {**(body.acceptance or {}), **parsed["acceptance"]}
+            task_type = body.task_type or infer_task_type(goal)
+            log_event("ui", "INFO", "收到新任务", context={
+                "goal_chars": len(goal), "task_type": task_type,
+                "checks": len(acceptance),
+                "undecidable": len(parsed["undecidable"])})
+            try:
+                out = asyncio.run(h.execute(goal, acceptance, task_type,
+                                            use_memory=body.use_memory, learn=body.learn,
+                                            workspace=workspace))
+            except Exception as exc:
+                log_event("model", "ERROR", f"任务执行出错: {type(exc).__name__}: {exc}",
+                          code="RUN_FAILED")
+                raise HTTPException(
+                    502, "这次没做成, 原因已经记到日志里。可以点重试; "
+                         "一直不行就打开「日志」页发给 Muse 排查。") from exc
+            out = {**out, "check_understood": parsed["understood"],
+                   "check_undecidable": parsed["undecidable"],
+                   "check_state": parsed.get("state", ""),
+                   "check_hint": parsed.get("hint", ""),
+                   "task_type": task_type}
+            stage = "acceptance" if acceptance else "system"
+            log_event(stage, "INFO" if out.get("passed") is not False else "WARN",
+                      f"任务完成 status={out.get('status')} passed={out.get('passed')}",
+                      code="" if out.get("passed") is not False else "CHECK_FAILED",
+                      context={"run_id": out.get("run_id", "")})
+            out = _public_out(out)
+            if req_id:
+                with _seen_lock:
+                    if len(_seen_requests) > 200:
+                        _seen_requests.clear()
+                    _seen_requests[req_id] = out
+            return out
+        finally:
+            if req_id:
+                with _seen_lock:
+                    _inflight_requests.discard(req_id)
 
     @app.get("/api/runs/{rid}")
     def get_run(rid: str):

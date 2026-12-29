@@ -99,17 +99,26 @@ class McpServer:
 
     def handle(self, message: dict) -> dict | None:
         """处理一条 JSON-RPC 消息; 通知(无 id)返回 None。"""
+        # 畸形消息(数组/params 非 dict)不能崩服务循环(2026-12-30 探针:
+        # params=[1,2] 曾 AttributeError 杀掉整个 stdio 服务)
+        if not isinstance(message, dict):
+            return _error(None, -32600, "invalid request: not an object")
         method = str(message.get("method") or "")
         msg_id = message.get("id")
         params = message.get("params") or {}
+        if not isinstance(params, dict):
+            return _error(msg_id, -32602, "invalid params: params must be an object")
         if msg_id is None:  # notification, 如 notifications/initialized
             return None
         try:
             result = self._dispatch(method, params)
         except _MethodNotFound:
             return _error(msg_id, -32601, f"method not found: {method}")
-        except (LearningHarnessError, ValueError, KeyError, TypeError) as e:
+        except (LearningHarnessError, ValueError, KeyError, TypeError,
+                AttributeError) as e:
             return _error(msg_id, -32602, f"invalid params: {e}")
+        except Exception as e:  # 单条请求失败不杀服务, 后续请求照常
+            return _error(msg_id, -32603, f"internal error: {type(e).__name__}")
         return {"jsonrpc": "2.0", "id": msg_id, "result": result}
 
     def _dispatch(self, method: str, params: dict) -> dict:

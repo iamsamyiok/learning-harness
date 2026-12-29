@@ -218,3 +218,99 @@ def test_learn_candidate_does_not_mutate_caller_dict(tmp_path):
         out, = lh.learn_candidate(cand, passed=True, valid_refs={"step_1"},
                                   task_type="file_task")
         assert out["status"] == "monitored"   # 新命名空间独立学习, 不误合并
+
+
+def test_detect_relation_near_duplicate_convention_supersedes():
+    # 2026-12-29 真实记忆库样本: 同惯例反复提案措辞不同, 旧门槛全漏
+    from learning_harness.memory.advanced import detect_relation
+    cand = {"title": "客户回复文件排版惯例", "type": "convention",
+            "content": "当被要求在工作区创建客户回复文件（如 reply*.txt）时，必须严格按照项目惯例排版：第一行为【结论】，第二行为【详情】，不要寒暄。"}
+    existing = {"id": "m1", "title": "客户回复文件的格式惯例",
+                "item_type": "convention",
+                "content": {"content": "所有客户回复文件必须严格遵守项目惯例：第一行写【结论】加一句话结论，第二行写【详情】加具体细节，正文严禁任何寒暄客套话。"}}
+    assert detect_relation(cand, existing)["relation"] in (
+        "supersedes", "supports", "conflicts")
+    # 异主题高标题相似(同含「格式惯例」)不得误合并
+    other = {"id": "m2", "title": "规格文件单位格式惯例",
+             "item_type": "convention",
+             "content": {"content": "在编写规格文件（如 spec1.txt）时，所有单位一律使用英文缩写，且数字与单位之间必须加一个空格（例如：5 kg、2 m）。"}}
+    assert detect_relation(cand, other)["relation"] == "unrelated"
+
+
+def test_conflict_detected_when_user_changes_convention():
+    """2026-12-29 污染审计真实样本: 用户明改惯例, 新旧标题相似度仅
+    0.271, 旧标题门槛让冲突漏检、两条对立记忆并存。"""
+    from learning_harness.memory.advanced import detect_relation
+    old = {"id": "m1", "title": "负金额写成括号形式的项目惯例",
+           "item_type": "convention",
+           "content": {"content": "当用户在任务中指定项目惯例“负金额写成括号形式如 (100)”时，"
+                                  "在生成账目或财务数据文件时（如 txt、csv 等），所有负数金额"
+                                  "必须转换为括号形式（例如将 -100 写为 (100)）。\n"
+                                  "原因: 满足用户明确要求的项目特定排版惯例\n"
+                                  "边界: 仅适用于提及该惯例的账目相关任务"}}
+    cand = {"title": "负金额书写格式惯例", "type": "convention",
+            "content": "以后负金额不要使用括号，必须改回减号形式（例如写为 -200 而不是 (200)）。\n"
+                       "原因: 用户明确要求修改账目负金额的表示方法以提高可读性或统一格式。\n"
+                       "边界: 仅适用于明确要求记录财务账目或负金额的场景。"}
+    rel = detect_relation(cand, old)
+    assert rel["relation"] == "conflicts"
+    assert rel["target_id"] == "m1"
+
+
+def test_contract_rejects_generic_platitude():
+    """2026-12-29 实测入试用的系统规则复述记忆应被合同拒绝。"""
+    from learning_harness.governance.contract import evaluate_candidate
+    for title in ("行动输出必须是单个合法 JSON 对象",
+                  "调用工具时确保提供所有必填参数"):
+        d = evaluate_candidate(
+            {"type": "rule", "title": title, "content": title,
+             "scope": {"keywords": ["工具"]}},
+            context={"passed": True, "outcome": "verified_success"})
+        assert d["action"] == "reject", title
+        assert "CONTRACT_GENERIC_PLATITUDE" in d["reason_codes"]
+    # 真惯例不误杀
+    d = evaluate_candidate(
+        {"type": "convention", "title": "负金额写成括号形式",
+         "content": "负金额必须写成括号形式如 (100)",
+         "scope": {"keywords": ["负金额"]}},
+        context={"passed": True, "outcome": "verified_success"})
+    assert d["action"] == "publish_trial"
+
+
+def test_same_convention_reproposal_is_support_not_supersede():
+    # 2026-12-29 晚晋升真测: 同惯例换措辞再提案被判 supersedes,
+    # 计数清零永远晋升不了; 同极性高相似应合并为支持
+    from learning_harness.memory.advanced import detect_relation
+    cand = {"title": "会议纪要文件第一行必须以【重要】开头",
+            "content": "根据项目惯例，在工作区创建会议纪要文件时，文件的第一行必须是【重要】开头的标题。",
+            "type": "convention"}
+    exist = {"id": "m1", "title": "会议纪要文件格式惯例", "item_type": "convention",
+             "content": {"content": "创建会议纪要文件时，文件第一行必须是标题，且标题行统一以【重要】开头。"}}
+    assert detect_relation(cand, exist)["relation"] == "supports"
+
+
+def test_cross_domain_template_conventions_not_merged():
+    # r71 多记忆真测: 金额 vs 百分比模板句只差主题词, 误合并把金额
+    # 惯例 superseded 停注入。异领域概念互斥 → unrelated。
+    from learning_harness.memory.advanced import detect_relation
+    amount = {"title": "把每行金额按项目惯例写成千分位加两位小数",
+              "content": "把每行金额按项目惯例写成千分位加两位小数",
+              "type": "convention"}
+    pct = {"id": "m2", "title": "把每行占比按项目惯例写成百分比加一位小数",
+           "item_type": "convention",
+           "content": {"content": "把每行占比按项目惯例写成百分比加一位小数"}}
+    assert detect_relation(amount, pct)["relation"] == "unrelated"
+    pct_cand = {"title": pct["title"], "content": pct["content"]["content"],
+                "type": "convention"}
+    amount_exist = {"id": "m1", "title": amount["title"],
+                    "item_type": "convention",
+                    "content": {"content": amount["content"]}}
+    assert detect_relation(pct_cand, amount_exist)["relation"] == "unrelated"
+
+
+def test_goal_negates_star_placeholder_date():
+    from learning_harness.memory.retriever import goal_negates_memory
+    item = {"title": "项目日期输出统一用中文年月日格式",
+            "content": {"content": "日期写成中文年月日"}}
+    assert goal_negates_memory(
+        "日期保持原始格式写入 events.txt，不要写成年*月*日", item)

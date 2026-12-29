@@ -24,7 +24,7 @@ from . import __version__
 from .application.run_service import Harness
 from .core import errors
 from .core.config import (PRESETS, HarnessConfig, ProviderConfig, api_key_header_safe,
-                          config_path, keys_path, load_keys_env, sanitize_api_key, write_key_env)
+                          keys_path, load_keys_env, sanitize_api_key, write_key_env)
 from .core.i18n import resolve_lang, t
 from .evaluation.benchmark import BenchmarkDataset
 from .evaluation.benchmark_runner import BenchmarkAborted, run_experiment
@@ -77,11 +77,29 @@ def _harness(args) -> Harness:
 
 
 def _load_acceptance(args) -> dict:
-    if getattr(args, "acceptance_file", None):
-        return json.load(open(args.acceptance_file, encoding="utf-8"))
-    if getattr(args, "acceptance", None):
-        return json.loads(args.acceptance)
-    return {}
+    # 验收 JSON 写坏是常见手误: 说人话并给正确例子, 不抛英文
+    # JSONDecodeError 给用户(2026-12-29 错误信息审计实测)
+    data = {}
+    try:
+        if getattr(args, "acceptance_file", None):
+            data = json.load(open(args.acceptance_file, encoding="utf-8"))
+        elif getattr(args, "acceptance", None):
+            data = json.loads(args.acceptance)
+    except FileNotFoundError:
+        _fail(f"验收标准文件不存在: {args.acceptance_file}, 检查一下路径")
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        _fail("验收标准不是合法的 JSON, 检查引号和逗号。"
+              '例子: --acceptance \'{"file_contains": {"path": "out.txt", "text": "ok"}}\' '
+              f"(解析位置: 第 {getattr(e, 'lineno', '?')} 行"
+              f"第 {getattr(e, 'colno', '?')} 列)")
+    # 类型先校验: 写错要在跑任务前拦下, 不能等模型跑完几分钟才
+    # 抛 ValueError(2026-12-29 实测 checks 格式白跑 175 秒)
+    from .evaluation.acceptance import AcceptanceCriteria
+    try:
+        AcceptanceCriteria(data)
+    except ValueError as e:
+        _fail(f"验收标准写错了: {e}。例子见 --help 的 --acceptance 说明")
+    return data
 
 
 def _load_skills(directory: str | None) -> list[dict]:
@@ -114,16 +132,15 @@ def cmd_setup(args) -> None:
     if args.preset:
         preset_id = args.preset
     else:
-        print("  1) " + PRESETS["modelscope"]["label"]
-              + " — " + PRESETS["modelscope"].get("thinking_note", ""))
-        print("  2) " + PRESETS["openrouter"]["label"]
-              + " — " + PRESETS["openrouter"].get("thinking_note", ""))
-        print("  3) 自定义 OpenAI 兼容接口(thinking 默认 auto, 可加 --thinking disabled/enabled)")
-        print("  4) " + PRESETS["ark"]["label"]
-              + " — " + PRESETS["ark"].get("thinking_note", ""))
-        choice = input("选择 [1/2/3/4, 回车=1]: ").strip() or "1"
-        preset_id = {"1": "modelscope", "2": "openrouter", "3": "custom",
-                     "4": "ark"}.get(choice, "modelscope")
+        ids = list(PRESETS) + ["custom"]
+        for i, pid in enumerate(ids, 1):
+            if pid == "custom":
+                print(f"  {i}) 自定义 OpenAI 兼容接口(thinking 默认 auto, 可加 --thinking disabled/enabled)")
+            else:
+                print(f"  {i}) " + PRESETS[pid]["label"]
+                      + " — " + PRESETS[pid].get("thinking_note", ""))
+        choice = input(f"选择 [1-{len(ids)}, 回车=1]: ").strip() or "1"
+        preset_id = ids[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(ids) else "modelscope"
 
     if preset_id == "custom":
         base_url = args.base_url or input("Base URL(如 https://api.example.com/v1): ").strip()
@@ -170,7 +187,8 @@ def cmd_setup(args) -> None:
                               model_name=preset["model_name"], api_key_env=preset["key_env"],
                               proxy=preset.get("proxy", "auto"),
                               thinking=getattr(args, "thinking", None)
-                              or preset.get("thinking", "auto"))
+                              or preset.get("thinking", "auto"),
+                              max_tokens=int(preset.get("max_tokens", 2048)))
     cfg.providers = [p for p in cfg.providers if p.id != preset_id] + [provider]
     saved = cfg.save(args.config)
     os.environ[preset["key_env"]] = key
@@ -190,7 +208,11 @@ def cmd_quickstart(args) -> None:
     from .quickstart import quickstart_plan, write_quickstart_pack
     write_dir = args.write or "./lh-quickstart"
     plan = quickstart_plan(write_dir)
-    result = write_quickstart_pack(args.write, force=args.force) if args.write else None
+    # 无参数也直接写出示例包(已存在不覆盖): 名字叫 quickstart 却只打印
+    # 说明、还要再加 --write, 是首跑实测的预期管理卡点。--json 且未给
+    # --write 时保持只读, 供机器读取计划。
+    result = (write_quickstart_pack(write_dir, force=args.force)
+              if args.write or not args.json else None)
     if args.json:
         print(json.dumps({"plan": plan, "written": result},
                          ensure_ascii=False, indent=2))
@@ -208,6 +230,8 @@ def cmd_quickstart(args) -> None:
             print(f"{WARN} 已存在未覆盖 {path}(加 --force 才覆盖)")
     else:
         print("\n示例任务包还没写出: 加 --write ./lh-quickstart 写出验收文件。")
+    if result and result["written"]:
+        print("\n下一步照上面第 4 步的命令跑第一个任务即可。")
 
 
 def cmd_mcp_server(args) -> None:
@@ -277,6 +301,8 @@ def cmd_doctor(args) -> None:
     print(f"  配置文件: {cfg.source_path or '(未找到, 使用默认值 → 先运行 learning-harness setup)'}")
     if loaded:
         print(f"  {OK} 从 keys.env 加载了 {len(loaded)} 个密钥: {', '.join(loaded)}")
+    if cfg.load_warning:
+        print(f"  {WARN} {cfg.load_warning}")
     if not cfg.providers:
         print(f"  {BAD} 没有配置任何模型")
         sys.exit(1)
@@ -335,6 +361,11 @@ def cmd_doctor(args) -> None:
     except Exception as e:
         healthy = False
         print(f"  {BAD} 数据目录不可用: {type(e).__name__}: {e}")
+        if "database" in str(e).lower() or "malformed" in str(e).lower():
+            # 坏库恢复指引(2026-12-30 故障扩样: 此前只报英文错误无出路)
+            print("    记忆库文件可能损坏。恢复办法: 先把数据目录里的 "
+                  "harness.db 改名留底(不要删), 再运行任意命令会自动建新库;"
+                  "有备份时用 learning-harness restore 恢复旧记忆。")
     try:
         from .core.logsys import logs_dir, recent_errors
         print(f"  日志位置: {logs_dir()} (出错时把日志发给 Muse 排查; "
@@ -375,8 +406,16 @@ def _skipped_note(out: dict) -> str:
 
 
 def _print_run(out: dict) -> None:
-    verdict = {True: "verified_success (确定性验收通过)", False: "unverified (验收未通过)",
-               None: "unverified (未提供验收标准 → 仅为模型自述)"}[out["passed"]]
+    # passed=None 有两种含义: 无验收标准, 或 error 状态不奖惩记忆
+    # (2026-12-29 实测: 文件已写对、检查全过却显示「未提供验收标准」)。
+    # 显示以 checks 为准, 不拿 passed 猜。
+    checks = out.get("checks") or []
+    if checks and all(c["passed"] for c in checks):
+        verdict = "verified_success (确定性验收通过)"
+    elif checks:
+        verdict = "unverified (验收未通过)"
+    else:
+        verdict = "unverified (未提供验收标准 → 仅为模型自述)"
     print("\n" + "─" * 56)
     print(f"运行 {out['run_id']} · 状态 {out['status']} · 验收 {verdict}")
     print(f"轮数 {out['turns']} · 工具调用 {out['tool_calls']} · 模型调用 {out['model_calls']} · "
@@ -389,7 +428,8 @@ def _print_run(out: dict) -> None:
     if out.get("error_code"):
         print(f"错误: {out['error_code']}")
     print("─" * 56)
-    print(out["reply"] or out.get("question") or "")
+    from .terminal import strip_terminal_controls
+    print(strip_terminal_controls(out["reply"] or out.get("question") or ""))
     refl = out.get("reflection") or {}
     if refl.get("triggered"):
         props = refl.get("proposals", [])
@@ -415,6 +455,12 @@ def _print_run(out: dict) -> None:
                 print(f"    原因: {why}")
         if refl.get("error"):
             print(f"  反思未完成: {refl['error']}")
+            if not published and not pending:
+                # 首跑实测(0.20.0): 反思超时/空响应/schema 失败时只有上面一行小字,
+                # 陌生人会误以为已经学会。必须明确说没学到+怎么办。
+                print("⚠ 这次没有学到东西: 任务做完了, 但经验总结失败, 没有留下学习记录。")
+                print("  怎么办: 直接重跑同一任务通常就能学到; 若反复失败, 换一个免费渠道"
+                      "(learning-harness setup) 或稍后再试(免费模型限速/超时常见)。")
         if published:
             print("下一步: learning-harness proposals 查看自动决定 · learning-harness memory 查看试用记忆")
         elif pending:
@@ -432,6 +478,8 @@ def cmd_run(args) -> None:
     # A2: 交互终端且非 --json 时, 流式回显模型增量输出
     h.cfg.stream_terminal = bool(getattr(args, "stream", True)) and sys.stderr.isatty() \
         and not getattr(args, "json", False)
+    # 阶段行不要求 tty: 管道/日志里也能看到进展(stderr 不污染 stdout 结果)
+    h.cfg.progress_terminal = not getattr(args, "json", False)
     confirm = _terminal_confirm() if sys.stdin.isatty() else None
     try:
         out = asyncio.run(h.execute(args.goal, _load_acceptance(args), getattr(args, "task_type", None),
@@ -890,7 +938,6 @@ def _prompt_signals(h) -> dict:
 def _prompt_runner(h):
     """配对对照执行器: 同一任务在隔离工作区真实跑一遍(关记忆/关学习,
     只比提示模板本身); 结果交确定性验收判定。"""
-    import tempfile
     import uuid as _uuid
 
     def runner(guidance, task):
@@ -2095,8 +2142,13 @@ def main(argv: list[str] | None = None) -> None:
         if os.environ.get("LEARNING_HARNESS_DEBUG"):
             raise
         _lang_code = resolve_lang(getattr(args, "lang", None))
+        _hint = t('doctor_hint', _lang_code)
+        if "database" in str(e).lower() or "malformed" in str(e).lower():
+            _hint += ("\n  记忆库文件可能损坏: 把数据目录里的 harness.db "
+                      "改名留底(不要删)后重试会自动建新库; 有备份可用 "
+                      "learning-harness restore 恢复。")
         _fail(f"{t('unexpected', _lang_code)}({type(e).__name__}): {e}\n"
-              f"  {t('doctor_hint', _lang_code)}")
+              f"  {_hint}")
 
 
 if __name__ == "__main__":

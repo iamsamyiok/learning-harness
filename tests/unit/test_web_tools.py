@@ -98,7 +98,7 @@ def test_fetch_redirect_revalidated(local_server, monkeypatch):
         calls.append(url)
         return FakeResp()
 
-    monkeypatch.setattr(httpx.Client, "get", fake_get)
+    monkeypatch.setattr(web._CappedClient, "get", fake_get)
     with pytest.raises(ToolError, match="SSRF|非公网"):
         web.fetch(".", {"url": "https://example.com/start"})
     assert len(calls) == 1
@@ -116,7 +116,7 @@ def test_fetch_success_extracts_body(monkeypatch):
         headers = {"content-type": "text/html; charset=utf-8"}
         url = "https://example.com/page"
 
-    monkeypatch.setattr(httpx.Client, "get", lambda self, url, **kw: FakeResp())
+    monkeypatch.setattr(web._CappedClient, "get", lambda self, url, **kw: FakeResp())
     out = web.fetch(".", {"url": "https://example.com/page", "max_chars": 1000})
     assert "HTTP 200" in out and "T1" in out and "hello world" in out
     assert "var x" not in out and ".a{}" not in out
@@ -131,7 +131,7 @@ def test_fetch_truncates(monkeypatch):
         headers = {"content-type": "text/plain"}
         url = "https://example.com/big"
 
-    monkeypatch.setattr(httpx.Client, "get", lambda self, url, **kw: FakeResp())
+    monkeypatch.setattr(web._CappedClient, "get", lambda self, url, **kw: FakeResp())
     out = web.fetch(".", {"url": "https://example.com/big", "max_chars": 100})
     assert "已截断" in out
 
@@ -174,7 +174,7 @@ def test_search_falls_back_to_ddg_when_no_key(monkeypatch):
             pass
 
     monkeypatch.setattr(httpx.Client, "post", lambda self, url, **kw: FakeResp())
-    monkeypatch.setattr(httpx.Client, "get",
+    monkeypatch.setattr(web._CappedClient, "get",
                         lambda self, url, **kw: (_ for _ in ()).throw(IOError("bing down")))
     out = web.search(".", {"query": "test"})
     assert "provider=duckduckgo" in out and "Result One" in out
@@ -200,7 +200,7 @@ def test_search_provider_error_falls_back(monkeypatch):
                               "raise_for_status": lambda s: None})()
 
     monkeypatch.setattr(httpx.Client, "post", post)
-    monkeypatch.setattr(httpx.Client, "get",
+    monkeypatch.setattr(web._CappedClient, "get",
                         lambda self, url, **kw: (_ for _ in ()).throw(IOError("bing down")))
     out = web.search(".", {"query": "test"})
     assert "provider=duckduckgo" in out and "B" in out
@@ -220,7 +220,7 @@ def _patch_get(monkeypatch, html, url="https://example.com/page", status=200,
         def __init__(self):
             self.url = url
 
-    monkeypatch.setattr(httpx.Client, "get", lambda self, u, **kw: FakeResp())
+    monkeypatch.setattr(web._CappedClient, "get", lambda self, u, **kw: FakeResp())
 
 
 def test_open_page_title_summary_links(monkeypatch):
@@ -295,3 +295,25 @@ def test_open_page_registered_in_registry():
     assert "web.open_page" in names and "web.fetch" in names and "web.search" in names
     spec = next(s for s in ToolRegistry(".").specs() if s["name"] == "web.open_page")
     assert spec["side_effects"] is False and "只读" in spec["description"]
+
+
+def test_ssrf_numeric_ip_encodings_blocked(monkeypatch):
+    # 2026-12-30 安全审计: 数字编码回环曾在有代理时全部放行
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy:8080")
+    for url in ("http://2130706433/", "http://0x7f000001/",
+                "http://0177.0.0.1/", "http://127.1/", "http://0177.1/",
+                "http://2852039166/", "http://3232235521/"):  # 169.254.x / 192.168.0.1
+        with pytest.raises(ToolError):
+            web._assert_public_url(url)
+    web._assert_public_url("http://134744072/")  # 8.8.8.8 数字形态公网放行
+
+
+def test_read_capped_bounds_body():
+    # 大页面/压缩炸弹: 流式读超上限即停, 不全量载入
+    class FakeResp:
+        encoding = "utf-8"
+        def iter_bytes(self, n):
+            for _ in range(100):
+                yield b"x" * 65536
+    text = web._read_capped(FakeResp())
+    assert len(text) == web.BODY_MAX_BYTES and isinstance(text, bytes)

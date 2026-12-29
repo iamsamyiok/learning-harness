@@ -28,10 +28,18 @@ def _brief(m: dict) -> dict:
 
 def token_trend(runs: list[dict], bucket_size: int = 5) -> list[dict]:
     """按运行顺序分桶的 prompt token 趋势(runs 含 prompt_tokens 时)。"""
-    rows = [r for r in runs or []
-            if isinstance(r.get("prompt_tokens"), (int, float))]
+    import math
+    rows = [r for r in runs or [] if isinstance(r, dict)
+            and isinstance(r.get("prompt_tokens"), (int, float))
+            and not isinstance(r.get("prompt_tokens"), bool)
+            and math.isfinite(r["prompt_tokens"]) and r["prompt_tokens"] >= 0]
+    try:
+        bucket_size = int(bucket_size)
+    except (TypeError, ValueError):
+        bucket_size = 5
+    bucket_size = max(1, bucket_size)
     out = []
-    for i in range(0, len(rows), max(1, bucket_size)):
+    for i in range(0, len(rows), bucket_size):
         chunk = rows[i:i + bucket_size]
         out.append({"bucket": len(out), "n": len(chunk),
                     "avg_prompt_tokens": round(
@@ -313,7 +321,7 @@ def render_html(dashboard: dict) -> str:
     curve_bars = "".join(
         f'<div class="bar"><span>{esc(str(d.get("label", "")))}</span>'
         f'<i style="width:{int(100 * d.get("cumulative_count", 0) / max_cum)}%"></i>'
-        f'<span>新学 {d.get("new_count", 0)} · 一共 {d.get("cumulative_count", 0)} 条</span></div>'
+        f'<span>新学 {esc(str(d.get("new_count", 0)))} · 一共 {esc(str(d.get("cumulative_count", 0)))} 条</span></div>'
         for d in curve) or '<p class="empty">(还没有按日数据)</p>'
     recent_rows = rows(progress.get("recently_learned") or [],
                        ["title", "kind_label", "status_label",
@@ -333,9 +341,9 @@ padding:6px 8px;text-align:left;font-size:13px}}.empty{{color:#8E8E93}}
 {curve_bars}
 {recent_rows}
 <p>{esc(str(progress.get('note', '')))}</p>
-<p>提案 {h.get('proposals_total', 0)} · 准入率 {h.get('admission_rate')} ·
-晋级 {h.get('promotions', 0)} · 回滚 {h.get('rollbacks', 0)} ·
-注入 {h.get('total_injections', 0)} 次 · 注入后验证 {h.get('verified_after_injection', 0)} 次</p>
+<p>提案 {esc(str(h.get('proposals_total', 0)))} · 准入率 {esc(str(h.get('admission_rate')))} ·
+晋级 {esc(str(h.get('promotions', 0)))} · 回滚 {esc(str(h.get('rollbacks', 0)))} ·
+注入 {esc(str(h.get('total_injections', 0)))} 次 · 注入后验证 {esc(str(h.get('verified_after_injection', 0)))} 次</p>
 <h2>最近学到什么</h2>
 {rows(dashboard.get('learned_recently') or [],
       ['title', 'memory_type', 'status', 'evidence_level', 'verified'])}
@@ -343,10 +351,10 @@ padding:6px 8px;text-align:left;font-size:13px}}.empty{{color:#8E8E93}}
 {rows(dashboard.get('effective_memories') or [],
       ['title', 'memory_type', 'injections', 'verified', 'regressions'])}
 <h2>避免重复失败</h2>
-<p>错误教训 {avoided.get('error_lessons_total', 0)} 条 · 已转正
-{avoided.get('error_lessons_promoted', 0)} · 弱注入中
-{avoided.get('error_lessons_weak', 0)} · 注入后验证
-{avoided.get('verified_after_lesson_injection', 0)} 次。
+<p>错误教训 {esc(str(avoided.get('error_lessons_total', 0)))} 条 · 已转正
+{esc(str(avoided.get('error_lessons_promoted', 0)))} · 弱注入中
+{esc(str(avoided.get('error_lessons_weak', 0)))} · 注入后验证
+{esc(str(avoided.get('verified_after_lesson_injection', 0)))} 次。
 {esc(str(avoided.get('note', '')))}</p>
 <h2>Token 趋势(每桶平均 prompt tokens)</h2>
 {bars}

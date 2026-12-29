@@ -111,3 +111,30 @@ def test_sweep_stale_only_unverified_decayed(cfg):
     # 可恢复
     assert h.governance.restore_memory(a)["status"] == "active"
     h.close()
+
+
+def test_supersede_inherits_credit_not_conflict(cfg):
+    """同惯例换措辞 supersede 继承已验证计数; 冲突取代不继承。"""
+    h = Harness(cfg)
+    # 真实样本(r26): 两条同惯例 sim 0.281 走 supersedes 档
+    a = seed(h, "会议纪要标题格式惯例",
+             "在工作区创建会议纪要时，文件第一行必须是标题，且统一以【重要】开头（例如：【重要】1月会议纪要）。原因: 用户明确规定了项目惯例。边界: 仅适用于会议纪要类型的文件",
+             ["会议纪要", "标题"])
+    h.memory.record_outcome(a, True)
+    h.memory.record_outcome(a, True)
+    h.memory.add_support(a, "run_x")
+    # 换措辞同惯例: sim 在 supersedes 档
+    svc = ProposalService(h.proposals, h.memory, valid_refs={"step_2"},
+                          registered_tools=[], governance=h.governance)
+    out, = svc.submit(
+        {"observations": [], "proposals": [{
+            "type": "convention", "title": "会议纪要与文档创建惯例",
+            "content": "当用户要求按照项目惯例创建会议纪要或文档时，第一行需包含特定标题（如【重要】等），正文按要求记录讨论内容。原因: 满足用户对项目特定格式和惯例的要求。边界: 仅适用于明确要求按惯例创建会议纪要或特定文档的任务",
+            "scope": {"task_types": ["file_task"], "keywords": ["会议纪要", "文档"]},
+            "evidence_refs": ["step_2"], "counterexamples": []}]},
+        "run_y", context=PASS)
+    assert out["status"] == "monitored" and out.get("superseded"), out
+    new = h.memory.get(out["memory_item_id"])
+    assert new["verified_outcomes"] >= 2, new
+    assert "run_x" in new["support_runs"]
+    h.close()

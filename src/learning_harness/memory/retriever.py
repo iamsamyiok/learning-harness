@@ -50,6 +50,43 @@ def _tokens_impl(text: str) -> set[str]:
     return out
 
 
+def _stem_en(word: str) -> str:
+    """英文轻词干: merge/merged/merging 同根(2026-12-29 注入精度扩样:
+    英文目标 merge 与记忆标题 merged.txt 零重叠漏注入)。只剥常见后缀,
+    不做完整词干化, 防误并不同词。"""
+    w = word
+    if len(w) > 5 and w.endswith("ing"):
+        w = w[:-3]
+    elif len(w) > 4 and w.endswith("ed"):
+        w = w[:-2]
+    elif len(w) > 4 and w.endswith("es"):
+        w = w[:-2]
+    elif len(w) > 3 and w.endswith("s"):
+        w = w[:-1]
+    if len(w) > 3 and w.endswith("e"):
+        w = w[:-1]
+    return w
+
+
+def _stemmed(term_set: set[str]) -> set[str]:
+    return {_stem_en(t) if t.isascii() and t.isalpha() else t
+            for t in term_set}
+
+
+def title_subject_overlap(item: dict, goal_text: str) -> int:
+    """记忆标题主题词与目标主题词的重叠数(词干化后)。
+    scope.keywords 是准入时从来源目标抽的, 旧记忆常是噪声二元组,
+    标题才是主题的可靠载体。"""
+    # 概念词不计入标题重叠: 「小数」字面 + concept:decimal 是同一信号
+    # 双计数, 会把金额惯例在否定百分比目标里救回误注入; 跨语言主题
+    # 由 scope 概念桥与相关分概念分负责(2026-12-30 neg:pct 复测)
+    title_terms = _stemmed({t for t in subject_terms(item.get("title", ""))
+                            if not t.startswith("concept:")})
+    goal_terms = _stemmed({t for t in subject_terms(goal_text)
+                           if not t.startswith("concept:")})
+    return len(title_terms & goal_terms)
+
+
 def keyword_tokens(values) -> set[str]:
     out: set[str] = set()
     for v in values or []:
@@ -76,10 +113,12 @@ CONCEPTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "time": (("time", "clock", "timestamp"),
              ("时间", "时刻", "时间戳", "时区", "几点", "钟点", "凌晨", "时分")),
     "duration": (("duration", "minutes", "minute", "hours", "elapsed"),
-                 ("时长", "分钟", "小时", "耗时", "多久", "多长时间", "几分钟", "几小时")),
-    "money": (("money", "currency", "amount", "price", "cost", "balance",
-               "payment", "invoice"),
+                 ("时长", "分钟", "小时", "耗时", "多久", "多长时间", "几分钟", "几小时",
+                  "时间长度", "工时", "换算")),  # 时间长度/工时同义桥; 不要换算否定靠换算命中
+    "money": (("money", "currency", "amount", "amounts", "price", "cost", "balance",
+               "payment", "invoice", "thousand", "separator", "separators"),
               ("金额", "货币", "价格", "余额", "付款", "发票", "费用", "欠款", "赤字",
+               "千分位", "千分符",
                "亏空", "账上", "款子", "钱款", "数额", "售价", "定价", "收费", "账单",
                "报销", "欠费", "贷款", "利息", "预算", "开销", "支出", "凭证")),
     "salary": (("salary", "wage", "income", "payroll", "bonus"),
@@ -98,11 +137,14 @@ CONCEPTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
                 ("小数", "截断", "四舍五入", "保留两位", "不进位", "只留两位", "舍掉",
                  "小数点", "取整", "保留几位", "几位小数", "向下取整", "向上取整")),
     "ratio": (("ratio", "percent", "percentage", "per-mille", "permille",
-               "proportion"),
+               "proportion", "rate", "rates"),
               ("比例", "千分比", "百分", "占比", "千分之", "百分之", "份额", "比重",
-               "百分比", "成数")),
+               "百分比", "成数", "比率", "通过率", "完成率", "合格率", "转化率",
+               "增长率", "达标率")),
     "boolean": (("boolean", "true", "false", "flag", "yes", "no"),
-                ("布尔", "真假", "是否", "对错", "是非", "有无")),
+                # 「不要标注是或否」的否定窗口靠是或否命中 boolean 概念,
+                # 否则单字是/否进不了主题词、否定抑制失效(2026-12-29 r54 复测)
+                ("布尔", "真假", "是否", "对错", "是非", "有无", "是或否", "是/否")),
     "status": (("status", "state", "completed", "failed", "pending"),
                ("状态", "完成", "失败", "进度", "办完", "没办完", "办结", "待处理",
                 "进行中", "已办结", "搁置", "取消", "进展")),
@@ -111,10 +153,13 @@ CONCEPTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "version": (("version", "release", "tag", "changelog"),
                 ("版本", "发布标签", "标签", "更新日志", "版号", "升级", "补丁",
                  "更新说明")),
-    "csv_table": (("csv", "delimiter", "semicolon", "header", "column",
+    # 容器概念不收文件名触发词(csv/json): 任何 CSV 任务都共享它,
+    # 会把日期惯例误注入金额汇总(2026-12-29 换库复测); 分隔符/表头
+    # 才是主题, 分隔符惯例靠它们命中
+    "csv_table": (("delimiter", "semicolon", "header", "column",
                    "table", "spreadsheet"),
                   ("分隔符", "分号", "表头", "表格", "列名", "报表", "清单", "电子表格")),
-    "json_data": (("json", "yaml", "toml", "xml"), ("结构化数据",)),
+    "json_data": (("structured",), ("结构化数据",)),
     "config": (("config", "configuration", "settings", "ini", "env"),
                ("配置", "设置", "选项", "开关", "偏好设置", "参数配置", "设定")),
     "error_log": (("error", "log", "exception", "traceback", "warning"),
@@ -157,9 +202,18 @@ CONCEPTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
                   "路线", "附近", "邮编")),
     "phone": (("phone", "mobile", "telephone"),
               ("电话", "手机", "手机号", "联系方式", "号码", "拨打", "座机")),
-    "unit": (("temperature", "weight", "length", "unit", "celsius"),
-             ("温度", "重量", "长度", "单位", "摄氏", "华氏", "公斤", "公里", "英里",
-              "厘米", "换算", "公制", "英制")),
+    # 脱敏概念: 否定窗口「不要脱敏/不要打星/without masking」靠它命中
+    # 脱敏惯例抑制注入; 此前脱敏/打星/掩码不在任何概念表, 否定失效
+    # (2026-12-30 r59 注入换库复测 12/16, 四条否定全漏)
+    "masking": (("mask", "masking", "redact", "redaction"),
+                ("脱敏", "打星", "掩码", "星号", "遮盖", "打码")),
+    # 气温只在 weather 概念时与温度惯例 scope 桥不通(换说法漏注入);
+    # ℃ 单符号与 degree 进表, 否定窗口「不要加℃/without degree
+    # symbol」才命中 unit 概念抑制(2026-12-30 r56 注入复测)
+    "unit": (("temperature", "weight", "length", "unit", "celsius",
+              "degree", "degrees"),
+             ("温度", "气温", "重量", "长度", "单位", "摄氏", "华氏", "公斤", "公里",
+              "英里", "厘米", "换算", "公制", "英制", "℃", "摄氏度")),
     "order": (("sort", "sorting", "order", "ranking"),
               ("排序", "顺序", "排名", "升序", "降序", "从大到小", "从小到大", "排列",
                "名次", "次序")),
@@ -209,6 +263,9 @@ CONCEPTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
 def _concepts_cached(text: str) -> frozenset:
     low = (text or "").lower()
     words = tokens(low)
+    # 英文复数归一: percentages/rates 不命中 percent/rate 会让
+    # 「without percentages」的否定抑制失效(2026-12-29 注入扩样)。
+    words |= {w[:-1] for w in list(words) if len(w) > 3 and w.endswith("s")}
     out = set()
     for cid, (en_words, zh_words) in CONCEPTS.items():
         if words & set(en_words) or any(w in low for w in zh_words):
@@ -227,20 +284,54 @@ _GENERIC_TERMS = {
     "write", "writing", "written", "file", "files", "single", "line",
     "lines", "exact", "exactly", "project", "convention", "conventions",
     "content", "text", "txt", "md", "create", "creating", "use", "using",
+    # 容器/格式词不区分主题: 小记忆库里 csv 是「稀有词」, IDF 饱和会让
+    # 日期惯例误注入金额汇总任务(2026-12-29 注入精度换库复测真洞)
+    "csv", "json", "xml", "yaml", "yml", "toml", "html", "htm", "pdf",
+    "xlsx", "xls", "docx", "pptx", "log", "ini", "cfg", "workspace",
+    "read", "reading", "output", "input", "data",
+    # 通用字段名不区分主题: 布尔惯例 scope 含 name, 「按 name 汇总」
+    # 的金额任务靠它误注入(2026-12-29 r54 注入复测)
+    "name",
     "when", "with", "into", "from", "that", "this", "only", "always",
     "the", "and", "for", "are", "was", "were", "has", "have", "not",
     "but", "all", "any", "per", "via", "its", "it", "is", "in", "on",
     "to", "of", "a", "an", "as", "at", "by", "or", "be", "do",
     "写入", "文件", "一行", "只写", "项目", "惯例", "创建", "内容",
     "文本", "使用", "按照", "进行", "一个", "这个", "需要", "应该",
+    "工作", "作区", "读取", "读工",
+    # 泛格式词不区分主题: 「日期保持原始格式…不要写成年*月*日」靠
+    # 格式/原始/写成把手机号脱敏与百分比惯例顶过阈值误注入
+    # (2026-12-30 r72 多记忆扩样遗留)。具体主题(日期/金额/脱敏)仍计分。
+    "format", "formatting", "格式", "原始", "保持", "写成", "不要",
+    # 明教框架词不区分主题: 「记住我的惯例：修改数据文件前先备份」
+    # 前 10 个二元组全是框架词, 截断后真主题(备份/数据)被挤掉,
+    # 迁移目标 scope_mismatch 漏注入(2026-12-30 第十二族真测)
+    "记住", "住我", "我的", "的惯", "请记", "以后", "今后", "每次都",
 }
+
+# 太泛的概念不作同义桥/主题信号: 几乎任何任务都谈「格式/状态/文档」,
+# 靠它们桥接或计分会把无关惯例放进候选(2026-12-29 注入扩样;
+# 2026-12-30 neg:date 误注入 pct/phone 同源)。
+_GENERIC_CONCEPTS = frozenset({
+    "format", "writing", "status", "csv_table", "json_data", "document",
+    "project", "code", "summary", "language", "config", "priority",
+    # decimal 是泛数值概念: 金额/百分比/文件大小都谈小数, 靠它计分让
+    # 百分比惯例误注入否定金额目标; 小数惯例靠小数/截断字面词命中
+    # (2026-12-30 r71 neg:amount 复测)
+    "decimal",
+    # name 是通用字段名: 布尔惯例 scope 含 name, 「按 name 汇总」靠
+    # name 概念桥误注入; 人名惯例靠人名/姓名字面关键词命中即可
+    # (2026-12-29 r54 注入复测)
+    "name",
+})
 
 
 def subject_terms(text: str) -> set[str]:
     """主题词集合: 分词 + 概念, 去模板词与纯数字。概念以 concept: 前缀标记。"""
     terms = {t for t in tokens(text)
              if t not in _GENERIC_TERMS and not t.isdigit() and len(t) >= 2}
-    terms |= {f"concept:{c}" for c in concept_tokens(text)}
+    terms |= {f"concept:{c}" for c in concept_tokens(text)
+              if c not in _GENERIC_CONCEPTS}
     return terms
 
 
@@ -305,6 +396,75 @@ def topical_scores(goal_text: str, doc_texts: list[str]) -> list[float]:
             for terms in doc_terms]
 
 
+# 不含裸「别」: 错别字/分别等词内含别, 会误伤正常目标(真测抓到)
+_NEGATION_MARKERS = ("不要", "不用", "无需", "禁止", "do not", "don't",
+                     "never", "without")
+
+
+def goal_negates_memory(goal_text: str, item: dict) -> bool:
+    """目标明说不要做记忆要求的事 → 不注入(2026-12-29 注入精度真测:
+    「直接改掉不要标注」仍注入标注惯例)。否定词后 10 字内出现记忆
+    标题主题词才算, 防「不要直接改掉」这类记忆自身表述误伤正常目标:
+    目标含否定+主题词且主题词不是目标的主要动作时仍可能误判, 故只
+    在否定词紧邻主题词时抑制。"""
+    # 「不要写成年*月*日」星号占位挡住年月日概念命中, 否定失效
+    # (2026-12-30 r71 扩样); 去星号后再匹配
+    goal = (goal_text or "").lower().replace("*", "")
+    doc = f"{item.get('title', '')} {(item.get('content') or {}).get('content', '')}"
+    title_terms = [s for s in subject_terms(doc) if len(s) >= 2
+                   and not s.startswith("concept:")]
+    doc_concepts = concept_tokens(doc)
+    for marker in _NEGATION_MARKERS:
+        start = 0
+        while True:
+            i = goal.find(marker, start)
+            if i == -1:
+                break
+            # 英文否定后主题词更远(without thousand separators), 窗口放宽;
+            # 跨语言靠概念匹配: 目标英文 thousand ↔ 记忆中文千分位同属 money
+            # (2026-12-29 注入精度真测: 英文否定未拦住金额惯例注入)。
+            window = goal[i + len(marker): i + len(marker) + 24]
+            if any(term.lower() in window for term in title_terms):
+                return True
+            if doc_concepts & concept_tokens(window):
+                return True
+            start = i + len(marker)
+    return False
+
+
+def _scope_concept_bridge(scope: dict, goal_text: str) -> bool:
+    """目标与 scope 声明的主题词同属一个领域概念(同义/跨语言)即适用:
+    scope 关键词「占比/百分比」与目标「比例/通过率」字面零重叠, 但同为
+    ratio 主题, 字面硬门会让学到的惯例在换说法时用不上。"""
+    declared = " ".join(
+        str(v) for key in ("keywords", "preconditions")
+        for v in (scope.get(key) or []))
+    if not declared.strip():
+        return False
+    shared = concept_tokens(goal_text) & concept_tokens(declared)
+    if shared - _GENERIC_CONCEPTS:
+        return True
+    # summary 概念泛在英文 summary.txt 文件名也会命中, 故不作通用桥;
+    # 但目标与 scope 都明说中文总结/摘要/概括/提炼时是真主题
+    # (2026-12-30 第十族摘要结构: 多记忆库 scope_mismatch 漏注入,
+    # 单记忆库靠噪声二元组凑满 2 命中才注入)。
+    zh_summary = ("总结", "摘要", "概括", "提炼", "归纳", "梗概")
+    if ("summary" in shared
+            and any(w in goal_text for w in zh_summary)
+            and any(w in declared for w in zh_summary)):
+        return True
+    # code 概念泛(任何编程任务都共享)不作通用桥; 但 scope 明说
+    # task_types=coding/python 且目标确是写函数/.py 文件时, 任务
+    # 自动分类 file_task 与声明类型不一致不应硬挡代码风格惯例
+    # (2026-12-30 第十一族代码风格注入 8/10, 两漏均为此)。
+    types = {str(t).lower() for t in (scope.get("task_types") or [])}
+    if types & {"coding", "code", "python", "programming"}:
+        goal_low = goal_text.lower()
+        if ".py" in goal_low or "函数" in goal_text or "function" in goal_low:
+            return True
+    return False
+
+
 def scope_applies(scope: dict, goal_text: str, task_type: str | None) -> bool:
     """MEM-005: scope 有条件且条件不满足 → 不注入。
     task_type 已声明且与 scope.task_types 不符 → 硬性不适用;
@@ -315,23 +475,70 @@ def scope_applies(scope: dict, goal_text: str, task_type: str | None) -> bool:
             return True
         # 0.14.0: 自动归类与反思器写的类型可能不一致(报表 vs 文件),
         # 作用域关键词在目标里强匹配(>=2)时仍适用, 否则惯例学了用不上。
-        keys = keyword_tokens(scope.get("keywords") or [])
+        keys = keyword_tokens(scope.get("keywords") or []) - _GENERIC_TERMS
         goal_tokens = tokens(goal_text)
         hits = keys & goal_tokens
-        return len(hits) >= 2
+        return len(hits) >= 2 or _scope_concept_bridge(scope, goal_text)
     if types and not task_type:
-        keys = keyword_tokens(types) | keyword_tokens(scope.get("tools") or []) \
-            | keyword_tokens(scope.get("keywords") or []) \
-            | keyword_tokens(scope.get("preconditions") or [])
+        keys = (keyword_tokens(types) | keyword_tokens(scope.get("tools") or [])
+                | keyword_tokens(scope.get("keywords") or [])
+                | keyword_tokens(scope.get("preconditions") or [])
+                ) - _GENERIC_TERMS
         goal_tokens = tokens(goal_text)
-        return bool(keys & goal_tokens) or any(k in goal_text.lower() for k in keys)
+        return (bool(keys & goal_tokens)
+                or any(k in goal_text.lower() for k in keys)
+                or _scope_concept_bridge(scope, goal_text))
     keys = keyword_tokens(scope.get("tools") or []) \
         | keyword_tokens(scope.get("keywords") or []) \
         | keyword_tokens(scope.get("preconditions") or [])
     if not keys:
         return True  # 无适用范围限制(合同发布时已收窄, 这里只兜底旧数据)
+    # 通用词(csv/name 等)命中不算适用: 否则任何带 name 列的汇总任务
+    # 都适用布尔惯例(2026-12-29 r54 注入复测)。全是通用词时 keys
+    # 变空, 只能靠概念桥判定, 不回退到无限制。
+    keys -= _GENERIC_TERMS
     goal_tokens = tokens(goal_text)
-    return bool(keys & goal_tokens) or any(k in goal_text.lower() for k in keys)
+    return (bool(keys & goal_tokens)
+            or any(k in goal_text.lower() for k in keys)
+            or _scope_concept_bridge(scope, goal_text))
+
+
+_CSV_WRITE_RE = re.compile(
+    r"(导出|生成|保存|输出|export|save)[^，。;；]{0,24}csv"
+    r"|(写入|写到|write)[^，。;；]{0,24}\.csv", re.I)
+
+
+def csv_delimiter_applies(item: dict, goal_text: str) -> bool:
+    """分隔符惯例对「写/导出 CSV」目标适用, 对「读 CSV 汇总」不适用。
+
+    csv 是容器词被通用词过滤后, 分号惯例在导出 CSV 时漏注入
+    (2026-12-30 多记忆共存 24 目标复测 23/24); 但放开 csv 命中会让
+    任何读 CSV 的任务误注入。只认 CSV 是写入目标的措辞。"""
+    text = (f"{item.get('title', '')} "
+            f"{(item.get('content') or {}).get('content', '')}").lower()
+    if not any(w in text for w in ("分号", "semicolon", "delimiter", "分隔符")):
+        return False
+    return bool(_CSV_WRITE_RE.search(goal_text or ""))
+
+_MODIFY_FILE_RE = re.compile(
+    r"(修改|改成|改为|改掉|替换|更新|编辑|删除|追加|插入|重写|edit|replace|"
+    r"update|modify|delete|append|rewrite)", re.I)
+_FILE_REF_RE = re.compile(r"[\w\-\u4e00-\u9fff]+\.[a-z0-9]{1,8}\b", re.I)
+
+
+def backup_before_modify_applies(item: dict, goal_text: str) -> bool:
+    """备份流程惯例对「修改已有文件」目标适用, 对新建/只读不适用。
+
+    流程惯例的适用面是动作本身: 迁移目标只说「把 inventory.csv 改成
+    大写」, 不提备份/数据, scope 关键词与概念桥都命中不了, 学了用不上
+    (2026-12-30 第十二族迁移注入 0 条)。只认目标同时有文件引用与
+    修改动作; 否定(不要备份)由 goal_negates_memory 先行抑制。"""
+    text = (f"{item.get('title', '')} "
+            f"{(item.get('content') or {}).get('content', '')}").lower()
+    if not any(w in text for w in ("备份", ".bak", "backup")):
+        return False
+    goal = goal_text or ""
+    return bool(_FILE_REF_RE.search(goal) and _MODIFY_FILE_RE.search(goal))
 
 
 # 目标文本 → 隐含工具: "创建文件" 虽没写工具名, 也与 workspace.write_file 相关。
@@ -376,9 +583,17 @@ def relevance(item: dict, goal_text: str, task_type: str | None = None) -> float
     scope_text = " ".join(str(v) for key in ("keywords", "preconditions")
                           for v in (scope.get(key) or []))
     text = f"{item.get('title', '')} {content.get('content', '')} {scope_text}"
-    overlap = len((goal_tokens & tokens(text)) - _GENERIC_TERMS)
+    # 单字虚词(把/的/了)不算主题重叠: 「把 orders.csv 金额写入」靠
+    # 一个「把」把日期惯例拉到阈值线误注入(2026-12-29 换库复测)
+    overlap = len({t for t in (_stemmed(goal_tokens) & _stemmed(tokens(text)))
+                   - _stemmed(_GENERIC_TERMS) if len(t) >= 2})
     score = min(0.30, overlap * 0.10)
-    shared_concepts = concept_tokens(goal_text) & concept_tokens(text)
+    # 标题主题词强匹配(>=2)是主题相关的硬信号: scope 关键词噪声或
+    # 目标换说法(检查错别字标注 vs 校对)时, 靠它把相关记忆救回阈值上。
+    if title_subject_overlap(item, goal_text) >= 2:
+        score += 0.25
+    shared_concepts = (concept_tokens(goal_text) & concept_tokens(text)) \
+        - _GENERIC_CONCEPTS
     score += min(0.30, len(shared_concepts) * 0.15)
     if task_type and task_type in (scope.get("task_types") or []):
         score += 0.20
@@ -392,10 +607,21 @@ def relevance(item: dict, goal_text: str, task_type: str | None = None) -> float
     elif implied and any(tok in tokens(text)
                          for tool in implied for tok in keyword_tokens([tool])):
         score += 0.20  # scope 没写工具, 但记忆内容谈的正是隐含工具
-    keys = keyword_tokens(scope.get("keywords") or []) \
-        | keyword_tokens(scope.get("preconditions") or [])
+    # 容器词(csv/txt/工作区)命中 scope 不算主题相关, 否则小库里
+    # 任何 CSV 任务都会把日期惯例拉过阈值(2026-12-29 换库复测)
+    keys = (keyword_tokens(scope.get("keywords") or [])
+            | keyword_tokens(scope.get("preconditions") or [])) \
+        - _GENERIC_TERMS
     if keys and (keys & goal_tokens):
         score += 0.25
+    elif _scope_concept_bridge(scope, goal_text):
+        # 同义主题命中声明范围(占比↔比例/通过率): 与字面命中同级,
+        # 否则换说法时相关分只剩概念分 0.15, 过不了注入阈值。
+        score += 0.30
+    if csv_delimiter_applies(item, goal_text):
+        score += 0.50  # 写/导出 CSV 时分隔符惯例是主题本身, 见该函数说明
+    if backup_before_modify_applies(item, goal_text):
+        score += 0.45  # 改已有文件时备份流程是主题本身, 见该函数说明
     return round(min(1.0, score), 3)
 
 
@@ -576,7 +802,14 @@ class Retriever:
                     skipped.append({"id": it["id"], "reason": "trial_exhausted"})
                 elif fts_ids is not None and it["id"] not in fts_ids:
                     skipped.append({"id": it["id"], "reason": "not_in_fts_results"})
-                elif not scope_applies(it.get("scope") or {}, goal_text, task_type):
+                elif goal_negates_memory(goal_text, it):
+                    skipped.append({"id": it["id"], "reason": "goal_negates"})
+                elif (not scope_applies(it.get("scope") or {}, goal_text, task_type)
+                        and title_subject_overlap(it, goal_text) < 2
+                        and not csv_delimiter_applies(it, goal_text)
+                        and not backup_before_modify_applies(it, goal_text)):
+                    # scope 关键词是旧噪声二元组时, 标题主题词强匹配可救回;
+                    # 救回后仍要过相关性阈值与融合过滤, 不直接注入。
                     skipped.append({"id": it["id"], "reason": "scope_mismatch"})
                 else:
                     rel = relevance(it, goal_text, task_type)

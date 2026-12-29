@@ -149,8 +149,14 @@ class Database:
         try:
             self._configure()
             self.migrate()
-        except Exception:
+        except sqlite3.DatabaseError as e:
             self.conn.close()  # 迁移失败不泄漏连接(Windows 下会锁住文件)
+            raise RuntimeError(
+                f"数据库文件损坏或不是有效的数据库: {path}({e})。"
+                "可先把该文件改名保留, 再用 backup 恢复最近备份;"
+                "没有备份时改名后重启会新建空库(旧记忆在改名文件里)。") from e
+        except Exception:
+            self.conn.close()
             raise
 
     def _configure(self) -> None:

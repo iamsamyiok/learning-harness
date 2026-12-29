@@ -160,6 +160,8 @@ class ExamStore:
         return out
 
     def load_bundle(self, bundle_hash: str) -> RunBundle:
+        if not re.fullmatch(r"[0-9a-f]{64}", str(bundle_hash or "")):
+            raise ValueError("bundle_hash 应是 64 位十六进制哈希")
         p = self.root / "bundles" / f"{bundle_hash}.json"
         return RunBundle.from_dict(json.loads(p.read_text(encoding="utf-8")))
 

@@ -2,7 +2,7 @@
 
 > A local agent that really does work and learns from it (Python 3.11+, SQLite, MIT): contract-governed memory admission, promotion and rollback, with measured—not claimed—learning. Install: `python -m pip install learning-harness`, then `learning-harness setup`, then `learning-harness serve`. It runs tasks through any OpenAI-compatible Chat Completions endpoint (free tiers included), verifies results with deterministic acceptance criteria instead of trusting the model, reflects on the trajectory, and admits learning candidates as capped **trial memories** only when the contract is satisfied (verified run, real evidence refs, specific scope, low risk); otherwise they are auto-rejected with reason codes. Memory is evidence-graded (E0–E4), versioned and rollback-able. Whether memory helps is measured by a paired benchmark that refuses to overstate weak evidence.
 >
-> Repository: https://github.com/iamsamyiok/learning-harness · License: MIT · Status: alpha (v0.20.1) · Author: iamsamyiok
+> Repository: https://github.com/iamsamyiok/learning-harness · License: MIT · Status: alpha (v0.21.0) · Author: iamsamyiok
 
 ## When to use it
 
@@ -43,7 +43,7 @@ learning-harness --version
 
 ## Configure
 
-Interactive: `learning-harness setup` (choose provider — each preset shows its thinking-mode note — paste key with hidden input, choose workspace; ends with `doctor`). First task: `learning-harness quickstart` prints the 5-minute path to a first `verified_success`; `learning-harness quickstart --write ./lh-quickstart` writes a starter task pack with the acceptance file ready.
+Interactive: `learning-harness setup` (choose provider — each preset shows its thinking-mode note — paste key with hidden input, choose workspace; ends with `doctor`). First task: `learning-harness quickstart` prints the 5-minute path to a first `verified_success` and writes a starter task pack to `./lh-quickstart` with the acceptance file ready (`--write DIR` for another directory).
 
 Non-interactive:
 
@@ -53,6 +53,8 @@ learning-harness setup --preset modelscope --key-stdin --workspace ./ws < key.tx
 
 - `--preset modelscope` → `https://api-inference.modelscope.cn/v1`, model `deepseek-ai/DeepSeek-V4.1-Flash-1017`, key variable `MODELSCOPE_API_TOKEN`.
 - `--preset openrouter` → `https://openrouter.ai/api/v1`, model `nvidia/nemotron-3-ultra-550b-a55b:free`, key variable `OPENROUTER_API_KEY`.
+- `--preset groq` → `https://api.groq.com/openai/v1`, model `qwen/qwen3.8-27b`, key variable `GROQ_API_KEY` (thinking auto: Groq rejects the thinking parameter).
+- `--preset zai` → `https://api.z.ai/api/paas/v4`, model `glm-4.7-flash`, key variable `ZAI_API_KEY` (free Flash).
 - `--preset custom --base-url https://host/v1 --model NAME --env-name VAR` for any other OpenAI-compatible endpoint.
 - `--thinking disabled` on setup sends `thinking: {type: disabled}` for reasoning models that time out / burn tokens thinking on large outputs (default `auto` sends nothing; `enabled` forces it on).
 - Keys are stored only in `keys.env` (or an environment variable named by `api_key_env`), never in `config.json`, logs or exports.

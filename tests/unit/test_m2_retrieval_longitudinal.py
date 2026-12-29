@@ -250,3 +250,117 @@ async def test_run_longitudinal_runner_phases(tmp_path):
     assert m["curve"][0]["pass_rate"] == 0.0
     assert m["curve"][-1]["pass_rate"] == 1.0
     assert m["forgetting"]["absolute_drop_vs_peak"] == 0.0
+
+
+def test_synonym_goal_bridges_scope_keywords_by_concept():
+    """2026-12-29 注入扩样真洞: scope 关键词「占比/百分比」与目标
+    「比例/通过率」字面零重叠, 硬门+低相关分让百分比惯例换说法就漏注入;
+    无关的金额/日期目标仍不得误注入。"""
+    item = _item("m_pct", "把每行占比按项目惯例写成百分比加一位小数",
+                 "把每行占比按项目惯例写成百分比加一位小数",
+                 keywords=["每行格式", "item", "百分比", "fruit",
+                           "把每", "每行", "行占", "占比"])
+    item["scope"]["task_types"] = []
+    item["scope"]["tools"] = []
+    r = Retriever(_Mem([item]), min_relevance=0.45, top_k=5)
+    for goal in ("把 survey.csv 里的比例整理成文本文件输出",
+                 "把 pass.csv 的通过率写入 result.txt"):
+        out = r.retrieve(goal, task_type="file_task", run_id="syn")
+        assert [i["id"] for i in out["injected"]] == ["m_pct"], goal
+    for goal in ("把 orders.csv 金额写入 report.txt，金额加千分位",
+                 "把 plan.csv 的日期写入 plan.txt",
+                 "读 score.csv 写入 score.txt，占比保持小数不要写成百分比",
+                 "Convert score.csv to text, keep rates as decimals "
+                 "without percentages"):
+        out = r.retrieve(goal, task_type="file_task", run_id="syn_irr")
+        assert out["injected"] == [], goal
+
+
+def test_boolean_convention_not_injected_into_name_summary_or_negation():
+    """2026-12-29 r54 注入复测真洞: 布尔惯例 scope 含通用字段名 name,
+    「按 name 汇总 amount」的金额任务误注入; 「不要标注是或否」因单字
+    是/否进不了主题词、boolean 概念缺是或否, 否定抑制失效。"""
+    item = _item("m_bool", "每行格式 name: 状态，按项目惯例，true 写成是、false 写成否",
+                 "每行格式 name: 状态，按项目惯例，true 写成是、false 写成否",
+                 keywords=["false", "写成否", "记住这个惯例", "每行格式",
+                           "name", "状态", "flags", "把每"])
+    item["scope"]["task_types"] = []
+    item["scope"]["tools"] = []
+    r = Retriever(_Mem([item]), min_relevance=0.45, top_k=5)
+    for goal in ("读工作区 members.csv，把每行状态写入 members.txt，每行格式 name: 状态。",
+                 "把会员是否启用清单写成文本，每行一个"):
+        out = r.retrieve(goal, task_type="file_task", run_id="bool_rel")
+        assert [i["id"] for i in out["injected"]] == ["m_bool"], goal
+    for goal in ("读工作区 sales.csv，按 name 汇总 amount 写入 summary.txt",
+                 "整理会员启用清单，状态不要标注是或否"):
+        out = r.retrieve(goal, task_type="file_task", run_id="bool_irr")
+        assert out["injected"] == [], goal
+
+
+def test_temperature_convention_synonym_and_symbol_negation():
+    """2026-12-30 r56 注入复测真洞: 「气温」只属 weather 概念与温度
+    惯例 scope 桥不通漏注入; 「不要加℃/without degree symbol」否定
+    窗口无 unit 概念命中, 抑制失效。"""
+    item = _item("m_temp", "温度写成数值加℃符号（例如 26 写成 26℃）",
+                 "温度写成数值加℃符号（例如 26 写成 26℃）",
+                 keywords=["温度", "weather", "city", "每行格式"])
+    item["scope"]["task_types"] = []
+    item["scope"]["tools"] = []
+    r = Retriever(_Mem([item]), min_relevance=0.45, top_k=5)
+    for goal in ("读工作区 weather.csv，把每行温度写入 weather.txt，每行格式 city: 温度。",
+                 "把 temps.csv 里的气温整理成文本文件输出"):
+        out = r.retrieve(goal, task_type="file_task", run_id="temp_rel")
+        assert [i["id"] for i in out["injected"]] == ["m_temp"], goal
+    for goal in ("读 weather.csv 写入 weather.txt，温度保持纯数字不要加℃",
+                 "Convert temps.csv to text, keep temperatures as plain "
+                 "numbers without degree symbol",
+                 "把 orders.csv 金额写入 report.txt，金额加千分位"):
+        out = r.retrieve(goal, task_type="file_task", run_id="temp_irr")
+        assert out["injected"] == [], goal
+
+
+def test_negated_date_goal_does_not_inject_generic_format_memories():
+    """2026-12-30 r72 多记忆扩样遗留: 「日期保持原始格式…不要写成年*月*日」
+    日期惯例被正确否定抑制, 但手机号脱敏/百分比两条无关惯例靠泛词
+    「格式/原始」+ concept:format 顶过阈值误注入。泛格式词不区分主题,
+    与 csv/name 同理不得计分; 相关目标仍须正常注入。"""
+    phone = _item("m_phone", "手机号脱敏格式惯例",
+                  "在处理或记录手机号时，必须将手机号中间的四位数字替换为星号，"
+                  "保留前三位和后四位。边界: 若用户明确要求保留原始数据则不适用。",
+                  keywords=["手机号", "phone number", "脱敏", "masking",
+                            "记住", "住惯", "手机", "机号"])
+    phone["scope"]["task_types"] = ["data_processing"]
+    pct = _item("m_pct_en", "Format rate as percentage with one decimal",
+                "Use 'name: X.Y%' format for each line when writing rates",
+                keywords=["subject", "主题词", "score", "把每", "每行",
+                          "行写", "行格", "格式"])
+    pct["scope"]["task_types"] = []
+    pct["scope"]["tools"] = []
+    date = _item("m_date_zh", "CSV 转文本时跳过表头并把 ISO 日期写成中文年月日",
+                 "把 ISO 日期写成中文年月日",
+                 keywords=["csv", "txt", "日期", "date", "格式转换", "plan",
+                           "表头", "header"])
+    date["scope"]["task_types"] = []
+    date["scope"]["tools"] = []
+    amount = _item("m_amount", "把每行金额按项目惯例写成千分位加两位小数",
+                   "把每行金额按项目惯例写成千分位加两位小数",
+                   keywords=["每行", "item", "金额", "sales", "csv",
+                             "把每", "行金", "额按"])
+    amount["scope"]["task_types"] = []
+    amount["scope"]["tools"] = []
+    r = Retriever(_Mem([phone, pct, date, amount]),
+                  min_relevance=0.45, top_k=5)
+    out = r.retrieve("日期保持原始格式写入 events.txt，不要写成年*月*日",
+                     task_type="file_task", run_id="neg_date")
+    assert out["injected"] == [], [i["id"] for i in out["injected"]]
+    # 同源双计数: 标题「小数」字面 + concept:decimal 算 2 个主题词,
+    # 让金额惯例在否定百分比目标里被 scope 救回误注入
+    out = r.retrieve("占比保持小数写入 report.txt，不要写成百分比",
+                     task_type="file_task", run_id="neg_pct")
+    assert out["injected"] == [], [i["id"] for i in out["injected"]]
+    out = r.retrieve("读 members.csv，把姓名和手机号写入 members.txt",
+                     task_type="file_task", run_id="phone_rel")
+    assert "m_phone" in [i["id"] for i in out["injected"]]
+    out = r.retrieve("读 report.csv，把每行名称和占比写入 report.txt",
+                     task_type="file_task", run_id="pct_rel")
+    assert "m_pct_en" in [i["id"] for i in out["injected"]]

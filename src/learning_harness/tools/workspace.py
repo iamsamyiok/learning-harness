@@ -14,7 +14,6 @@ import os
 import re
 import subprocess
 import time
-import uuid
 from pathlib import Path
 
 from ..core.fsutil import atomic_write_bytes
@@ -67,6 +66,27 @@ def validate_args(spec: dict, args: dict) -> tuple[dict, list[str], list[str]]:
             errors.append(f"参数 {key} 应为 {typ}")
             continue
         clean[key] = value
+    # 弱模型参数名拼写修复(2026-12-29 实测 "Bpath" 被剔除后缺 path,
+    # 绕一轮): 被剔除的键与缺失必填键近似(后缀相同或编辑距离<=2)时
+    # 改名采用, 类型仍按规格校验; 不近似不猜。
+    def _dist(a: str, b: str) -> int:
+        dp = list(range(len(b) + 1))
+        for i, ca in enumerate(a, 1):
+            prev, dp[0] = dp[0], i
+            for j, cb in enumerate(b, 1):
+                prev, dp[j] = dp[j], min(dp[j] + 1, dp[j - 1] + 1,
+                                         prev + (ca != cb))
+        return dp[-1]
+
+    for key, (typ, required) in spec.items():
+        if required and key not in clean:
+            for bad in list(dropped):
+                if (bad.lower().endswith(key.lower())
+                        or _dist(bad.lower(), key.lower()) <= 2) \
+                        and checks[typ]((args or {})[bad]):
+                    clean[key] = args[bad]
+                    dropped.remove(bad)
+                    break
     for key, (_typ, required) in spec.items():
         if required and key not in clean:
             errors.append(f"缺少必填参数 {key}")
@@ -120,6 +140,27 @@ def _walk_files(base: Path):
             yield p
 
 
+def _decode_text(raw: bytes) -> tuple[str, str]:
+    """解码用户文件字节, 返回 (文本, 编码)。Windows 中文文件常见三种:
+    UTF-8(可带 BOM)、记事本旧「Unicode」UTF-16 带 BOM、Excel/旧程序的
+    GBK/cp936。读/编/搜必须同一口径, 否则能读不能编、搜不到。
+    编辑时按返回编码写回, 保留原编码不惊扰 Excel 等下游程序。"""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return raw.decode("utf-16"), "utf-16"
+        except UnicodeDecodeError:
+            pass
+    try:
+        text = raw.decode("utf-8-sig")
+        return text, ("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8")
+    except UnicodeDecodeError:
+        pass
+    try:
+        return raw.decode("gb18030"), "gb18030"   # GBK 超集, 生僻字不丢
+    except UnicodeDecodeError:
+        return raw.decode("utf-8", errors="replace"), "utf-8"
+
+
 def resolve_in_workspace(workspace_root: str, rel: str, must_exist: bool = False) -> Path:
     """把相对路径解析到授权工作区内; 拒绝目录穿越、绝对路径越界、符号链接逃逸(TOOL-005)。"""
     root = Path(workspace_root).resolve()
@@ -168,17 +209,18 @@ def read_file(workspace_root: str, args: dict) -> str:
     if not target.is_file():
         raise ToolError(f"不是文件: {args['path']}")
     limit = max(1, min(int(args.get("limit", 20_000)), 200_000))
-    raw = target.read_bytes()
-    # Windows 常见 GBK/cp936 文件: UTF-8 严格解码失败时回退 GBK, 避免乱码
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        try:
-            text = raw.decode("gbk")
-        except UnicodeDecodeError:
-            text = raw.decode("utf-8", errors="replace")
-    if len(text) > limit:
-        return text[:limit] + f"\n[…已截断, 共 {len(text)} 字符…]"
+    # 只读需要的字节量: 全量 read_bytes 遇大文件(日志/视频)会 OOM 拖死
+    # (2026-12-30 探针); 每字符至多 4 字节, 读 limit*4 足够截断判定
+    size = target.stat().st_size
+    with target.open("rb") as fh:
+        raw = fh.read(limit * 4 + 1024)
+    if 0 in raw[:1024] and not raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        raise ToolError(f"二进制文件不能按文本读: {args['path']}"
+                        f"({size} B)。可用 grep 搜文本或 shell 查看类型。")
+    text, _enc = _decode_text(raw)
+    if len(text) > limit or size > len(raw):
+        total = f"共 {len(text)} 字符" if size <= len(raw) else f"文件共 {size} B"
+        return text[:limit] + f"\n[…已截断, {total}…]"
     return text
 
 
@@ -230,12 +272,59 @@ def safe_eval(expr: str) -> float:
                 and isinstance(node.right, ast.Constant) \
                 and abs(node.right.value) > 1000:
             raise ValueError("指数过大")
-    env = {**_ALLOWED_NAMES, **_ALLOWED_FUNCS}
-    result = eval(compile(tree, "<calculator>", "eval"), {"__builtins__": {}}, env)
-    if isinstance(result, complex) or (isinstance(result, float) and
-                                       (math.isnan(result) or math.isinf(result))):
-        raise ValueError("结果不是有限实数")
-    return result
+    # 逐节点求值并给中间结果设上限: 只查字面指数挡不住嵌套幂
+    # (9**9**9 的外层指数不是字面量, 会算出天文数字挂死工具)。
+    _MAX_BITS = 4096
+
+    def _check(v):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise ValueError("结果不是有限实数")
+        if isinstance(v, int) and v.bit_length() > _MAX_BITS:
+            raise ValueError("结果过大")
+        if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+            raise ValueError("结果不是有限实数")
+        return v
+
+    def _eval(node):
+        if isinstance(node, ast.Constant):
+            return _check(node.value)
+        if isinstance(node, ast.Name):
+            return _ALLOWED_NAMES[node.id]
+        if isinstance(node, ast.UnaryOp):
+            v = _eval(node.operand)
+            return _check(-v if isinstance(node.op, ast.USub) else +v)
+        if isinstance(node, ast.Call):
+            args = [_eval(a) for a in node.args]
+            if node.func.id == "round" and len(args) > 1 \
+                    and abs(args[1]) > 100:
+                raise ValueError("round 小数位过大")
+            return _check(_ALLOWED_FUNCS[node.func.id](*args))
+        if isinstance(node, ast.BinOp):
+            left, right = _eval(node.left), _eval(node.right)
+            if isinstance(node.op, ast.Pow):
+                if isinstance(right, (int, float)) and abs(right) > 1000:
+                    raise ValueError("指数过大")
+                # 计算前估算位数, 不先算出天文数字再拒绝
+                if isinstance(left, int) and isinstance(right, int) \
+                        and right > 0 and abs(left) > 1 \
+                        and right * max(1, abs(left).bit_length()) > _MAX_BITS:
+                    raise ValueError("结果过大")
+                if isinstance(left, float) and isinstance(right, (int, float)) \
+                        and left != 0 and right > 0 \
+                        and right * math.log10(abs(left)) > 308:
+                    raise ValueError("结果过大")
+            if isinstance(node.op, ast.Mult) \
+                    and isinstance(left, int) and isinstance(right, int) \
+                    and left.bit_length() + right.bit_length() > _MAX_BITS:
+                raise ValueError("结果过大")
+            ops = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b,
+                   ast.Mult: lambda a, b: a * b, ast.Div: lambda a, b: a / b,
+                   ast.FloorDiv: lambda a, b: a // b, ast.Mod: lambda a, b: a % b,
+                   ast.Pow: lambda a, b: a ** b}
+            return _check(ops[type(node.op)](left, right))
+        raise ValueError(f"禁止的表达节点: {type(node).__name__}")
+
+    return _eval(tree.body)
 
 
 @tool("calculator", "安全数值计算: 四则运算、幂、min/max/abs/round/sqrt/floor/ceil/log。"
@@ -267,7 +356,8 @@ def delegate_task(workspace_root: str, args: dict) -> str:
         raise ToolError("freehand-rs 未配置: 请在 config.json 设置 freehand_exe, "
                         "或改用本 harness 的文件工具完成任务。")
     timeout = max(10, min(int(args.get("timeout_s", 600)), 1800))
-    env = {**os.environ, "FREEHAND_NTFY": "0", "FREEHAND_DEPTH": "1"}
+    from .shell import _child_env  # 脱敏环境, 外部 agent 不继承密钥
+    env = {**_child_env(), "FREEHAND_NTFY": "0", "FREEHAND_DEPTH": "1"}
     try:
         proc = subprocess.run(
             [exe, "-p", str(args["prompt"])], cwd=workspace_root, env=env,
@@ -305,22 +395,126 @@ def delete_file(workspace_root: str, args: dict) -> str:
       risk="high", side_effects=True, approval="overwrite", idempotent=False)
 def edit_file(workspace_root: str, args: dict) -> str:
     target = resolve_in_workspace(workspace_root, args["path"], must_exist=True)
-    data = target.read_text(encoding="utf-8")
+    data, enc = _decode_text(target.read_bytes())
     old, new = args["old_string"], args["new_string"]
     if not old:
         raise ToolError("old_string 不能为空")
-    n = data.count(old)
+    # Windows CRLF 文件: 模型几乎总是用 \n 写 old_string, 精确匹配必失败
+    # 且报错误导(内容明明在)。统一按 \n 匹配, 写回保留原换行风格。
+    newline = "\r\n" if "\r\n" in data else ("\r" if "\r" in data else "\n")
+    if newline != "\n":
+        norm = data.replace("\r\n", "\n").replace("\r", "\n")
+        old_n = old.replace("\r\n", "\n").replace("\r", "\n")
+        new_n = new.replace("\r\n", "\n").replace("\r", "\n")
+    else:
+        norm, old_n, new_n = data, old, new
+    n = norm.count(old_n)
     if n == 0:
         raise ToolError(f"old_string 未找到(精确匹配)。文件共 {len(data)} 字符 — "
                         "先用 workspace.read_file 确认内容, 加长上下文再试")
     if n > 1:
         raise ToolError(f"old_string 出现 {n} 次, 不是唯一匹配 — 加长上下文使其唯一")
-    new_data = data.replace(old, new, 1)
+    new_norm = norm.replace(old_n, new_n, 1)
+    new_data = new_norm.replace("\n", newline) if newline != "\n" else new_norm
     _backup_before_write(workspace_root, target, args)
-    atomic_write_bytes(target, new_data.encode("utf-8"))
+    atomic_write_bytes(target, new_data.encode(enc))  # 保留原编码(GBK/UTF-16/BOM)
     note = args.get("_backup_note", "")
+    enc_note = "" if enc == "utf-8" else f" · 原编码 {enc} 已保留"
+    if newline == "\r\n":
+        enc_note += " · CRLF 换行已保留"
     return (f"edited {args['path']}: 1 处替换 · 文件 {len(data)} → {len(new_data)} 字符"
-            + (f"({note})" if note else ""))
+            + enc_note + (f"({note})" if note else ""))
+
+
+def check_regex_safety(pattern: str) -> str | None:
+    """灾难性回溯静态检查: 量化组内含可变量词((a+)+、(\\w+\\s?)*)或
+    重叠分支((a|aa)+)时, 一行不匹配文本就能让 re 指数回溯挂死;
+    执行器超时只是弃权, daemon 线程持 GIL 继续烧 CPU(2026-12-30
+    探针 (a+)+$ 搜 a*60+b 挂 >60s)。固定长度内层((\\d{4})+)与
+    首字不同的分支((foo|bar)+)安全放行。返回拒绝原因或 None。"""
+    import re as _re
+    s = str(pattern or "")
+    # 逐字扫描: 跳过转义与字符类, 记录组栈 (body_start)
+    stack: list[int] = []
+    i, n = 0, len(s)
+    groups: list[tuple[str, str]] = []  # (body, quantifier)
+    while i < n:
+        c = s[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "[":
+            i += 1
+            if i < n and s[i] == "^":
+                i += 1
+            if i < n and s[i] == "]":
+                i += 1
+            while i < n and s[i] != "]":
+                i += 2 if s[i] == "\\" else 1
+            i += 1
+            continue
+        if c == "(":
+            stack.append(i)
+        elif c == ")" and stack:
+            start = stack.pop()
+            body = s[start + 1:i]
+            rest = s[i + 1:]
+            m = _re.match(r"(\+|\*|\{\d*,\d*\}|\{\d+\})", rest)
+            if m:
+                groups.append((body, m.group(1)))
+        i += 1
+    for body, quant in groups:
+        if quant.startswith("{"):
+            inner = quant[1:-1]
+            if "," not in inner:
+                continue  # {n} 固定重复, 不指数
+            lo, _, hi = inner.partition(",")
+            if hi and lo == hi:
+                continue
+        # 去掉组头 (?: (?= (?P<name> 等, 只看组体
+        b = _re.sub(r"^\?(?::|=|!|<=|<!|P<[^>]+>|P=[^)]+|[a-zA-Z-]+:)", "", body)
+        # 组体内可变量词: + * ? 或 {m,n}(m≠n/无上限); 转义与类内不算
+        cleaned = _re.sub(r"\\.", "", b)
+        cleaned = _re.sub(r"\[[^\]]*\]", "[]", cleaned)
+        if _re.search(r"[+*?]", cleaned):
+            return "嵌套量词可能灾难性回溯"
+        for m in _re.finditer(r"\{(\d*),(\d*)\}", cleaned):
+            if not (m.group(2) and m.group(1) == m.group(2)):
+                return "嵌套量词可能灾难性回溯"
+        # 重叠分支: 顶层 | 分支首原子相同/互为前缀/类转义相交
+        branches, depth, cur = [], 0, ""
+        j = 0
+        while j < len(b):
+            ch = b[j]
+            if ch == "\\" and j + 1 < len(b):
+                cur += b[j:j + 2]; j += 2; continue
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            if ch == "|" and depth == 0:
+                branches.append(cur); cur = ""
+            else:
+                cur += ch
+            j += 1
+        branches.append(cur)
+        if len(branches) > 1:
+            def first_atom(br: str) -> str:
+                br = br.lstrip("^")
+                if br.startswith("\\") and len(br) > 1:
+                    return "\\" + br[1].lower() if br[1] in "dwsDWS" else br[:2]
+                if br.startswith("["):
+                    return "["
+                return br[:1]
+            atoms = [first_atom(br) for br in branches if br]
+            class_atoms = {"\\d", "\\w", "\\s", "\\D", "\\W", "\\S", "["}
+            for x in range(len(atoms)):
+                for y in range(x + 1, len(atoms)):
+                    if atoms[x] == atoms[y] or (
+                            atoms[x] in class_atoms
+                            and atoms[y] in class_atoms):
+                        return "量化组重叠分支可能灾难性回溯"
+    return None
 
 
 @tool("workspace.grep",
@@ -332,6 +526,10 @@ def edit_file(workspace_root: str, args: dict) -> str:
 def grep_files(workspace_root: str, args: dict) -> str:
     import fnmatch
     import re as _re3
+    danger = check_regex_safety(args["pattern"])
+    if danger:
+        raise ToolError(f"正则被拒绝: {danger}。请改写为等价的非嵌套形式"
+                        "(如 (a+)+ 改 a+), 或用字面文本搜索")
     try:
         pat = _re3.compile(args["pattern"])
     except _re3.error as e:
@@ -340,14 +538,19 @@ def grep_files(workspace_root: str, args: dict) -> str:
     glob = args.get("glob") or ""
     cap = max(1, min(int(args.get("max_results", 50)), 200))
     out: list[str] = []
+    skipped_big = 0
     for p in _walk_files(base):
         if glob and not fnmatch.fnmatch(p.name, glob):
             continue
         try:
-            with open(p, "rb") as fh:
-                if 0 in fh.read(1024):
-                    continue                       # 二进制跳过(字节值 0 = NUL)
-            text = p.read_text(encoding="utf-8", errors="replace")
+            if p.stat().st_size > 8 * 1024 * 1024:
+                skipped_big += 1  # 大文件全量读会拖死, 跳过并明示
+                continue
+            raw = p.read_bytes()
+            # 二进制跳过(NUL); UTF-16 文本带 BOM 且含 NUL, 不算二进制
+            if 0 in raw[:1024] and not raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+                continue
+            text, _enc = _decode_text(raw)   # GBK/UTF-16 中文也能搜到
         except OSError:
             continue
         rel = p.relative_to(Path(workspace_root).resolve()).as_posix()
@@ -357,6 +560,8 @@ def grep_files(workspace_root: str, args: dict) -> str:
                 if len(out) >= cap:
                     out.append(f"[…已达上限 {cap} 条, 截断]")
                     return chr(10).join(out)
+    if skipped_big:
+        out.append(f"[跳过 {skipped_big} 个 >8MB 大文件, 未搜索]")
     return chr(10).join(out) if out else "(无匹配)"
 
 

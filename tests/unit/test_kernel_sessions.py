@@ -238,3 +238,14 @@ def test_api_chat_sse_plain_reply(cfg):
     got = client.get(f"/api/sessions/{sess['id']}").json()
     assert len(got["messages"]) == 2
     client.close()
+
+
+def test_classify_429_per_minute_quota_is_rate_limit_not_exhausted():
+    # Gemini 免费档每分钟限额 429 带 quota 字样, 旧分类判额度耗尽不可重试
+    err = ChatProvider.classify_status(
+        429, "You exceeded your current quota, please check your plan. "
+             "Please retry in 12.5s.")
+    assert err.code == "MODEL_RATE_LIMIT"
+    assert err.retryable
+    err2 = ChatProvider.classify_status(429, "insufficient balance, quota exhausted")
+    assert err2.code == "MODEL_QUOTA_EXHAUSTED"

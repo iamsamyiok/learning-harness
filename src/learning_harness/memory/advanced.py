@@ -12,7 +12,7 @@ import math
 import re
 from collections import Counter
 
-from .retriever import tokens
+from .retriever import concept_tokens, tokens
 
 # ── 1. 记忆投毒 / 隐私防护 ─────────────────────────────────────────────
 _SECRET_PATTERNS = [
@@ -81,8 +81,15 @@ def text_similarity(a: str, b: str) -> float:
     return round(0.5 * jaccard + 0.5 * containment, 3)
 
 
-_NEGATION = ("不要", "不得", "禁止", "避免", "never", "do not", "don't", "avoid", "must not")
+_NEGATION = ("不要", "不得", "禁止", "避免", "不使用", "不用", "而非", "切勿", "勿",
+             "never", "do not", "don't", "avoid", "must not", "instead of")
 _AFFIRM = ("应该", "必须", "总是", "always", "must", "should")
+
+
+def has_negation(text: str) -> bool:
+    """文本是否带明确否定词(极性判定, 与 detect_relation 同词表)。"""
+    low = (text or "").lower()
+    return any(w in low for w in _NEGATION)
 
 
 def detect_relation(candidate: dict, existing: dict) -> dict:
@@ -98,11 +105,38 @@ def detect_relation(candidate: dict, existing: dict) -> dict:
     sim = text_similarity(cand_text, exist_text)
     title_sim = text_similarity(str(candidate.get("title", "")),
                                 str(existing.get("title", "")))
+    cand_neg = any(w in cand_text.lower() for w in _NEGATION)
+    exist_neg = any(w in exist_text.lower() for w in _NEGATION)
+    # 高相似且一方显式拒绝另一方的做法是明改惯例(括号 vs 减号而非
+    # 括号 sim 0.879 实测), 不是近重复支持: 旧顺序先判 supports 会把
+    # 对立惯例误合并。但普通否定多是互补约束(不要截断 vs 保留两位
+    # 小数), 只认显式拒绝: 而非/instead of, 或不用/不要用 + 对方文本
+    # 里出现的被拒对象。
+    if sim >= 0.6 and cand_neg != exist_neg:
+        neg_text, other_text = (cand_text, exist_text) if cand_neg \
+            else (exist_text, cand_text)
+        rejected = re.findall(
+            r"(?:而非|不用|不要用|不使用|never use|instead of)\s*"
+            r"([\u4e00-\u9fff]{1,4}|[a-z]+)", neg_text.lower())
+        if any(obj and obj in other_text.lower() for obj in rejected):
+            return {"relation": "conflicts", "similarity": sim,
+                    "target_id": existing.get("id")}
+    # 异领域模板句误合并防线(2026-12-30 r71 多记忆真测): 「把每行金额
+    # 按项目惯例写成千分位加两位小数」与「把每行占比…百分比加一位小数」
+    # 只差主题词, 模板相似度高到双向 supports, 合并清扫把金额惯例
+    # superseded 停注入。双方各有互斥领域概念(money vs ratio)且无
+    # 交集 → 不同惯例, 永不 supports/supersedes。
+    _DOMAIN = {"money", "ratio", "date", "duration", "unit", "masking",
+               "boolean", "phone", "salary", "email", "url", "location",
+               "image", "media", "database", "account", "auth", "git"}
+    cand_dom = {c.removeprefix("concept:") for c in concept_tokens(cand_text)} & _DOMAIN
+    exist_dom = {c.removeprefix("concept:") for c in concept_tokens(exist_text)} & _DOMAIN
+    if cand_dom and exist_dom and not (cand_dom & exist_dom):
+        return {"relation": "unrelated", "similarity": sim,
+                "target_id": existing.get("id")}
     if sim >= 0.82 or (title_sim >= 0.9 and sim >= 0.6):
         return {"relation": "supports", "similarity": sim, "target_id": existing.get("id")}
     topic_overlap = len(tokens(cand_text) & tokens(exist_text))
-    cand_neg = any(w in cand_text.lower() for w in _NEGATION)
-    exist_neg = any(w in exist_text.lower() for w in _NEGATION)
     cand_aff = any(w in cand_text.lower() for w in _AFFIRM)
     exist_aff = any(w in exist_text.lower() for w in _AFFIRM)
     polarity_clash = (cand_neg and exist_aff and not exist_neg) or \
@@ -115,7 +149,30 @@ def detect_relation(candidate: dict, existing: dict) -> dict:
     same_subject = title_sim >= 0.4
     if same_subject and topic_overlap >= 3 and (polarity_clash or type_clash) and sim >= 0.25:
         return {"relation": "conflicts", "similarity": sim, "target_id": existing.get("id")}
-    if same_subject and topic_overlap >= 4 and sim >= 0.45:
+    # 用户明改惯例时新旧标题措辞可差很多(title_sim 实测 0.271), 标题门槛
+    # 会让冲突漏检、两条对立记忆并存靠 scope 运气裁决(2026-12-29 污染
+    # 审计)。极性对立 + 主题词重叠强(>=12, 两次实测 19/22) + sim>=0.18(实测 0.21/0.247) 时绕过标题门槛,
+    # 交学习合同裁决取代; 异主题模板化正文极性通常同向, 不误伤。
+    # 极性词表覆盖不全(旧惯例常只写「要求/写成」无肯定词, 实测第三次
+    # 仍漏检): 一方明确否定 + 强重叠即按冲突交合同裁决, 不要求另一方
+    # 命中肯定词表。
+    if (cand_neg != exist_neg) and topic_overlap >= 12 and 0.18 <= sim <= 0.45:
+        return {"relation": "conflicts", "similarity": sim, "target_id": existing.get("id")}
+    # 同惯例反复提案实测(2026-12-29, 真实记忆库 10 条 4 类惯例两两比对):
+    # 同惯例 title_sim>=0.34 且 content sim>=0.22(12/12 对); 异主题
+    # title_sim>=0.34 时 content sim<=0.20。旧门槛 sim>=0.45 让同惯例
+    # 近重复几乎全部漏过, 记忆库 8 条只对应 2 类惯例。故双档放宽,
+    # 仍以标题门槛防 2026-12-18 的异主题正文高相似误杀。
+    if topic_overlap >= 4 and ((title_sim >= 0.4 and sim >= 0.22)
+                                or (title_sim >= 0.34 and sim >= 0.28)):
+        # 同惯例反复提案(2026-12-29 晚晋升真测): 每轮反思都把同一惯例
+        # 换措辞再提案, 旧判定一律 supersedes, 注入/验收计数随新记忆
+        # 清零, 试用记忆永远达不到晋升门槛。同极性 + 高相似(sim>=0.4,
+        # 实测同惯例 0.42-0.51)应是 supports 巩固合并; 用户明改惯例
+        # 通常带否定词, 走上面的 conflicts 路径取代, 不受影响。
+        if cand_neg == exist_neg and sim >= 0.4 and title_sim >= 0.4:
+            return {"relation": "supports", "similarity": sim,
+                    "target_id": existing.get("id")}
         return {"relation": "supersedes", "similarity": sim, "target_id": existing.get("id")}
     return {"relation": "unrelated", "similarity": sim, "target_id": existing.get("id")}
 

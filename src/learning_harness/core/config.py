@@ -10,8 +10,6 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any
-
 from pydantic import BaseModel, Field, field_validator
 
 from .fsutil import atomic_write_text, replace_with_retry
@@ -40,6 +38,27 @@ PRESETS: dict[str, dict] = {
         "key_hint": "openrouter.ai → 注册 → 右上角头像 → Keys → Create Key",
         "thinking": "disabled",
         "thinking_note": "thinking=disabled 默认不用想直接答(免费思考模型容易想太久没回答); 可在设置里改",
+    },
+    "groq": {
+        "label": "Groq(免费, 速度快)",
+        "base_url": "https://api.groq.com/openai/v1",
+        "model_name": "qwen/qwen3.8-27b",
+        "key_env": "GROQ_API_KEY",
+        "key_hint": "console.groq.com → 登录 → API Keys → Create API Key",
+        # Groq 拒绝 thinking 参数(400), 必须 auto 不发送; 实测 disabled 会白费一次调用
+        "thinking": "auto",
+        "thinking_note": "thinking=auto 不发送该参数(Groq 不接受 thinking 参数, 发了会报错重试)",
+        "max_tokens": 8192,
+    },
+    "zai": {
+        "label": "Z.AI GLM(免费 Flash)",
+        "base_url": "https://api.z.ai/api/paas/v4",
+        "model_name": "glm-4.7-flash",
+        "key_env": "ZAI_API_KEY",
+        "key_hint": "z.ai → 登录 → API Keys → 创建(免费 Flash; 高峰过载可改 glm-4.5-flash)",
+        "thinking": "auto",
+        "thinking_note": "thinking=auto 不发送该参数(渠道默认; 想太久没回答会自动改直接答)",
+        "max_tokens": 8192,
     },
     "ark": {
         "label": "火山引擎 Agent Plan(付费, 深思考质量档)",
@@ -124,7 +143,8 @@ def write_key_env(name: str, value: str) -> Path:
         lines = ["# learning-harness 密钥文件 —— 含密钥, 不要分享、不要提交到任何仓库"]
     clean = sanitize_api_key(value)
     lines.append(f"{name}={clean}")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # 原子写: 中途断电/被杀不留半截 keys.env(丢全部已存 Key)
+    atomic_write_text(str(path), "\n".join(lines) + "\n")
     try:
         os.chmod(path, 0o600)
     except OSError:
@@ -286,6 +306,7 @@ class HarnessConfig(BaseModel):
     tool_allow: list[str] = Field(default_factory=list)   # D1: 工具白名单(空=全允许)
     tool_deny: list[str] = Field(default_factory=list)    # D1: 工具黑名单
     stream_terminal: bool = False        # A2: 终端流式回显(main 在交互 tty 时置 True)
+    progress_terminal: bool = False      # CLI 阶段行(stderr; main 非 --json 时置 True, 与流式解耦)
     hooks_pre_tool: str = ""             # D2: 每次工具执行前调用的命令(JSON 走 stdin, 非零退出=拒绝)
     hooks_post_tool: str = ""            # D2: 每次工具执行后调用的命令
     providers: list[ProviderConfig] = Field(default_factory=list)

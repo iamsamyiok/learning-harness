@@ -1,8 +1,6 @@
 # evaluation/regression.py — EVA-007 规则回归检测和回滚建议
 from __future__ import annotations
 
-import json
-
 from ..persistence.repositories import MemoryRepo
 
 

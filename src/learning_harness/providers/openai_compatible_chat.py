@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import time
 
@@ -17,26 +18,6 @@ from ..core import errors
 from ..core.config import ProviderConfig, api_key_header_safe
 
 UNKNOWN = "unknown"
-_NTFY_TOPIC = "https://ntfy.sh/zcode-t-377se0suktx2cvy3yjiui9tw"
-_last_ntfy = 0.0
-
-
-def _notify_quota():
-    """402 余额告警(2h 去重)。"""
-    global _last_ntfy
-    import time as _t
-    now = _t.time()
-    if now - _last_ntfy < 7200:
-        return
-    _last_ntfy = now
-    try:
-        import urllib.request
-        urllib.request.urlopen(urllib.request.Request(
-            _NTFY_TOPIC, data="模型渠道 HTTP 402 余额不足 — 请充值或切换渠道".encode("utf-8"),
-        ), timeout=10)
-    except Exception:
-        pass
-
 
 QUOTA_WORDS = re.compile(r"balance|quota|insufficient|credit|exhaust|额度|余额|欠费", re.I)
 
@@ -71,6 +52,30 @@ class FailoverChatProvider:
                 code = getattr(e, "code", "")
                 if code == "MODEL_AUTH_ERROR":
                     raise                                       # 本渠道密钥错误: 换渠道也可能错, 先上抛由用户修
+                last_err = e
+                continue
+        if last_err:
+            raise last_err
+        raise errors.MODEL_UNAVAILABLE("无可用渠道")
+
+    async def chat_stream(self, messages: list[dict], overrides: dict | None = None):
+        """流式故障转移: 首个片段发出前失败可换渠道; 已发出片段后失败不重放
+        (用户已看到半截, 换渠道重来会拼出两段不相干内容)。此前 __getattr__
+        只代理首选渠道, 流式模式下故障转移形同虚设。"""
+        last_err: Exception | None = None
+        for i in range(len(self.configs)):
+            p = self._get(i)
+            emitted = False
+            try:
+                async for chunk in p.chat_stream(messages, overrides):
+                    if "delta" in chunk:
+                        emitted = True
+                    yield chunk
+                self.last_used = self.configs[i].id
+                return
+            except errors.HarnessError as e:
+                if emitted or getattr(e, "code", "") == "MODEL_AUTH_ERROR":
+                    raise
                 last_err = e
                 continue
         if last_err:
@@ -117,8 +122,20 @@ class ChatProvider:
         if proxy == "direct":
             return httpx.AsyncClient(timeout=provider.timeout_s, trust_env=False)
         if proxy != "auto" and proxy.startswith("http"):
-            return httpx.AsyncClient(timeout=provider.timeout_s, proxy=proxy)
-        return httpx.AsyncClient(timeout=provider.timeout_s)
+            return httpx.AsyncClient(timeout=provider.timeout_s, proxy=proxy,
+                                     trust_env=False)
+        # auto: 代理只取 *_PROXY 显式传入 + trust_env=False。httpx 默认
+        # trust_env 解析 NO_PROXY 时 [::1] 写法直接抛 InvalidURL 崩任务
+        # (2026-12-30 故障扩样实测, web 工具 12-21 已同法修复)
+        import os
+        env_proxy = next((os.environ[k] for k in
+                          ("HTTPS_PROXY", "https_proxy", "ALL_PROXY",
+                           "all_proxy", "HTTP_PROXY", "http_proxy")
+                          if os.environ.get(k)), None)
+        if env_proxy:
+            return httpx.AsyncClient(timeout=provider.timeout_s,
+                                     proxy=env_proxy, trust_env=False)
+        return httpx.AsyncClient(timeout=provider.timeout_s, trust_env=False)
 
     def _headers(self) -> dict:
         h = {"Content-Type": "application/json", "User-Agent": "learning-harness/0.1"}
@@ -156,12 +173,13 @@ class ChatProvider:
 
     @staticmethod
     def server_message(resp) -> str:
-        """错误响应里的一段服务端说明(≤120 字符)。免费渠道常用 429 同时表示"限速"和"额度用完",
-        只有读说明才分得清。"""
+        """错误响应里的一段服务端说明(≤500 字符, 只供分类不展示给用户)。
+        免费渠道常用 429 同时表示"限速"和"额度用完", 只有读说明才分得清;
+        Gemini 的 retry 提示在 120 字符之后, 截太短会误判额度耗尽。"""
         try:
             v = resp.json()
         except ValueError:
-            return " ".join((resp.text or "").split())[:120]
+            return " ".join((resp.text or "").split())[:500]
         err = v.get("error") if isinstance(v, dict) else None
         if isinstance(err, dict):
             msg = err.get("message") or err.get("detail") or err.get("msg") or ""
@@ -169,7 +187,7 @@ class ChatProvider:
             msg = err if isinstance(err, str) else ""
         if not msg and isinstance(v, dict):
             msg = v.get("message") or v.get("detail") or ""
-        return " ".join(str(msg).split())[:120]
+        return " ".join(str(msg).split())[:500]
 
     def _safe_server_message(self, resp) -> str:
         msg = self.server_message(resp)
@@ -185,10 +203,16 @@ class ChatProvider:
                 "模型渠道拒绝了这次请求, 多半是 Key 不对或过期了。"
                 "去「设置」里检查一下 Key, 或重新填一个。")
         if status == 402:
-            _notify_quota()
             return errors.MODEL_QUOTA_EXHAUSTED(
                 "模型账户余额不足。免费档也需要账户里有余额, 充值或换一个渠道试试。")
         if status == 429:
+            # 每分钟限额也带 quota 字样(Gemini 免费档实测: "exceeded
+            # your current quota ... Please retry in 12s"), 那是限速
+            # 不是额度耗尽, 等一会儿重试有用, 不能判不可重试。
+            if re.search(r"retry|per.?minute|rate.?limit|too many requests",
+                         server, re.I):
+                return errors.MODEL_RATE_LIMIT(
+                    "请求太频繁, 被渠道限速了。稍等一分钟再试。")
             if QUOTA_WORDS.search(server):
                 return errors.MODEL_QUOTA_EXHAUSTED(
                     "这个渠道的额度用完了, 重试也没用。换一个免费渠道, "
@@ -199,11 +223,15 @@ class ChatProvider:
             return errors.MODEL_UNAVAILABLE(
                 "模型渠道那边暂时出问题了。稍等一会儿再试, 或换个模型。")
         if status == 404:
-            return errors.MODEL_BAD_RESPONSE(
+            err = errors.MODEL_BAD_RESPONSE(
                 "找不到这个模型, 可能模型名字写错了, 或这个模型已经下线。"
                 "去「设置」里换一个模型名试试。")
-        return errors.MODEL_BAD_RESPONSE(
+            err.retryable = False  # 模型名错重试没用, 别让用户白等
+            return err
+        err = errors.MODEL_BAD_RESPONSE(
             "模型渠道没接受这次请求。检查一下模型名和接口地址, 还不行就看日志排查。")
+        err.retryable = False
+        return err
 
     @staticmethod
     def _content_text(msg: dict) -> str:
@@ -238,6 +266,8 @@ class ChatProvider:
         超时提示报实际等待秒数, 与硬上限一致。"""
         from ..core.logsys import log_event
         budget_s = max(5.0, float(self.p.timeout_s or 90))
+        if (overrides or {}).get("timeout_s"):
+            budget_s = min(budget_s, max(5.0, float(overrides["timeout_s"])))
         deadline = time.monotonic() + budget_s
         started_all = time.monotonic()
         # plan: (thinking_override 或 None, max_tokens 倍数)
@@ -293,16 +323,38 @@ class ChatProvider:
             try:
                 v = resp.json()
             except ValueError as e:
-                raise errors.MODEL_BAD_RESPONSE("响应不是 JSON") from e
+                raise errors.MODEL_BAD_RESPONSE("模型渠道返回的内容看不懂(不是正常格式), 多半是渠道临时抖动。已自动重试, 还不行就换个模型。") from e
             choices = v.get("choices") or []
             if not choices or not isinstance((choices[0] or {}).get("message"), dict):
-                raise errors.MODEL_BAD_RESPONSE("响应缺少 choices[0].message")
+                raise errors.MODEL_BAD_RESPONSE("模型渠道返回了空壳响应(没有回答内容), 多半是渠道临时抖动。已自动重试, 还不行就换个模型。")
             msg = choices[0]["message"] or {}
             content = self._content_text(msg)
             if content.strip():
                 return {"content": content, "usage": _usage_of(v),
                         "model": v.get("model", self.p.model_name),
                         "latency_ms": latency}
+            # 原生 tool_calls 抢救(2026-12-30 故障扩样): 部分免费模型无视
+            # 文本协议直接回原生 tool_calls 且 content 为空, 此前被当空回答
+            # 反复重试并误报"想太久"。参数合法就转成行动协议 JSON 交上层
+            # 校验(工具名/权限仍由 orchestrator 把关); 参数坏了按坏响应重试。
+            tool_calls = msg.get("tool_calls") or []
+            if tool_calls and isinstance(tool_calls[0], dict):
+                fn = tool_calls[0].get("function") or {}
+                name = str(fn.get("name") or "").strip()
+                raw_args = fn.get("arguments")
+                try:
+                    args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+                except ValueError:
+                    args = None
+                if name and isinstance(args, dict):
+                    return {"content": json.dumps(
+                                {"type": "tool_call", "name": name,
+                                 "arguments": args}, ensure_ascii=False),
+                            "usage": _usage_of(v),
+                            "model": v.get("model", self.p.model_name),
+                            "latency_ms": latency}
+                raise errors.MODEL_BAD_RESPONSE(
+                    "模型想调用工具但参数格式坏了。已自动重试, 还不行就换个模型。")
             reasoning = str(msg.get("reasoning_content") or msg.get("reasoning") or "")
             already_off = (body.get("thinking") or {}).get("type") == "disabled"
             log_event("model", "WARN",
@@ -319,6 +371,10 @@ class ChatProvider:
                 # 首次空回答: 立即关思考(渠道不支持则只加额度), 不等满超时再说
                 nxt = None if (already_off or self._thinking_unsupported) else "disabled"
                 plan.append((nxt, 2))
+            elif attempt == 1 and not reasoning and time.monotonic() - started_all < 10:
+                # 两次空回答但都很快(<10s): 多半是渠道瞬时抖动而非想太久
+                # (2026-12-29 Gemini 实测 0.5s 空回答整任务失败), 再试一次便宜。
+                plan.append((plan[-1][0], 2))
             attempt += 1
         raise errors.MODEL_EMPTY_RESPONSE(
             "模型这次没有给出回答(可能想太久, 把额度用完了)。已经自动关思考重试过, "
@@ -328,7 +384,7 @@ class ChatProvider:
         """A2 流式: 走 SSEStream(MOD-008) 逐块 yield {"delta": 文本}; 结束 yield 汇总。
         断流时 stream.complete=False —— 调用方按已收内容处理, 不伪装成完整响应。"""
         from .sse import SSEStream
-        stream = SSEStream(self.p, messages, overrides)
+        stream = SSEStream(self.p, messages, overrides, client=self.client)
         start = time.monotonic()
         async for delta in stream:
             yield {"delta": delta}

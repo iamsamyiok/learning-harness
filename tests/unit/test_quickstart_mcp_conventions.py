@@ -55,6 +55,17 @@ def test_quickstart_cli_json_and_write(tmp_path, capsys):
     assert "verified_success" in text and "learning-harness setup" in text
 
 
+def test_quickstart_no_args_writes_pack(tmp_path, monkeypatch, capsys):
+    """无参数 quickstart 直接写出示例包(首跑预期管理卡点), 已存在不覆盖。"""
+    monkeypatch.chdir(tmp_path)
+    main(["quickstart"])
+    pack = tmp_path / "lh-quickstart"
+    assert pack.is_dir() and len(list(pack.iterdir())) == 3
+    assert "已写入" in capsys.readouterr().out
+    main(["quickstart"])
+    assert "已存在未覆盖" in capsys.readouterr().out
+
+
 def test_presets_carry_thinking_preset_and_note():
     for preset in PRESETS.values():
         assert preset["thinking"] in ("auto", "disabled", "enabled")

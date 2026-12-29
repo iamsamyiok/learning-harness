@@ -23,7 +23,7 @@ _PATH_RE = re.compile(
     r"(?:md|txt|json|csv|html|py|js|ts|css|xml|ya?ml|toml|ini|log|png|jpg|pdf|docx?|xlsx?))",
     re.IGNORECASE)
 _QUOTED_RE = re.compile(r"[「『“\"']([^「『“\"'」』”]{1,200})[」』”\"']")
-_NEG_WORDS = ("不包含", "不要出现", "不能有", "不得出现", "没有", "不出现", "别出现")
+_NEG_WORDS = ("不包含", "不要包含", "不能包含", "别包含", "不要出现", "不能有", "不得出现", "禁止出现", "没有", "不出现", "别出现")
 _FILE_WORDS = ("文件", "里面", "内容", "写了", "写入")
 
 # 编程实作意图: 明确要"写代码/编程/脚本", 或"例子/示例/演示 + 计算/运行"。
@@ -84,7 +84,14 @@ def parse_check_text(text: str | None, goal: str | None = None) -> dict:
     if raw.startswith("{"):
         try:
             data = json.loads(raw)
-            if isinstance(data, dict):
+            if isinstance(data, dict) and data:
+                from .acceptance import AcceptanceCriteria
+                try:
+                    AcceptanceCriteria(data)  # 未知类型/空字段不算能判定
+                except ValueError:
+                    return {"acceptance": {}, "understood": [],
+                            "undecidable": [raw], "state": "undecidable",
+                            "hint": UNDECIDABLE_HINT}
                 return {"acceptance": data, "understood": ["按你填的检查办法核对"],
                         "undecidable": [], "state": "decidable", "hint": ""}
         except ValueError:
@@ -108,6 +115,12 @@ def parse_check_text(text: str | None, goal: str | None = None) -> dict:
             last_path = path
         quoted = _QUOTED_RE.findall(clause)
         neg = any(w in clause for w in _NEG_WORDS)
+        # 混合句「包含「完成」，不要包含「失败」」: 否定只管它后面那个引号,
+        # 按每个引号前一段文字判定, 不能整句一刀切(第79轮探针实证)
+        _segments = _QUOTED_RE.split(clause)  # [引号前, 引号内, 两引号间, ...]
+        _quote_negs = [any(w in (_segments[2 * i] if 2 * i < len(_segments) else "")
+                           for w in _NEG_WORDS)
+                       for i in range(len(quoted))]
         # 编程例子实际计算: 自动转成"代码文件存在 + 真实运行成功"
         if wants_code_example(clause) or (wants_code_example(goal) and
                                           any(w in clause for w in _EXAMPLE_WORDS + _CALC_WORDS)):
@@ -121,7 +134,8 @@ def parse_check_text(text: str | None, goal: str | None = None) -> dict:
             continue
         # 包含某段文字
         if quoted and ("包含" in clause or "有" in clause or "写" in clause or neg):
-            for q in quoted:
+            for _qi, q in enumerate(quoted):
+                neg = _quote_negs[_qi] if _quote_negs else neg
                 target_path = path or (last_path if any(w in clause for w in _FILE_WORDS) else "")
                 if target_path:
                     kind = "file_not_contains" if neg else "file_contains"

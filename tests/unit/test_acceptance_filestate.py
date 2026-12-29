@@ -58,3 +58,11 @@ def test_exists_ok_and_missing(ws):
 def test_contains_missing_fails(ws):
     r = _eval({"file_contains": {"path": "gone.txt", "text": "hello"}}, ws)
     assert r["passed"] is False
+
+
+def test_criteria_list_shape_rejected_with_hint():
+    """验收传 list 格式曾 AttributeError 崩溃, 应人话拒绝并给例子。"""
+    with pytest.raises(ValueError, match="JSON 对象"):
+        AcceptanceCriteria([{"kind": "file_contains", "path": "a", "text": "b"}])
+    with pytest.raises(ValueError, match="应是对象"):
+        AcceptanceCriteria({"file_contains": 123})

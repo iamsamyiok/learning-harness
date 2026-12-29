@@ -7,6 +7,7 @@ memory_injected(bool/list)。样本不足时报告写"探索性", 不宣称显�
 from __future__ import annotations
 
 from collections import Counter
+import math
 
 
 def compute_all_metrics(runs: list[dict]) -> dict:
@@ -18,13 +19,17 @@ def compute_all_metrics(runs: list[dict]) -> dict:
     evaluated = [r for r in runs if r.get("passed") is not None]
     verified = sum(1 for r in runs if r.get("passed") is True)
     errors = Counter(r["error_code"] for r in runs if r.get("error_code"))
-    latencies = [r["latency_ms"] for r in runs if isinstance(r.get("latency_ms"), (int, float))]
-    prompt_tokens = [r["prompt_tokens"] for r in runs
-                     if isinstance(r.get("prompt_tokens"), (int, float))]
-    completion_tokens = [r["completion_tokens"] for r in runs
-                         if isinstance(r.get("completion_tokens"), (int, float))]
+    def _nums(field):
+        # 布尔/inf/nan/负数是脏数据, 不进均值(第79轮探针: inf 延迟曾污染报告)
+        return [r[field] for r in runs
+                if isinstance(r.get(field), (int, float))
+                and not isinstance(r.get(field), bool)
+                and math.isfinite(r[field]) and r[field] >= 0]
+    latencies = _nums("latency_ms")
+    prompt_tokens = _nums("prompt_tokens")
+    completion_tokens = _nums("completion_tokens")
     cached = [r.get("cached_tokens") for r in runs]
-    known_cached = [c for c in cached if isinstance(c, int)]
+    known_cached = [c for c in cached if isinstance(c, int) and not isinstance(c, bool) and c >= 0]
     return {
         "total": total,
         "evaluated": len(evaluated),
@@ -81,5 +86,6 @@ def learning_effectiveness_report(baseline: list[dict], candidate: list[dict]) -
     }
     report["conditions"] = "同一基准任务集 / 同一模型与参数 / 每任务独立工作区 / 候选组注入 active+试用记忆"
     report["negative_cases"] = sorted({
-        r.get("task_id") for r in candidate if r.get("passed") is False})
+        str(r.get("task_id")) for r in candidate
+        if r.get("passed") is False and r.get("task_id") is not None})
     return report

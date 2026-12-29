@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from .acceptance import AcceptanceCriteria
 
@@ -14,13 +15,24 @@ from .acceptance import AcceptanceCriteria
 class BenchmarkDataset:
     def __init__(self, source):
         self.tasks = source if isinstance(source, list) else json.load(open(source, encoding="utf-8"))
+        if not isinstance(self.tasks, list) or not self.tasks:
+            raise ValueError("基准任务集应是非空任务列表")
         seen = set()
         for t in self.tasks:
+            if not isinstance(t, dict):
+                raise ValueError("基准任务应是对象 {task_id, goal, acceptance}")
+            # task_id 会拼进工作区路径, 含 / 或 .. 会越界写种子文件(第79轮探针)
+            if not isinstance(t.get("task_id"), str) or not re.fullmatch(
+                    r"[A-Za-z0-9][A-Za-z0-9_.-]*", t["task_id"]) or ".." in t["task_id"]:
+                raise ValueError(f"基准任务 id 不合法(只许字母数字_.-): {t.get('task_id')!r}")
             if t["task_id"] in seen:
                 raise ValueError(f"基准任务 id 重复: {t['task_id']}")
             seen.add(t["task_id"])
-            if "goal" not in t or "acceptance" not in t:
-                raise ValueError(f"基准任务缺少 goal/acceptance: {t.get('task_id')}")
+            if not isinstance(t.get("goal"), str) or not t["goal"].strip():
+                raise ValueError(f"基准任务缺少非空 goal: {t.get('task_id')}")
+            if not isinstance(t.get("acceptance"), dict) or not t["acceptance"]:
+                # 空验收的任务永远 unverified, 配对实验测不出东西
+                raise ValueError(f"基准任务缺少非空 acceptance: {t.get('task_id')}")
             AcceptanceCriteria(t["acceptance"])  # 验收类型非法时在加载期就失败
             seed = t.get("seed_files") or {}
             if not isinstance(seed, dict) or not all(

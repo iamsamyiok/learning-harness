@@ -1,7 +1,6 @@
 # memory/vector.py — MEM-009 可插拔向量检索(降级回退 FTS5)
 from __future__ import annotations
 
-import json
 from typing import Protocol
 
 

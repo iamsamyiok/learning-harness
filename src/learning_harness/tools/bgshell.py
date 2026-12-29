@@ -49,10 +49,14 @@ def run_bg(workspace_root: str, args: dict) -> str:
     out_f = open(os.path.join(jd, "out.log"), "wb")
     err_f = open(os.path.join(jd, "err.log"), "wb")
     popen_kw = {}
-    if os.name == "nt":
+    if os.name == "posix":
+        popen_kw["start_new_session"] = True  # 独立进程组, 可整组终止不残留
+    elif os.name == "nt":
         popen_kw["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
                                      | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    # stdin DEVNULL: 后台命令读 stdin 会永久挂起(同 shell.run 探针)
     proc = subprocess.Popen(_translate_python(command), shell=True, cwd=cwd, env=_child_env(),
+                            stdin=subprocess.DEVNULL,
                             stdout=out_f, stderr=err_f, **popen_kw)
     (out_f).close()
     (err_f).close()
@@ -138,7 +142,11 @@ def poll(workspace_root: str, args: dict) -> str:
         # (PermissionError); 轮询不能因此崩, 短暂重试后返回空等下一轮
         for attempt in range(10):
             try:
+                # 只读尾部: 全量 read 时后台 yes 类命令的巨型日志会 OOM
                 with open(p, "rb") as fh:
+                    fh.seek(0, os.SEEK_END)
+                    size = fh.tell()
+                    fh.seek(max(0, size - tail * 4))
                     data = fh.read().decode("utf-8", errors="replace")
                 return data[-tail:]
             except PermissionError:

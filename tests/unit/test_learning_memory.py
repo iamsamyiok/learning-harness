@@ -214,3 +214,50 @@ def test_expiry_and_ranking_dimensions():
     risky = {**strong, "id": "c", "regression_count": 2}
     assert r.rank([strong, risky], "x")[0]["id"] == "b"                # 出过回归的记忆被压低
 
+
+
+def test_csv_delimiter_applies_only_when_csv_is_write_target():
+    """分号惯例: 导出/写 CSV 时适用, 读 CSV 汇总写 txt 时不适用
+    (csv 容器词被通用词过滤后的漏注入, 2026-12-30 多记忆共存复测)。"""
+    from learning_harness.memory.retriever import csv_delimiter_applies, relevance
+    item = {"title": "CSV 文件用分号 ; 分隔字段，不用逗号",
+            "content": {"content": "CSV 用分号分隔"}, "scope": {}}
+    assert csv_delimiter_applies(item, "把 data.csv 导出成新的 CSV 文件")
+    assert csv_delimiter_applies(item, "把结果写入 out.csv")
+    assert not csv_delimiter_applies(item, "读 sales.csv 按 name 汇总写入 summary.txt")
+    assert relevance(item, "把 data.csv 导出成新的 CSV 文件") >= 0.45
+    other = {"title": "金额写成千分位", "content": {"content": "千分位"}, "scope": {}}
+    assert not csv_delimiter_applies(other, "导出成 CSV 文件")
+
+
+def test_scope_summary_concept_bridge_zh_only():
+    """2026-12-30 第十族摘要结构: scope task_types=summarize_article 与
+    file_task 不符且关键词 token 只命中 1 个, 多记忆库漏注入; 中文
+    总结/概括/提炼同义应桥接, 英文 summary.txt 文件名不应桥接。"""
+    from learning_harness.memory.retriever import scope_applies
+    scope = {"task_types": ["summarize_article"],
+             "keywords": ["总结", "summary", "文章", "article", "结构",
+                          "structure", "要点", "points"]}
+    assert scope_applies(scope, "读 article2.txt，把它总结写入 summary2.md",
+                         "file_task")
+    assert scope_applies(scope, "概括这篇报道的核心内容写入 digest.md",
+                         "file_task")
+    assert scope_applies(scope, "提炼主要观点，写成摘要文件", "file_task")
+    assert not scope_applies(scope, "把销售金额汇总写入 summary.txt",
+                             "file_task")
+
+
+def test_scope_coding_type_bridges_file_task_classification():
+    # 2026-12-30 第十一族代码风格: scope task_types=coding 与自动
+    # 分类 file_task 不符、关键词 docstring/类型标注目标里没有,
+    # 写函数目标漏注入。声明 coding 且目标写函数/.py 时适用;
+    # 非代码目标仍不适用。
+    from learning_harness.memory.retriever import scope_applies
+    scope = {"task_types": ["python", "coding"],
+             "keywords": ["docstring", "类型标注"]}
+    assert scope_applies(scope, "实现一个判断质数的函数写入 prime.py",
+                         "file_task")
+    assert scope_applies(scope, "读 task3.txt 把函数写进 helper.py",
+                         "file_task")
+    assert not scope_applies(scope, "把 article.txt 总结写入 summary.md",
+                             "file_task")

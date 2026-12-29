@@ -48,6 +48,10 @@ def _executor(cfg):
         except Exception:
             pass
     providers = _get(cfg, "providers") or []
+    if isinstance(providers, dict):
+        providers = [providers]
+    elif not isinstance(providers, (list, tuple)):
+        providers = []  # 畸形形态按没配处理, 不崩状态页
     for p in providers:
         if _get(p, "role") == "executor":
             return p
@@ -227,7 +231,10 @@ _KEYWORD_CODES = (
 
 
 def _latency_label(latency_ms) -> str | None:
-    if isinstance(latency_ms, bool) or not isinstance(latency_ms, (int, float)):
+    if (isinstance(latency_ms, bool)
+            or not isinstance(latency_ms, (int, float))
+            or latency_ms != latency_ms
+            or latency_ms in (float("inf"), float("-inf"))):
         return None
     ms = max(0, int(latency_ms))
     if ms < 1000:
@@ -248,7 +255,10 @@ def humanize_connection_result(result) -> dict:
         result = {"ok": False, "error": str(result)}
     latency = result.get("latency_ms")
     latency_ms = (max(0, int(latency)) if isinstance(latency, (int, float))
-                  and not isinstance(latency, bool) else None)
+                  and not isinstance(latency, bool)
+                  and latency == latency
+                  and latency not in (float("inf"), float("-inf"))
+                  else None)
     label = _latency_label(latency_ms)
     if result.get("ok"):
         detail = str(result.get("detail") or "")

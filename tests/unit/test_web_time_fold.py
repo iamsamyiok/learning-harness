@@ -46,7 +46,7 @@ def test_bing_search_no_key(monkeypatch):
         def raise_for_status(self):
             pass
 
-    monkeypatch.setattr(httpx.Client, "get", lambda self, url, **kw: R())
+    monkeypatch.setattr(web._CappedClient, "get", lambda self, url, **kw: R())
     out = web.search(".", {"query": "最新消息"})
     assert "provider=bing" in out and "最新消息标题" in out
     assert "来源: https://example.com/news" in out      # ck/a 解码真实来源
@@ -56,7 +56,7 @@ def test_bing_search_no_key(monkeypatch):
 def test_search_all_fail_human_not_fabricate(monkeypatch):
     monkeypatch.delenv("TAVILY_API_KEY", raising=False)
     monkeypatch.delenv("EXA_API_KEY", raising=False)
-    monkeypatch.setattr(httpx.Client, "get",
+    monkeypatch.setattr(web._CappedClient, "get",
                         lambda self, url, **kw: (_ for _ in ()).throw(IOError("down")))
     monkeypatch.setattr(httpx.Client, "post",
                         lambda self, url, **kw: (_ for _ in ()).throw(IOError("down")))
@@ -76,7 +76,7 @@ def test_open_page_jina_fallback_on_403(monkeypatch):
             return R(200, "Title: 真标题\n\n" + "正文内容。" * 30)
         return R(403, "forbidden")
 
-    monkeypatch.setattr(httpx.Client, "get", fake_get)
+    monkeypatch.setattr(web._CappedClient, "get", fake_get)
     out = web.open_page(".", {"url": "https://example.com/page"})
     assert "已打开" in out and "Jina Reader" in out and "真标题" in out
 

@@ -143,3 +143,99 @@ def test_parse_no_json_plain_text_is_final():
     # 容错(2026-12-22): 纯文本直接当最终回答, 不为格式让模型重说两轮
     a, note = parse_action("I think the answer is 42, because 6 times 7 equals 42.")
     assert a is not None and a.kind == "final" and "42" in a.content
+
+
+def test_dsml_tool_call_salvaged():
+    # 2026-12-29 OpenRouter free particle-1 实测原文形状(零宽字符+DSML)
+    from learning_harness.harness.action_parser import parse_action
+    text = ('<\u200b｜DSML｜ calls>\n'
+            '<\u200b｜DSML｜ invoke name="workspace.list_files">\n'
+            '<\u200b｜DSML｜ parameter name="limit" string="false">200'
+            '<\u200b/｜DSML｜ parameter>\n'
+            '<\u200b｜DSML｜ parameter name="path" string="true">.'
+            '<\u200b/｜DSML｜ parameter>\n'
+            '<\u200b/｜DSML｜ invoke>\n<\u200b/｜DSML｜ calls>')
+    action, err = parse_action(text)
+    assert err is None and action.kind == "tool_call"
+    assert action.name == "workspace.list_files"
+    assert action.arguments == {"limit": 200, "path": "."}
+    assert action.salvaged is True
+    # 多个不同 invoke 是显式有序调用: 先执行第一个, 其余下轮再发
+    # (2026-12-29 合并去重实测整段拒绝致 DSML 泄漏为最终回答)
+    two = text + text.replace("workspace.list_files", "workspace.read_file")
+    action2, _ = parse_action(two)
+    assert action2 is not None and action2.kind == "tool_call"
+    assert action2.name == "workspace.list_files"
+
+
+def test_dsml_multiple_distinct_invokes_executes_first():
+    # 2026-12-29 合并去重实测: read a.txt + read b.txt 两个不同
+    # invoke 被整段拒绝, DSML 文本当最终回答泄漏, 文件没写出
+    from learning_harness.harness.action_parser import parse_action
+    text = ('<｜DSML｜ calls>\n'
+            '<｜DSML｜ invoke name="workspace.read_file">\n'
+            '<｜DSML｜ parameter name="path" string="true">a.txt'
+            '</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n'
+            '<｜DSML｜ invoke name="workspace.read_file">\n'
+            '<｜DSML｜ parameter name="path" string="true">b.txt'
+            '</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n'
+            '</｜DSML｜ calls>')
+    action, err = parse_action(text)
+    assert err is None and action is not None
+    assert action.kind == "tool_call" and action.name == "workspace.read_file"
+    assert action.arguments == {"path": "a.txt"}
+
+
+# ── 2026-12-30 故障扩样回归 ──
+def test_bad_response_retryable_but_404_not():
+    # 坏 JSON/空 choices 是渠道瞬时抖动, 应退避重试; 模型名错重试没用
+    assert errors.MODEL_BAD_RESPONSE("x").retryable is True
+    assert ChatProvider.classify_status(404).retryable is False
+    assert ChatProvider.classify_status(400).retryable is False
+
+
+def test_no_hardcoded_external_notify():
+    # 402 余额不足曾硬编码向第三方 ntfy 主题外发通知(未配置未告知), 已删除
+    import learning_harness.providers.openai_compatible_chat as m
+    src = open(m.__file__, encoding="utf-8").read()
+    assert "ntfy" not in src
+    assert ChatProvider.classify_status(402).code == "MODEL_QUOTA_EXHAUSTED"
+
+
+@pytest.mark.asyncio
+async def test_native_tool_calls_salvaged():
+    def handler(req):
+        return httpx.Response(200, json={"choices": [{"message": {
+            "content": None,
+            "tool_calls": [{"id": "c1", "type": "function", "function": {
+                "name": "workspace.read_file",
+                "arguments": '{"path": "a.txt"}'}}]}}]})
+    out = await make_provider(handler).chat([{"role": "user", "content": "hi"}])
+    action, err = parse_action(out["content"])
+    assert err is None and action.kind == "tool_call"
+    assert action.name == "workspace.read_file" and action.arguments == {"path": "a.txt"}
+
+
+@pytest.mark.asyncio
+async def test_native_tool_calls_bad_args_is_bad_response_not_empty():
+    def handler(req):
+        return httpx.Response(200, json={"choices": [{"message": {
+            "content": None,
+            "tool_calls": [{"id": "c1", "type": "function", "function": {
+                "name": "workspace.read_file", "arguments": "{bad"}}]}}]})
+    with pytest.raises(errors.HarnessError) as ei:
+        await make_provider(handler).chat([{"role": "user", "content": "hi"}])
+    assert ei.value.code == "MODEL_BAD_RESPONSE" and ei.value.retryable is True
+
+
+def test_provider_client_survives_bracket_no_proxy(monkeypatch):
+    # 2026-12-30 故障扩样: NO_PROXY 含 [::1] 时 httpx trust_env 抛
+    # InvalidURL 崩任务; 客户端构造必须不解析 NO_PROXY
+    monkeypatch.setenv("NO_PROXY", "localhost,[::1]")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:8080")
+    from learning_harness.core.config import ProviderConfig
+    from learning_harness.providers.openai_compatible_chat import ChatProvider
+    p = ProviderConfig(base_url="https://api.example.com/v1",
+                       model_name="m", proxy="auto")
+    client = ChatProvider._make_client(p)  # 不抛即过
+    assert client is not None
