@@ -177,3 +177,14 @@ def test_news_all_sources_fail_human_error(monkeypatch):
     with pytest.raises(Exception) as exc:
         web._search_chain("AI 新闻", 5)
     assert "没查到" in str(exc.value) and "不要凭记忆编造" in str(exc.value)
+
+
+def test_english_news_query_detection():
+    # 2026-12-29 实测: 模型把中文新闻任务翻成英文搜, 旧 hint 全未命中,
+    # 补查/RSS/重排没触发, 结果全是官网首页
+    assert web._is_news_query("AI news December 2026 breakthroughs")
+    assert web._is_news_query(
+        "AI news December 2026 OR latest artificial intelligence news")
+    assert web._is_news_query("latest AI developments")
+    assert not web._is_news_query("how to use Python dict")
+    assert not web._is_news_query("newsletter signup page design")

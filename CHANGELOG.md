@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.20.1] - 2026-12-29
+
+### Fixed
+- Live-test fixes with free models (2026-12-29): reflection no longer dies on the first timeout. A transient reflector failure (timeout/unavailable/empty/rate-limit) retries once with a compacted trajectory (head+tail 6,000 chars), thinking disabled and output capped, so slow free models can still produce learning candidates instead of silently learning nothing.
+- English news queries are now recognized as news intent. Models often translate a Chinese news task into an English search ("AI news December 2026"); the old hints missed it, so the supplement/RSS/re-ranking never ran and results were official homepages. Standalone English `news`/`latest`/`breaking`/`headlines`/`today` now trigger the news path, including English Google News RSS for pure-English queries.
+- Doctor/status hint now mentions the `cloudflare` embedding mode.
+
 ## [0.20.0] - 2026-12-29
 
 ### Added

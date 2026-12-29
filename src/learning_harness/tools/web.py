@@ -729,6 +729,9 @@ _SEARCH_CACHE_LOCK = threading.Lock()
 _NEWS_HINTS = ("新闻", "最新消息", "头条", "资讯", "快讯", "最新", "今天",
                "今日", "最近", "刚刚", "latest news", "breaking news",
                "news today", "headlines")
+# 英文新闻意图(模型常把中文新闻任务翻成英文查询再搜, 如
+# "AI news December 2026"): 独立词 news/latest/breaking 即算新闻意图
+_NEWS_HINTS_EN = ("news", "latest", "breaking", "headlines", "today")
 # 这些意图不是找新闻, 即使带「最新」也不补查不重排(防搞坏正常查询)
 _NON_NEWS_HINTS = ("版本", "下载", "官网", "文档", "教程", "怎么", "如何",
                    "价格", "多少钱", "什么意思")
@@ -765,7 +768,10 @@ def _is_news_query(query: str) -> bool:
     q = query.lower()
     if any(h in q for h in _NON_NEWS_HINTS):
         return False
-    return any(h in q for h in _NEWS_HINTS)
+    if any(h in q for h in _NEWS_HINTS):
+        return True
+    words = set(re.findall(r"[a-z]+", q))
+    return bool(words & set(_NEWS_HINTS_EN))
 
 
 def _news_core(query: str) -> str:
@@ -949,6 +955,12 @@ def _search_chain(query: str, n: int) -> tuple[str, list[dict]]:
         jobs.append(("rss_en", lambda: ("google_news_rss_en",
                                         _search_google_news_rss(
                                             en_query, n, rss_timeout, "en"),
+                                        [])))
+    if not en_query and not re.search(r"[\u4e00-\u9fff]", query):
+        # 纯英文新闻查询: 英文 RSS 并入(中文 RSS 对英文查询命中差)
+        jobs.append(("rss_en", lambda: ("google_news_rss_en",
+                                        _search_google_news_rss(
+                                            query, n, rss_timeout, "en"),
                                         [])))
     jobs.append(("rss_zh", lambda: ("google_news_rss",
                                     _search_google_news_rss(
