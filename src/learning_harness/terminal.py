@@ -8,7 +8,17 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
+
+_CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def strip_terminal_controls(text) -> str:
+    """模型/工具/记忆标题是不可信输入: 直打终端可清屏、写剪贴板(OSC52)、
+    伪造提示行(\r)。终端输出前剥控制字符, 只留换行与制表。"""
+    return _CTRL.sub("", str(text or ""))
+
 
 SLASH_HELP = """斜杠命令:
   /help     本帮助
@@ -45,6 +55,9 @@ def _stage_line(event_type: str, payload: dict, started: float) -> str | None:
 def run_chat(harness, session_id: str | None = None, continue_latest: bool = False,
              input_fn=input, print_fn=print, confirm_fn=None) -> str:
     """终端多轮聊天主循环。返回会话 id。EOF/Ctrl-C 退出不丢会话。"""
+    _raw_print = print_fn
+    print_fn = lambda *a, **k: _raw_print(  # noqa: E731
+        *(strip_terminal_controls(x) for x in a), **k)
     if session_id:
         sess = harness.sessions.get(session_id)
         if sess is None:

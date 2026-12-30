@@ -177,6 +177,8 @@ display:flex;flex-direction:column}
       <select id="cfgPreset" onchange="presetChanged()">
         <option value="modelscope">ModelScope 魔搭（有免费额度）</option>
         <option value="openrouter">OpenRouter（免费模型池）</option>
+        <option value="groq">Groq（免费，速度快）</option>
+        <option value="zai">Z.AI GLM（免费 Flash）</option>
         <option value="ark">火山引擎（付费，质量好）</option>
         <option value="custom">其他（自己填地址）</option>
       </select>
@@ -287,7 +289,13 @@ window.__lhReady = false;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let busy = false, lastPayload = null, currentSession = localStorage.getItem('lh-session') || null;
+// onclick 里的 JS 字符串参数: esc 只转 HTML 实体, 浏览器解码后引号仍能
+// 冲出 JS 字符串(文件名含 ' 即可注入)。JSON 编码再 esc 才安全。
+const jsq = s => esc(JSON.stringify(String(s ?? '')));
+const store = {get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } },
+  set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} },
+  remove(k){ try{ localStorage.removeItem(k); }catch(e){} }};
+let busy = false, lastPayload = null, currentSession = store.get('lh-session') || null;
 function tickClock(){ const el = $('clockBar');
   if(el) el.textContent = new Date().toTimeString().slice(0,8); }
 tickClock(); setInterval(tickClock, 1000);
@@ -319,11 +327,11 @@ const post = (url, body) => req(url, {method:'POST',
 
 // 主题: 跟随系统, 可切换并记住
 function applyTheme(t){ document.documentElement.dataset.theme = t; }
-applyTheme(localStorage.getItem('lh-theme') ||
+applyTheme(store.get('lh-theme') ||
   (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
 function toggleTheme(){
   const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  localStorage.setItem('lh-theme', t); applyTheme(t);
+  store.set('lh-theme', t); applyTheme(t);
 }
 function toggleSide(){ $('side').classList.toggle('hide'); }
 if(innerWidth < 760) $('side').classList.add('hide');
@@ -334,9 +342,9 @@ function toggleChip(el){ el.classList.toggle('on'); }
 
 // 草稿: 刷新不丢
 for(const id of ['goal','checkText']){
-  $(id).value = localStorage.getItem('lh-draft-' + id) || '';
+  $(id).value = store.get('lh-draft-' + id) || '';
   $(id).addEventListener('input', () => {
-    localStorage.setItem('lh-draft-' + id, $(id).value); autoGrow($(id)); });
+    store.set('lh-draft-' + id, $(id).value); autoGrow($(id)); });
   autoGrow($(id));
 }
 function autoGrow(el){ el.style.height = 'auto';
@@ -358,7 +366,7 @@ function showView(name){
   if(innerWidth < 760) $('side').classList.add('hide');
 }
 async function newChat(){ showView('chat'); currentSession = null;
-  localStorage.removeItem('lh-session');
+  store.remove('lh-session');
   $('thread').innerHTML =
   '<div class="empty-hero"><h1>想让它做什么？</h1>' +
   '<p>直接打字说就行。可以连续聊、追问、改方向，它能看文件、改文件、跑命令，做完会总结经验。</p></div>';
@@ -377,7 +385,7 @@ function addMsg(role, html){
 async function ensureSession(){
   if(currentSession) return currentSession;
   const sess = await post('/api/sessions', {title: ''});
-  currentSession = sess.id; localStorage.setItem('lh-session', sess.id);
+  currentSession = sess.id; store.set('lh-session', sess.id);
   return sess.id;
 }
 async function stopChat(){
@@ -405,7 +413,7 @@ async function send(retryPayload){
     addMsg('user', esc(goal) + (payload.check_text
       ? '<div class="check-line">检查标准：' + esc(payload.check_text) + '</div>' : ''));
     $('goal').value = ''; $('checkText').value = '';
-    localStorage.removeItem('lh-draft-goal'); localStorage.removeItem('lh-draft-checkText');
+    store.remove('lh-draft-goal'); store.remove('lh-draft-checkText');
     autoGrow($('goal'));
   }
   busy = true; $('sendBtn').disabled = true;
@@ -456,7 +464,9 @@ async function send(retryPayload){
       while((idx = buf.indexOf('\n\n')) >= 0){
         const chunk = buf.slice(0, idx); buf = buf.slice(idx + 2);
         const ev = (chunk.match(/^event: (.+)$/m) || [])[1];
-        const data = JSON.parse((chunk.match(/^data: (.+)$/m) || [])[1] || '{}');
+        let data = {};
+        try{ data = JSON.parse((chunk.match(/^data: (.+)$/m) || [])[1] || '{}'); }
+        catch(e){ continue; }  // 畸形事件行跳过, 不把整轮判失败
         if(ev === 'status'){ liveText = data.text || liveText;
           liveMeta = '已完成 ' + (data.steps_done || 0) + ' 步 · 预计约 '
             + (data.expected_steps || '?') + ' 步'
@@ -466,13 +476,13 @@ async function send(retryPayload){
             clock: data.clock || clockNow()}); renderLive(); }
         else if(ev === 'confirm'){
           const cid = data.confirm_id;
-          body.innerHTML = stepsHtml('等你确认') + '<div class="item" id="confirm-' + cid + '">' +
+          body.innerHTML = stepsHtml('等你确认') + '<div class="item" id="confirm-' + esc(cid) + '">' +
             '<div class="title">它想做一步需要你同意的操作</div>' +
             '<div class="meta">' + esc(data.detail) + '</div>' +
-            '<div class="row"><button class="btn" onclick="answerConfirm(\'' + cid + '\',true)">同意，继续</button>' +
-            '<button class="btn danger" onclick="answerConfirm(\'' + cid + '\',false)">不要做</button></div></div>';
+            '<div class="row"><button class="btn" onclick="answerConfirm(' + jsq(cid) + ',true)">同意，继续</button>' +
+            '<button class="btn danger" onclick="answerConfirm(' + jsq(cid) + ',false)">不要做</button></div></div>';
         }
-        else if(ev === 'delta'){ streamed += data.text; renderLive(); }
+        else if(ev === 'delta'){ streamed += data.text || ''; renderLive(); }
         else if(ev === 'done'){ clearInterval(tick); syncStepsOpen();
           body.innerHTML = stepsHtml('过程 ' + stepList.length + ' 步 · '
             + clockNow() + ' 完成') + resultHtml(data);
@@ -503,7 +513,8 @@ function autoOpenPreview(out){
   // 生成的网页自动打开预览, 不用手动点(优先 HTML, 其次第一个文件)
   const files = out.files || (out.artifacts || []).map(p => ({path: p,
     preview_url: '/preview/' + p.split('/').map(encodeURIComponent).join('/')}));
-  const target = files.find(f => /\.html?$/i.test(f.path)) || null;
+  const target = files.find(f => /\.html?$/i.test(f.path)
+    && String(f.preview_url || '').startsWith('/preview/')) || null;
   if(target) openPreview(target.preview_url, target.path);
 }
 function resultHtml(out){
@@ -531,10 +542,11 @@ function resultHtml(out){
     preview_url: '/preview/' + p.split('/').map(encodeURIComponent).join('/')}));
   files.forEach(fl => {
     const isHtml = /\.html?$/i.test(fl.path);
-    html += '<div class="check-line">📄 <a href="#" onclick="openPreview(\'' +
-      esc(fl.preview_url) + '\',\'' + esc(fl.path) + '\');return false">' + esc(fl.path) + '</a> ' +
+    const safeUrl = String(fl.preview_url || '').startsWith('/preview/')
+      ? fl.preview_url : '#';
+    html += '<div class="check-line">📄 <a href="#" onclick="openPreview(' + jsq(safeUrl) + ',' + jsq(fl.path) + ');return false">' + esc(fl.path) + '</a> ' +
       (isHtml ? '← 已自动打开预览' : '← 点开预览') +
-      ' <a href="' + esc(fl.preview_url) + '" target="_blank" rel="noopener" class="meta">新窗口</a></div>';
+      ' <a href="' + esc(safeUrl) + '" target="_blank" rel="noopener" class="meta">新窗口</a></div>';
   });
   if(out.status === 'waiting_user')
     html += '<div class="check-line">它在等你回答，直接在下面回复就行。</div>';
@@ -556,9 +568,8 @@ async function loadHistory(){
   try{
     const sessions = await get('/api/sessions?limit=30', 4000, 0);
     $('histList').innerHTML = sessions.length ? sessions.map(x =>
-      '<div class="hist-item" title="' + esc(x.title || '新对话') + '" onclick="openSession(\'' +
-      x.id + '\')">' + esc((x.title || '新对话').slice(0, 40)) +
-      ' <span class="meta" onclick="event.stopPropagation();delSession(\'' + x.id + '\')" title="删除">✕</span></div>').join('')
+      '<div class="hist-item" title="' + esc(x.title || '新对话') + '" onclick="openSession(' + jsq(x.id) + ')">' + esc((x.title || '新对话').slice(0, 40)) +
+      ' <span class="meta" onclick="event.stopPropagation();delSession(' + jsq(x.id) + ')" title="删除">✕</span></div>').join('')
       : '<div class="meta" style="padding:6px 10px">还没有</div>';
   }catch(e){ $('histList').innerHTML = '<div class="meta" style="padding:6px 10px">暂时加载不到，不影响打字，稍后自动重试</div>'; setTimeout(loadHistory, 5000); }
 }
@@ -569,7 +580,7 @@ async function delSession(sid){
   loadHistory();
 }
 async function openSession(sid){
-  showView('chat'); currentSession = sid; localStorage.setItem('lh-session', sid);
+  showView('chat'); currentSession = sid; store.set('lh-session', sid);
   try{
     const sess = await get('/api/sessions/' + sid, 6000, 0);
     $('thread').innerHTML = '';
@@ -601,10 +612,10 @@ async function loadLearned(){
       ' · ' + (m.valid_until ? '失效 ' + esc(String(m.valid_until).slice(0, 10)) : '长期有效') +
       (m.superseded_by ? ' · 已被新经验取代' : '') +
       (((m.content || {}).skill || {}).steps ? ' · 技能 v' + (((m.content || {}).skill || {}).version || 1) : '') +
-      '</div><div class="row"><button class="btn" onclick="memTimeline(\'' + m.id + '\')">看演变</button></div>' +
-      '<div class="meta" id="tl-' + m.id + '"></div>' +
+      '</div><div class="row"><button class="btn" onclick="memTimeline(' + jsq(m.id) + ')">看演变</button></div>' +
+      '<div class="meta" id="tl-' + esc(m.id) + '"></div>' +
       ((m.status === 'active' || m.status === 'monitored')
-        ? '<div class="row"><button class="btn danger" onclick="memAction(\'rollback\',\'' + m.id + '\')">忘掉它</button></div>' : '') +
+        ? '<div class="row"><button class="btn danger" onclick="memAction(' + jsq('rollback') + ',' + jsq(m.id) + ')">忘掉它</button></div>' : '') +
       '</div>').join('');
     if(props.length) html += '<h2 style="margin-top:20px">学习记录</h2>' + props.map(p =>
       '<div class="item"><span class="tag">' + esc(STATUS_ZH[p.status] || p.status) + '</span>' +
@@ -654,11 +665,11 @@ async function loadDashboard(){
       '<button class="btn" onclick="runDream()">现在整理一次</button> <span class="meta" id="dreamResult"></span>' +
       '<h2>把文档教给它</h2><div class="meta">选一个 md/txt 文档, 它会切分、脱敏, 经检查后记进经验图(先试用, 不直接当真理)。</div>' +
       '<input type="file" id="docFile" accept=".md,.markdown,.txt"> <button class="btn" onclick="importDoc()">导入文档</button> <span class="meta" id="docResult"></span>';
-    loadMeta(); loadPrompt(); loadGraph(); loadEvolve(); loadDream();
+    loadMetaStrategy(); loadPrompt(); loadGraph(); loadEvolve(); loadDream();
   }catch(e){ $('dashboard').innerHTML = '<div class="meta">加载失败：' + esc(e.message) + '</div>'; }
 }
 
-async function loadMeta(){
+async function loadMetaStrategy(){
   try{
     const m = await get('/api/meta'); const s = m.strategy || {};
     const ev = (m.evolution || []).slice(-5).reverse().map(e =>
@@ -666,8 +677,8 @@ async function loadMeta(){
       (e.action==='adopt' ? '换了更好的学法' : e.action==='rollback' ? '试了发现更差, 已退回' : '试了, 保持原样') +
       (e.tasks ? '（对照 ' + e.tasks + ' 题: 原来对 ' + e.current_hits + ' / 新法对 ' + e.candidate_hits + '）' : '')
     ).join('<br>');
-    $('metaBox').innerHTML = '找经验的严格程度 ' + s.min_relevance + ' · 每次最多带 ' + s.top_k +
-      ' 条经验 · 经验篇幅上限 ' + s.budget_chars + ' 字' + (ev ? '<br>' + ev : '<br>还没优化过');
+    $('metaBox').innerHTML = '找经验的严格程度 ' + esc(s.min_relevance) + ' · 每次最多带 ' + esc(s.top_k) +
+      ' 条经验 · 经验篇幅上限 ' + esc(s.budget_chars) + ' 字' + (ev ? '<br>' + ev : '<br>还没优化过');
   }catch(e){ const b=$('metaBox'); if(b) b.textContent='暂时看不到学习方式'; }
 }
 
@@ -698,7 +709,7 @@ async function loadGraph(){
     const g = await get('/api/graph'); const n = g.nodes || {}; const e = g.edges || {};
     const rel = {supports:'支持', conflicts:'冲突', supersedes:'取代', caused_by:'源于任务', applies_to:'曾用于任务', derived_from:'来自文档'};
     const recent = (g.recent_relations || []).slice(0,5).map(r =>
-      esc(r.src_title || r.src_kind) + ' —' + (rel[r.relation] || r.relation) + '→ ' + esc(r.dst_title || r.dst_kind)
+      esc(r.src_title || r.src_kind) + ' —' + esc(rel[r.relation] || r.relation || '') + '→ ' + esc(r.dst_title || r.dst_kind)
     ).join('<br>');
     $('graphBox').innerHTML = '任务 ' + (n.task||0) + ' 个 · 经验 ' + (n.experience||0) + ' 条 · 技能 ' + (n.skill||0) +
       ' 个 · 文档 ' + (n.document||0) + ' 段 · 关系 ' + Object.values(e).reduce((a,b)=>a+b,0) + ' 条' + (recent ? '<br>' + recent : '<br>做几个任务后, 这里会出现关系');
@@ -724,7 +735,7 @@ async function loadEvolve(){
 }
 async function runEvolve(){
   $('evolveResult').textContent = '正在变异并同题对照…';
-  try{ const r = await post('/api/evolve/run', {}); $('evolveResult').textContent = r.plain; loadEvolve(); loadMeta(); loadPrompt(); }
+  try{ const r = await post('/api/evolve/run', {}); $('evolveResult').textContent = r.plain; loadEvolve(); loadMetaStrategy(); loadPrompt(); }
   catch(e){ $('evolveResult').textContent = '进化没成功：' + e.message; }
 }
 async function rollbackEvolve(){
@@ -746,6 +757,7 @@ async function runDream(){
 async function importDoc(){
   const f = $('docFile').files[0];
   if(!f){ $('docResult').textContent = '先选一个文档'; return; }
+  if(f.size > 7 * 1024 * 1024){ $('docResult').textContent = '文档太大了(上限约 7MB), 拆小一点再导入'; return; }
   $('docResult').textContent = '正在导入…';
   try{
     const text = await f.text();
@@ -769,12 +781,12 @@ async function optimizeMeta(){
   try{
     const r = await post('/api/meta/optimize', {});
     $('metaResult').textContent = r.plain + (r.rationale && r.rationale.length ? '（' + r.rationale.join('；') + '）' : '');
-    loadMeta();
+    loadMetaStrategy();
   }catch(e){ $('metaResult').textContent = '优化没成功：' + e.message; }
 }
 
 async function loadSchedules(){ try{ const items = await get('/api/schedules');
-  $('schedules').innerHTML = items.map(t=>'<div class="item"><span class="title">'+esc(t.name)+'</span><div class="meta">'+esc(t.prompt||'')+' · 下次 '+esc(t.next_run_at||'')+' · 上次 '+esc(t.last_status||'还没跑')+'</div><button class="btn" onclick="delSchedule(\''+t.id+'\')">删除</button></div>').join('') || '<div class="meta">暂无定时任务</div>';
+  $('schedules').innerHTML = items.map(t=>'<div class="item"><span class="title">'+esc(t.name)+'</span><div class="meta">'+esc(t.prompt||'')+' · 下次 '+esc(t.next_run_at||'')+' · 上次 '+esc(t.last_status||'还没跑')+'</div><button class="btn" onclick="delSchedule('+jsq(t.id)+')">删除</button></div>').join('') || '<div class="meta">暂无定时任务</div>';
  }catch(e){ $('schedules').innerHTML='<div class="meta">加载失败：'+esc(e.message)+'</div>'; } }
 async function addSchedule(){ const body={name:$('schName').value,prompt:$('schPrompt').value,daily_at:$('schDaily').value||null,interval_minutes:$('schInterval').value?parseInt($('schInterval').value):null};
   try{ await post('/api/schedules',body); loadSchedules(); }catch(e){ alert(e.message); } }
@@ -834,7 +846,7 @@ async function loadSettings(){
 function presetChanged(fill = true){
   const pr = PRESETS[$('cfgPreset').value];
   $('keyHint').textContent = pr ? ('Key 在这里拿：' + pr.key_hint) : '自己填接口地址、模型名和 Key。';
-  if(fill && pr){ $('cfgBaseUrl').value = pr.base_url; $('cfgModel').value = pr.model_name; }
+  if(fill && pr){ $('cfgBaseUrl').value = pr.base_url; $('cfgModel').value = pr.model_name; if(pr.thinking) $('cfgThinking').value = pr.thinking; }
 }
 async function saveSettings(){
   if(!$('cfgBaseUrl').value.trim() || !$('cfgModel').value.trim()){
@@ -842,8 +854,8 @@ async function saveSettings(){
   $('saveBtn').disabled = true; $('cfgState').textContent = '保存中…';
   try{
     const out = await post('/api/settings', {preset: $('cfgPreset').value,
-      base_url: $('cfgBaseUrl').value.trim(), model_name: $('cfgModel').value.trim(),
-      api_key: $('cfgKey').value.trim() || null, thinking: $('cfgThinking').value,
+      base_url: $('cfgBaseUrl').value.trim(), model_name: $('cfgModel').value.trim(), thinking: $('cfgThinking').value,
+      api_key: $('cfgKey').value.trim() || null,
       memory_embedding: $('cfgEmbedding').value,
       embedding_api_key: $('cfgEmbKey').value.trim() || null,
       tavily_api_key: $('cfgTavilyKey').value.trim() || null,
@@ -911,7 +923,7 @@ async function saveAutoUpdate(){
   try{ await post('/api/settings', {auto_check_update: $('cfgAutoUpdate').checked}); }catch(e){}
 }
 // 文件预览全宽(0.18.2, 参考 OpenCode): 选择存本地配置, 跨重启保留
-let previewUrl = '', previewFull = localStorage.getItem('lh-preview-full') === '1';
+let previewUrl = '', previewFull = store.get('lh-preview-full') === '1';
 function applyPreviewWidth(){
   $('previewPanel').classList.toggle('full', previewFull);
   $('previewWidthBtn').textContent = previewFull ? '恢复宽度' : '全宽';
@@ -919,7 +931,7 @@ function applyPreviewWidth(){
 }
 async function togglePreviewWidth(){
   previewFull = !previewFull;
-  localStorage.setItem('lh-preview-full', previewFull ? '1' : '0');
+  store.set('lh-preview-full', previewFull ? '1' : '0');
   applyPreviewWidth();
   try{ await post('/api/settings', {preview_full_width: previewFull}); }catch(e){}
 }
@@ -957,7 +969,7 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape') closePreview(
 get('/api/settings', 4000, 0).then(s2 => {
   if(typeof s2.preview_full_width === 'boolean'){
     previewFull = s2.preview_full_width;
-    localStorage.setItem('lh-preview-full', previewFull ? '1' : '0');
+    store.set('lh-preview-full', previewFull ? '1' : '0');
     applyPreviewWidth();
   }
 }).catch(()=>{});

@@ -323,7 +323,7 @@ async def test_governance_lifecycle_reject_revoke_retire_rollback(cfg):
         mid = h.memory.list_items()[0]["id"]
         h.governance.retire_memory(mid, "先停用")
         assert h.memory.get(mid)["status"] == "deprecated"
-        with pytest.raises(errors.HarnessError, match="状态不符"):
+        with pytest.raises(errors.HarnessError, match="不需要退役"):
             h.governance.retire_memory(mid)                                # 不能重复退役
         with pytest.raises(errors.HarnessError, match="不可回滚"):
             h.governance.rollback_memory(mid, "x")
@@ -446,3 +446,33 @@ def test_effect_report_refuses_to_claim_learning_without_evidence():
     flat = learning_effectiveness_report(noisy, [{"passed": p, "memory_injected": True}
                                                  for p in [True] * 9 + [False] * 3])
     assert flat["verdict"].startswith("效果不确定")                   # 基线不在天花板时, 小变化仍叫"效果不确定"
+
+
+async def test_no_model_response_does_not_burn_trial_injections(cfg):
+    """模型没应答(限速/鉴权/断网)不烧试用注入额度: 记忆没被模型看见,
+    不能 trial_exhausted 退役(2026-12-30 Kilo 鉴权失败实测烧光额度)。"""
+    queue = [tool_call("workspace.write_file", path="notes.md", content="x"),
+             tool_call("workspace.read_file", path="notes.md"),
+             final("written notes.md"), refl()]
+    h, _ = make_harness(cfg, queue)
+    try:
+        r1 = await h.execute("create notes.md",
+                             acceptance={"file_exists": {"path": "notes.md"}},
+                             task_type="file_task")
+        assert r1["passed"] is True
+        mid = h.memory.list_items()[0]["id"]
+        queue += [errors.MODEL_AUTH_ERROR("鉴权失败")]
+        r2 = await h.execute("create notes2.md", task_type="file_task",
+                             learn=False)
+        assert r2["memory_injected"] == [mid]       # 检索注入了
+        row = h.memory.list_items()[0]
+        assert (row["usage_count"] or 0) == 0       # 但模型没应答, 不计数
+        assert row["status"] == "monitored"         # 没被耗尽退役
+        queue += [final("done again")]
+        r3 = await h.execute("create notes3.md",
+                             acceptance={"output_contains": {"text": "done again"}},
+                             task_type="file_task", learn=False)
+        assert r3["memory_injected"] == [mid]
+        assert h.memory.list_items()[0]["usage_count"] == 1  # 真应答才计数
+    finally:
+        h.close()

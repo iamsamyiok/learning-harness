@@ -20,7 +20,9 @@ from .experiments import ExperimentRunner
 
 PROVIDER_FATAL = frozenset({"MODEL_QUOTA_EXHAUSTED", "MODEL_AUTH_ERROR"})          # 重试没有意义
 PROVIDER_TRANSIENT = frozenset({"MODEL_RATE_LIMIT", "MODEL_UNAVAILABLE", "MODEL_TIMEOUT",
-                                "MODEL_BAD_RESPONSE"})                            # 通常是限速 / 空响应
+                                "MODEL_BAD_RESPONSE", "MODEL_EMPTY_RESPONSE"})
+# 通常是限速 / 空响应; EMPTY_RESPONSE 曾漏在集外, 空回答被记成任务失败
+# 污染配对结论(第81轮 Groq 批次实证, 该批作废不计分)
 
 
 def _benchmark_confirm(kind: str, message: str) -> bool:

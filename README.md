@@ -28,7 +28,7 @@ learning-harness serve
 `learning-harness` runs tasks with an LLM, checks the result **deterministically** instead of trusting the model's "done", reflects on what happened, and puts every learning candidate through an **automatic learning contract**: candidates from deterministically verified runs, with real evidence refs, a specific scope and low risk, are published automatically as **trial memories** (injection cap + TTL); everything else is auto-rejected with a machine-readable reason code. Trial memories that keep helping are promoted automatically; regressions roll them back automatically. No human approval queue. And when you ask "is it actually learning?", it answers with a measurement — or says it can't tell.
 
 - Local-first: Python 3.11+, one SQLite file, no cloud services, no Docker.
-- Works with any OpenAI-compatible Chat Completions endpoint, **including free tiers** (presets for ModelScope and OpenRouter).
+- Works with any OpenAI-compatible Chat Completions endpoint, **including free tiers** (presets for ModelScope, OpenRouter, Groq and Z.AI GLM).
 - Plain chat completions only — no native tool-calling required.
 - Your API key never appears in config files, logs or exports (covered by tests).
 
@@ -143,7 +143,7 @@ Pick a provider, paste the key (input is hidden), choose the workspace folder th
 ```
 </details>
 
-**First time?** `learning-harness quickstart` prints the 5-minute path to your first `verified_success` task; `learning-harness quickstart --write ./lh-quickstart` writes a starter task pack (acceptance file included, no hand-written JSON). Setup also explains each preset's thinking mode (`--thinking auto|disabled|enabled`).
+**First time?** `learning-harness quickstart` prints the 5-minute path to your first `verified_success` task and writes the starter task pack to `./lh-quickstart` (acceptance file included, no hand-written JSON; existing files are not overwritten without `--force`); `--write DIR` chooses another directory. Setup also explains each preset's thinking mode (`--thinking auto|disabled|enabled`).
 
 Non-interactive (scripts, CI): `learning-harness setup --preset modelscope --key-stdin --workspace ./ws < key.txt`
 Other endpoint: `--preset custom --base-url https://host/v1 --model your-model --env-name MY_KEY`.
@@ -306,7 +306,7 @@ Each task runs twice in separate workspaces — without memory (baseline) and wi
 | Command | What it does |
 |---|---|
 | `setup` | Wizard: provider (with thinking-mode notes), key, workspace. Ends with a health check |
-| `quickstart [--write DIR] [--force] [--json]` | 5-minute path to the first `verified_success` task; `--write` emits the starter task pack |
+| `quickstart [--write DIR] [--force] [--json]` | 5-minute path to the first `verified_success` task; writes the starter task pack to `./lh-quickstart` by default (`--write DIR` for another directory) |
 | `mcp-server [--data-dir DIR] [--namespace NAME]` | MCP stdio server: `memory_search` / `learning_health` / `learning_decisions` / `learn_candidate` for other agents (contract-governed) |
 | `conventions export [--out FILE]` · `conventions import --file FILE [--confirm]` | Team convention library export/import (import is dry-run without `--confirm`; confirmed imports still pass the contract into E1 trial) |
 | `doctor` | Config, key, model connectivity, real chat probe, workspace, data directory |

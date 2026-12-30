@@ -57,6 +57,30 @@ SEARCH_BUDGET_S = 15.0
 OPEN_BUDGET_S = 15.0
 CHANNEL_TIMEOUT_S = 8.0     # 单渠道上限(有 Key 的 API 通常 1-3 秒)
 SEARCH_CACHE_TTL_S = 600.0  # 同一查询 10 分钟内不重复联网
+BODY_MAX_BYTES = 2_000_000  # 页面正文字节上限: 全量载入时大页面/压缩炸弹可 OOM
+
+
+def _read_capped(resp) -> bytes:
+    """流式读响应体, 超上限截断丢弃剩余(正文最终只返回 ≤20k 字符)。"""
+    chunks, total = [], 0
+    for chunk in resp.iter_bytes(65536):
+        room = BODY_MAX_BYTES - total
+        if room <= 0:
+            break
+        chunks.append(chunk[:room])
+        total += len(chunk)
+        if total > BODY_MAX_BYTES:
+            break
+    return b"".join(chunks)
+
+
+class _CappedClient(httpx.Client):
+    """get() 改流式有界读: 大页面/压缩炸弹不再全量载入内存。"""
+
+    def get(self, url, **kw):  # type: ignore[override]
+        with self.stream("GET", url, **kw) as resp:
+            resp._content = _read_capped(resp)
+            return resp
 
 
 class _Deadline:
@@ -104,7 +128,45 @@ def _http_client(timeout: float = 15, headers: dict | None = None,
         kw["headers"] = headers
     if proxy:
         kw["proxy"] = proxy
-    return httpx.Client(**kw)
+    return _CappedClient(**kw)
+
+
+def _numeric_ipv4(host: str):
+    """inet_aton 形态的数字 IPv4 归一化: 单整数(2130706433)/十六进制
+    (0x7f000001)/八进制(0177.0.0.1)/短写(127.1) 都是回环的常见 SSRF
+    编码绕过, ipaddress 不认、走代理时又跳过 DNS 校验(2026-12-30 审计
+    实测全部放行)。返回 IPv4Address 或 None(非数字形态)。"""
+    import ipaddress
+    parts = host.split(".")
+    if not (1 <= len(parts) <= 4):
+        return None
+    vals = []
+    for part in parts:
+        if not part:
+            return None
+        try:
+            if part.lower().startswith("0x"):
+                vals.append(int(part, 16))
+            elif len(part) > 1 and part.startswith("0") and part.isdigit():
+                vals.append(int(part, 8))
+            elif part.isdigit():
+                vals.append(int(part, 10))
+            else:
+                return None
+        except ValueError:
+            return None
+    if any(v < 0 for v in vals):
+        return None
+    # inet_aton 语义: 前 n-1 段各占 1 字节, 最后一段占剩余字节
+    if any(v > 255 for v in vals[:-1]):
+        return None
+    last_bits = 8 * (5 - len(vals))
+    if vals[-1] >= (1 << last_bits):
+        return None
+    addr = vals[-1]
+    for i, v in enumerate(vals[:-1]):
+        addr |= v << (24 - 8 * i)
+    return ipaddress.IPv4Address(addr)
 
 
 def _assert_public_url(url: str) -> None:
@@ -121,7 +183,7 @@ def _assert_public_url(url: str) -> None:
     try:
         literal = ipaddress.ip_address(host)
     except ValueError:
-        literal = None
+        literal = _numeric_ipv4(host)  # 数字编码形态先归一化再判定
     if literal is not None:
         if (literal.is_private or literal.is_loopback or literal.is_link_local
                 or literal.is_reserved or literal.is_multicast
@@ -830,6 +892,32 @@ def _search_google_news_rss(query: str, n: int, timeout_s: float,
     return out
 
 
+def _search_bing_news_rss(query: str, n: int, timeout_s: float) -> list[dict]:
+    """Bing News RSS 作新闻来源: 无 Key、条目自带时间; 与 Google News RSS
+    互为备份(任一不可达不拖死, 调用方封顶超时)。"""
+    with _http_client(timeout=max(0.5, timeout_s), headers={"User-Agent": UA},
+                      follow_redirects=True) as client:
+        resp = client.get("https://www.bing.com/news/search",
+                          params={"q": query, "format": "rss"})
+    resp.raise_for_status()
+    out = []
+    for it in _parse_feed_items(resp.text, n):
+        snippet = it["snippet"]
+        if it["when"]:
+            snippet = (it["when"] + (" · " + snippet if snippet else ""))[:300]
+        url = it["url"]
+        # Bing RSS 链接是 apiclick 跳转, 解出真实来源 URL 给用户看
+        m = re.search(r"[?&]url=([^&]+)", url)
+        if "bing.com/news/apiclick" in url and m:
+            from urllib.parse import unquote
+            url = unquote(m.group(1))
+        out.append({"title": it["title"], "url": url,
+                    "snippet": snippet, "_rss": True})
+    if not out:
+        raise ToolError("Bing News RSS 无条目")
+    return out
+
+
 def _rank_news_results(query: str, results: list[dict]) -> list[dict]:
     """新闻排序: 官网首页/词典/导航/概念解释页降权, 带日期的新闻条目、
     新闻域名、标题含核心词加权。只用于新闻类查询, 非新闻原样返回。"""
@@ -962,6 +1050,10 @@ def _search_chain(query: str, n: int) -> tuple[str, list[dict]]:
                                         _search_google_news_rss(
                                             query, n, rss_timeout, "en"),
                                         [])))
+    jobs.append(("rss_bing", lambda: ("bing_news_rss",
+                                      _search_bing_news_rss(
+                                          en_query or query, n, rss_timeout),
+                                      [])))
     jobs.append(("rss_zh", lambda: ("google_news_rss",
                                     _search_google_news_rss(
                                         query, n, rss_timeout, "zh"), [])))

@@ -125,8 +125,12 @@ class GovernanceService:
                       reason_code: str = "") -> dict:
         """退役: 停止注入但保留内容。"""
         item = self.memory.get(item_id)
-        if not item or item["status"] not in INJECTABLE:
-            raise errors.PROPOSAL_EVIDENCE_INVALID(f"状态不符, 无法退役: {item_id}")
+        if not item:
+            raise errors.PROPOSAL_EVIDENCE_INVALID(
+                f"找不到这条记忆: {item_id}, 用 learning-harness memory 查看现有记忆")
+        if item["status"] not in INJECTABLE:
+            raise errors.PROPOSAL_EVIDENCE_INVALID(
+                f"这条记忆当前状态是 {item['status']}, 不需要退役: {item_id}")
         self.memory.set_status(item_id, "deprecated")
         self.memory.end_validity(item_id)
         self.approvals.create("memory", item_id, "deprecated", actor,
@@ -139,9 +143,12 @@ class GovernanceService:
         """显式失效: 状态 invalidated 立刻停止注入; 旧状态与原因写入
         新版本与审计, restore_memory 可恢复。不是删除。"""
         item = self.memory.get(item_id)
-        if not item or item["status"] not in INJECTABLE:
+        if not item:
             raise errors.PROPOSAL_EVIDENCE_INVALID(
-                f"状态不符, 无法失效: {item_id}")
+                f"找不到这条记忆: {item_id}, 用 learning-harness memory 查看现有记忆")
+        if item["status"] not in INJECTABLE:
+            raise errors.PROPOSAL_EVIDENCE_INVALID(
+                f"这条记忆当前状态是 {item['status']}, 不需要失效: {item_id}")
         version = self._new_version(item_id, {
             "invalidated": True, "invalidated_reason": reason,
             "previous_status": item["status"]})
@@ -201,6 +208,11 @@ class GovernanceService:
         item = self.memory.get(item_id)
         if not item or item["status"] not in INJECTABLE:
             raise errors.PROPOSAL_EVIDENCE_INVALID(f"记忆不存在或非 active/monitored: {item_id}")
+        rank = {"E0": 0, "E1": 1, "E2": 2, "E3": 3, "E4": 4}
+        current = (item.get("content") or {}).get("evidence_level", "E1")
+        if rank.get(level, 0) <= rank.get(current, 1):
+            raise errors.PROPOSAL_EVIDENCE_INVALID(
+                f"证据等级只能升不能降/原地: 当前 {current}, 请求 {level}")
         support = max(len(item.get("support_runs", [])), item.get("verified_outcomes", 0) or 0)
         threshold = int((item.get("content") or {}).get("promote_verified")
                         or self.promote_verified)
@@ -289,7 +301,7 @@ class GovernanceService:
             item_cap = int((item.get("content") or {}).get(
                 "trial_max_injections") or self.trial_max_injections)
             if item["status"] == "monitored" \
-                    and (item.get("usage_count", 0) or 0) >= item_cap:
+                    and verified + regressions >= item_cap:
                 self.retire_memory(
                     item_id,
                     f"试用注入已达上限 {item_cap} 次仍未达到晋级门槛, 自动退役",
@@ -334,6 +346,82 @@ class GovernanceService:
                                 "held_out_required": True,
                                 "run_id": run_id})
 
+    def merge_duplicate_actives(self) -> list[dict]:
+        """双 active 重复记忆合并(2026-12-29 r26 实测: 两条同惯例都晋升
+        active/E2, 合同拒弱者取代强者, 重复注入浪费名额)。
+
+        安全门槛: 同命名空间、同类型、双向 detect_relation 都判
+        supports/supersedes(同极性近重复)才合并; 对立极性判 conflicts
+        永不合并。保留证据更强者(状态>证据等级>已验证>支持>注入),
+        计数取 max、support 并集、双向链接(supersedes/superseded_by)
+        与双边审计保留, 被并者 status=superseded 停注入不删除。"""
+        from ..memory.advanced import detect_relation, has_negation
+        from ..memory.temporal import is_currently_valid
+        rank = {"E0": 0, "E1": 1, "E2": 2, "E3": 3, "E4": 4}
+        def strength(m):
+            return (1 if m.get("status") == "active" else 0,
+                    rank.get((m.get("content") or {}).get(
+                        "evidence_level", "E1"), 1),
+                    int(m.get("verified_outcomes") or 0),
+                    len(m.get("support_runs") or []),
+                    int(m.get("usage_count") or 0))
+        def as_candidate(m):
+            return {"title": m.get("title", ""),
+                    "content": (m.get("content") or {}).get("content", ""),
+                    "type": m.get("item_type")}
+        actions: list[dict] = []
+        items = [m for m in self.memory.list_items()
+                 if m.get("status") in INJECTABLE and is_currently_valid(m)]
+        merged_away: set[str] = set()
+        for i, a in enumerate(items):
+            if a["id"] in merged_away:
+                continue
+            for b in items[i + 1:]:
+                if b["id"] in merged_away or a["id"] in merged_away:
+                    continue
+                if a.get("item_type") != b.get("item_type"):
+                    continue
+                ns = lambda m: str((m.get("scope") or {}).get(
+                    "namespace") or "default")
+                if ns(a) != ns(b):
+                    continue
+                rel_ab = detect_relation(as_candidate(a), b)["relation"]
+                rel_ba = detect_relation(as_candidate(b), a)["relation"]
+                if rel_ab not in ("supports", "supersedes") or \
+                        rel_ba not in ("supports", "supersedes"):
+                    continue
+                text_of = lambda m: (f"{m.get('title', '')} "
+                                     f"{(m.get('content') or {}).get('content', '')}")
+                if has_negation(text_of(a)) != has_negation(text_of(b)):
+                    continue  # 极性相反永不合并(防线, 不只靠 relation)
+                keeper, loser = (a, b) if strength(a) >= strength(b) else (b, a)
+                credit = self.memory.merge_duplicate_credit(
+                    keeper["id"], loser["id"])
+                fresh = self.memory.get(keeper["id"]) or keeper
+                merged_from = list((fresh.get("content") or {}).get(
+                    "merged_from") or [])
+                if loser["id"] not in merged_from:
+                    merged_from.append(loser["id"])
+                self._new_version(keeper["id"], {"merged_from": merged_from})
+                marked = self.memory.mark_superseded(loser["id"], keeper["id"])
+                for target, action in ((loser["id"], "merged_into"),
+                                       (keeper["id"], "merged_from")):
+                    self.approvals.create(
+                        "memory", target, action, "contract",
+                        scope={"reason": "双 active 同惯例重复合并, 计数取 max",
+                               "keeper_id": keeper["id"],
+                               "loser_id": loser["id"],
+                               "credit": credit,
+                               "valid_until": marked.get("valid_until"),
+                               "reason_codes": [contract_mod.DUPLICATE_MERGED]})
+                merged_away.add(loser["id"])
+                actions.append({"memory_item_id": loser["id"],
+                                "action": "merged_into",
+                                "keeper_id": keeper["id"],
+                                "reason_code": contract_mod.DUPLICATE_MERGED,
+                                "credit": credit})
+        return actions
+
     def sweep_trial(self) -> list[dict]:
         """清理过期/耗尽的试用记忆(检索前调用), 全部留审计。"""
         actions: list[dict] = []
@@ -351,7 +439,31 @@ class GovernanceService:
                     expired = True
             cap = int((item.get("content") or {}).get("trial_max_injections")
                       or self.trial_max_injections)
-            exhausted = (item.get("usage_count", 0) or 0) >= cap
+            # 试用耗尽只数有验收结论的注入: 模型限流/空回答的注入
+            # (passed=None 不奖惩)不该烧试用预算(2026-12-29 晚晋升
+            # 真测: 3 次限流注入把已验证 2 次的记忆推到上限退役)。
+            judged = (item.get("verified_outcomes", 0) or 0) + \
+                (item.get("regression_count", 0) or 0)
+            exhausted = judged >= cap
+            # 到上限但已达晋升门槛: 先晋升不退役(sweep 在检索前跑,
+            # 旧逻辑无条件退役, 晋升判定永远等不到下一次成功运行)。
+            support = max(len(item.get("support_runs", [])),
+                          item.get("verified_outcomes", 0) or 0)
+            threshold = int((item.get("content") or {}).get(
+                "promote_verified") or self.promote_verified)
+            if not expired and support >= threshold and \
+                    (item.get("regression_count", 0) or 0) < \
+                    (item.get("verified_outcomes", 0) or 0):
+                self.promote_evidence(
+                    item["id"], "E2",
+                    {"contract": contract_mod.TRIAL_PROMOTED,
+                     "verified_outcomes": item.get("verified_outcomes", 0),
+                     "support_runs": len(item.get("support_runs", []))},
+                    actor="contract")
+                actions.append({"memory_item_id": item["id"],
+                                "action": "promoted",
+                                "reason_code": contract_mod.TRIAL_PROMOTED})
+                continue
             if expired or exhausted:
                 code = contract_mod.TRIAL_EXPIRED if expired else contract_mod.TRIAL_EXHAUSTED
                 self.retire_memory(item["id"],
@@ -403,7 +515,12 @@ class GovernanceService:
                         action = "deprecated"
                 actions.append({"memory_item_id": item_id, "action": action,
                                 "reason_code": contract_mod.BENCHMARK_REGRESSION})
-            elif verdict.startswith("初步有效") and item["status"] == "monitored":
+            elif verdict.startswith("初步有效") and (
+                    item["status"] == "monitored"
+                    or (item.get("content") or {}).get(
+                        "evidence_level", "E1") in ("E1", "E2")):
+                # active/E2 此前无自动升 E3 路径(只晋升 monitored),
+                # 对照实验初步有效同样应给已晋升记忆升证据等级。
                 self.promote_evidence(
                     item_id, "E3",
                     {"experiment_id": experiment_id or "benchmark",

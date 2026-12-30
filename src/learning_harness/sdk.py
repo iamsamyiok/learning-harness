@@ -55,10 +55,23 @@ class LearningHarness:
                  core_budget_chars: int = 1000):
         if not str(data_dir).strip():
             raise LearningHarnessError("data_dir 不能为空")
-        if not 0.0 <= float(min_relevance) <= 1.0:
+        if isinstance(min_relevance, bool) or not isinstance(
+                min_relevance, (int, float)) or not 0.0 <= min_relevance <= 1.0:
             raise LearningHarnessError("min_relevance 必须在 0~1 之间")
-        if int(top_k) < 1:
-            raise LearningHarnessError("top_k 必须 >= 1")
+        if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k < 1:
+            raise LearningHarnessError("top_k 必须是 >= 1 的整数")
+        if (isinstance(embedding_timeout_s, bool)
+                or not isinstance(embedding_timeout_s, (int, float))
+                or not 0 < embedding_timeout_s <= 600):
+            raise LearningHarnessError("embedding_timeout_s 必须在 0~600 秒之间")
+        if (isinstance(core_budget_chars, bool)
+                or not isinstance(core_budget_chars, int)
+                or core_budget_chars < 0):
+            raise LearningHarnessError("core_budget_chars 必须是非负整数")
+        if any(ord(c) < 32 or ord(c) == 127 for c in str(namespace or "")):
+            raise LearningHarnessError("namespace 不能含控制字符")
+        if os.path.lexists(data_dir) and not os.path.isdir(data_dir):
+            raise LearningHarnessError(f"data_dir 不是文件夹: {data_dir}")
         if embedding_mode not in ("hash", "semantic", "siliconflow",
                                   "cloudflare", "remote", "off"):
             raise LearningHarnessError(
@@ -84,8 +97,16 @@ class LearningHarness:
                                    embedding_timeout_s=embedding_timeout_s,
                                    core_budget_chars=core_budget_chars)
 
+    _closed = False
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise LearningHarnessError("这个 LearningHarness 已经 close() 了, 重新构造一个再用")
+
     def close(self) -> None:
-        self.db.close()
+        if not self._closed:
+            self._closed = True
+            self.db.close()
 
     def __enter__(self) -> "LearningHarness":
         return self
@@ -97,6 +118,7 @@ class LearningHarness:
                         valid_refs: set[str], run_id: str = "sdk-run",
                         task_type: str = "", goal: str = "") -> list[dict]:
         """提交一条学习候选, 返回合同处置(自动发布试用/合并支持/自动拒绝)。"""
+        self._ensure_open()
         if not isinstance(candidate, dict) or not candidate.get("title"):
             raise LearningHarnessError("candidate 必须是含 title 的 dict")
         if not valid_refs:
@@ -133,13 +155,22 @@ class LearningHarness:
     def search(self, goal: str, task_type: str | None = None,
                budget_chars: int = 3000) -> dict:
         """混合检索(相关性+BM25+时近+效用), 命名空间隔离, 分级压缩注入。"""
+        self._ensure_open()
+        if not isinstance(goal, str):
+            raise LearningHarnessError("goal 必须是字符串")
+        if (isinstance(budget_chars, bool)
+                or not isinstance(budget_chars, int) or budget_chars < 0):
+            raise LearningHarnessError("budget_chars 必须是非负整数")
         return self.retriever.retrieve(goal, task_type, budget_chars,
                                        namespace=self.namespace)
 
     def decisions(self, limit: int = 50) -> list[dict]:
         """合同决定查询: 每条候选的状态、原因码与关系。"""
+        self._ensure_open()
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+            raise LearningHarnessError("limit 必须是非负整数")
         out = []
-        for p in self.proposals.list()[:limit]:
+        for p in self.proposals.list()[:min(limit, 10000)]:
             contract = (p.get("validation") or {}).get("contract") or {}
             out.append({"id": p["id"], "title": (p.get("payload") or {}).get("title", ""),
                         "status": p["status"],
@@ -449,6 +480,7 @@ class LearningHarness:
 
     def health(self) -> dict:
         """学习健康指标(准入率/拒绝原因/晋级回滚/效用分布)。"""
+        self._ensure_open()
         approvals = []
         for p in self.proposals.list():
             approvals.extend(self.approvals.all_for(p["id"]))

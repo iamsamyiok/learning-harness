@@ -131,12 +131,53 @@ def _salvage(text: str) -> ParsedAction | None:
     return None
 
 
+def _salvage_dsml(text: str) -> ParsedAction | None:
+    """抢救 DSML 工具调用格式(2026-12-29 OpenRouter free 实测:
+    particle-1 把工具调用写成 <｜DSML｜ invoke name="..."> 文本,
+    零工具守卫重试仍零工具, 任务白失败)。只认单个 invoke 或同名
+    同参重复; 多个不同调用歧义拒绝。参数 string="false" 按 JSON
+    解析(数字/布尔), string="true" 保留原文。"""
+    clean = text.replace("\u200b", "")
+    invokes = re.findall(
+        r'invoke\s+name="([^"]+)"\s*>(.*?)</[^>]*invoke\s*>',
+        clean, re.S)
+    if not invokes:
+        return None
+    parsed = []
+    for name, body in invokes:
+        args = {}
+        for pname, is_str, value in re.findall(
+                r'parameter\s+name="([^"]+)"(?:\s+string="(true|false)")?'
+                r'\s*>(.*?)</[^>]*parameter\s*>', body, re.S):
+            value = value.strip()
+            if is_str == "false":
+                try:
+                    value = json.loads(value)
+                except json.JSONDecodeError:
+                    pass
+            args[pname] = value
+        parsed.append(ParsedAction("tool_call", name, args, salvaged=True))
+    first = parsed[0]
+    if all(a.name == first.name and a.arguments == first.arguments
+           for a in parsed):
+        first.repeats = len(parsed)
+        return first
+    # 多个不同 invoke 是显式有序调用(如先读 a.txt 再读 b.txt):
+    # 执行第一个, 其余下一轮模型会再发; 整段拒绝会把 DSML 文本
+    # 当最终回答泄漏给用户且任务白失败(2026-12-29 合并去重实测)
+    first.repeats = 1
+    return first
+
+
 def parse_action(text: str) -> tuple[ParsedAction | None, str | None]:
     """返回 (action, error_note)。action 为 None 时 error_note 说明原因。"""
     text = (text or "").strip()
     fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
     if fenced:
         text = fenced.group(1)
+    dsml = _salvage_dsml(text)
+    if dsml is not None:
+        return dsml, None
     start, end = text.find("{"), text.rfind("}")
     if start == -1 or end <= start:
         # 像完整回答的纯文本直接当最终回答(容错): 让模型为格式重说两轮纯属白等;

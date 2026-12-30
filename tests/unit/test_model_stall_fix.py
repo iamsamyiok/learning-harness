@@ -86,8 +86,12 @@ async def test_total_budget_hard_cap_message_matches():
 
 
 def test_presets_default_thinking_off_and_budgets():
-    for preset in PRESETS.values():
-        assert preset["thinking"] == "disabled"
+    for pid, preset in PRESETS.items():
+        # Groq/Z.AI 不接受 thinking 参数, 必须 auto 不发送(发了 400 白费调用)
+        assert preset["thinking"] == ("auto" if pid in ("groq", "zai") else "disabled")
+    assert PRESETS["groq"]["base_url"] == "https://api.groq.com/openai/v1"
+    assert PRESETS["zai"]["model_name"] == "glm-4.7-flash"
+    assert PRESETS["groq"]["max_tokens"] >= 8192  # 2048 会截断大文件工具调用
     cfg = HarnessConfig()
     assert cfg.model_turn_timeout_s <= 120
     assert cfg.run_timeout_s <= 900
@@ -110,3 +114,68 @@ def test_parser_tolerant_variants_no_resay():
     assert parse_action('{"type":"delete_everything"}')[0] is None
     assert parse_action('{"type":"final","content":"a"} '
                         '{"type":"final","content":"b"}')[0] is None
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_fast_empty_retries_once(monkeypatch):
+    """快速空回答(渠道抖动)执行器退避重试一次; 2026-12-29 Gemini
+    12 连跑 2 次文件已写对却整任务报错。"""
+    from learning_harness.harness.orchestrator import Orchestrator
+
+    async def _no_sleep(_s):
+        return None
+    monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+
+    class Flaky:
+        def __init__(self):
+            self.calls = 0
+        async def chat(self, messages, overrides=None):
+            self.calls += 1
+            if self.calls == 1:
+                raise errors.MODEL_EMPTY_RESPONSE("空回答")
+            return {"content": "好了", "usage": {}, "model": "m",
+                    "latency_ms": 1}
+
+    cfg = HarnessConfig()
+    orch = Orchestrator(cfg, provider=Flaky(), registry=None, policy=None,
+                        on_event=lambda *a: None)
+    from types import SimpleNamespace
+    orch.budget = SimpleNamespace(model_calls=0, turns=1)
+    out = await orch._call_model([{"role": "user", "content": "hi"}])
+    assert out["content"] == "好了"
+    assert orch.provider.calls == 2
+
+
+def test_print_run_verdict_uses_checks(capsys):
+    """error 状态 passed=None 但检查全过时, 显示 verified 而非
+    「未提供验收标准」。"""
+    from learning_harness.main import _print_run
+    _print_run({"run_id": "r1", "status": "error", "passed": None,
+                "turns": 2, "tool_calls": 1, "model_calls": 2,
+                "latency_ms": 5000, "memory_injected": [],
+                "checks": [{"name": "file_contains", "passed": True,
+                            "detail": "ok"}],
+                "artifacts": [], "error_code": "MODEL_EMPTY_RESPONSE",
+                "reply": "", "reflection": {}})
+    text = capsys.readouterr().out
+    assert "verified_success" in text
+    assert "未提供验收标准" not in text
+
+
+def test_print_run_reflection_failure_is_loud(capsys):
+    """首跑实测: 反思失败且无候选时必须明确说没学到+怎么办,
+    不能只有一行小字让用户误以为学会了。"""
+    from learning_harness.main import _print_run
+    _print_run({"run_id": "r2", "status": "done", "passed": True,
+                "turns": 2, "tool_calls": 1, "model_calls": 3,
+                "latency_ms": 9000, "memory_injected": [],
+                "checks": [{"name": "file_contains", "passed": True,
+                            "detail": "ok"}],
+                "artifacts": ["out.txt"], "error_code": None,
+                "reply": "完成",
+                "reflection": {"triggered": True, "learning_value": 0.8,
+                               "proposals": [],
+                               "error": "reflector call failed: MODEL_EMPTY_RESPONSE"}})
+    text = capsys.readouterr().out
+    assert "这次没有学到东西" in text
+    assert "怎么办" in text

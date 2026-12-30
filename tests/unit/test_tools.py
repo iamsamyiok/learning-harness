@@ -31,6 +31,17 @@ def test_safe_eval_rejects(expr):
         safe_eval(expr)
 
 
+def test_safe_eval_nested_pow_rejected_fast():
+    """嵌套幂外层指数非字面量, 只查字面指数会挂死(9**9**9)。"""
+    import time
+    for expr in ["9**9**9", "(10**100)**100", "(10**1000)*(10**1000)*(10**1000)*(10**1000)*(10**1000)"]:
+        t = time.time()
+        with pytest.raises(ValueError):
+            safe_eval(expr)
+        assert time.time() - t < 1
+    assert safe_eval("2**100") == 2**100          # 正常大整数仍可用
+
+
 def test_calculator_tool_reports_error_not_crash():
     with pytest.raises(ToolError):
         calculator("ws", {"expression": "__import__('os')"})
@@ -147,3 +158,16 @@ def test_delegate_tool_without_freehand_is_clear_error(tmp_path):
     from learning_harness.tools.workspace import delegate_task
     with pytest.raises(ToolError, match="未配置"):
         delegate_task(str(tmp_path), {"prompt": "x"})
+
+
+def test_validate_args_repairs_typo_key():
+    """2026-12-29 实测弱模型写 "Bpath": 近似键改名采用, 不近似不猜。"""
+    from learning_harness.tools.workspace import validate_args
+    spec = {"path": ("str", True), "content": ("str", True)}
+    clean, errors, dropped = validate_args(
+        spec, {"Bpath": "a.txt", "content": "x"})
+    assert clean == {"path": "a.txt", "content": "x"}
+    assert errors == [] and dropped == []
+    clean, errors, dropped = validate_args(
+        spec, {"zzz": "a.txt", "content": "x"})
+    assert "path" not in clean and errors

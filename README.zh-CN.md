@@ -143,7 +143,7 @@ learning-harness setup
 ```
 </details>
 
-**第一次用？** `learning-harness quickstart` 会打印 5 分钟跑通第一个 `verified_success` 任务的路径；`learning-harness quickstart --write ./lh-quickstart` 写出示例任务包（验收文件已备好，不用手写 JSON）。配置向导也会说明每个渠道预设的 thinking 模式（`--thinking auto|disabled|enabled`）。
+**第一次用？** `learning-harness quickstart` 会打印 5 分钟跑通第一个 `verified_success` 任务的路径，并把示例任务包写到 `./lh-quickstart`（验收文件已备好，不用手写 JSON；已存在文件不覆盖，加 `--force` 才覆盖）；`--write DIR` 可换目录。配置向导也会说明每个渠道预设的 thinking 模式（`--thinking auto|disabled|enabled`）。
 
 脚本 / CI 里免交互配置：`learning-harness setup --preset modelscope --key-stdin --workspace ./ws < key.txt`
 其它接口：`--preset custom --base-url https://host/v1 --model 你的模型名 --env-name MY_KEY`。
@@ -300,7 +300,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | 命令 | 作用 |
 |---|---|
 | `setup` | 配置向导：渠道（含 thinking 模式说明）、Key、工作区。结束时自动体检 |
-| `quickstart [--write DIR] [--force] [--json]` | 5 分钟跑通第一个 `verified_success` 任务的路径；`--write` 写出示例任务包 |
+| `quickstart [--write DIR] [--force] [--json]` | 5 分钟跑通第一个 `verified_success` 任务的路径；默认把示例任务包写到 `./lh-quickstart`（`--write DIR` 换目录） |
 | `mcp-server [--data-dir DIR] [--namespace NAME]` | MCP stdio 服务器：`memory_search` / `learning_health` / `learning_decisions` / `learn_candidate`（仍受学习合同治理） |
 | `conventions export [--out FILE]` · `conventions import --file FILE [--confirm]` | 团队惯例库导出/导入（导入默认 dry-run；`--confirm` 后仍过合同进 E1 试用） |
 | `doctor` | 自检：配置、密钥、模型连通、真实对话探测、记忆检索方式、工作区、数据目录（Windows 安装见 [docs/windows.md](docs/windows.md)） |

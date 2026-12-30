@@ -56,13 +56,60 @@ def _read(workspace_root: str, rel: str) -> tuple[str, str | None]:
         return "error", None
 
 
+def _file_contains(workspace_root: str, rel: str, needle: str) -> tuple[str, bool]:
+    """流式查找: 大文件不全量载入内存(第79轮探针: _read 全量 read_text)。
+    返回 (state, found), state 口径与 _read 一致。"""
+    try:
+        target = resolve_in_workspace(workspace_root, str(rel))
+    except ToolError:
+        return "error", False
+    try:
+        if not target.exists() or not target.is_file():
+            return "missing", False
+        overlap = max(0, len(needle) - 1)
+        tail = ""
+        with open(target, encoding="utf-8", errors="replace") as f:
+            while True:
+                chunk = f.read(65536)
+                if not chunk:
+                    return "ok", False
+                if needle in tail + chunk:
+                    return "ok", True
+                tail = (tail + chunk)[-overlap:] if overlap else ""
+    except OSError:
+        return "error", False
+
+
 class AcceptanceCriteria:
     def __init__(self, criteria: dict | None):
         self.criteria = {}
+        if criteria is not None and not isinstance(criteria, dict):
+            raise ValueError(
+                '验收标准应是 JSON 对象, 如 {"file_contains": '
+                '{"path": "out.txt", "text": "ok"}}, 不是列表或单个值')
         for key, spec in (criteria or {}).items():
             if not _kind(key):
                 raise ValueError(f"未知验收标准类型: {key} (可用: {', '.join(KINDS)})")
-            self.criteria[key] = {"text": spec} if isinstance(spec, str) else dict(spec or {})
+            if not isinstance(spec, (str, dict, type(None))):
+                raise ValueError(f"验收标准 {key} 的值应是对象, 如 {CRITERIA_HELP[_kind(key)]}")
+            parsed = {"text": spec} if isinstance(spec, str) else dict(spec or {})
+            # 必填字段缺失/为空不得空通过: 空 text 的 contains 恒真,
+            # 曾让任意回复 verified_success(第79轮探针实证)。fail-closed。
+            required = {
+                "file_exists": ("path",), "file_not_exists": ("path",),
+                "file_contains": ("path", "text"),
+                "file_not_contains": ("path", "text"),
+                "output_contains": ("text",), "output_not_contains": ("text",),
+                "output_regex": ("pattern",),
+                "deterministic_check": ("python_expr",),
+                "tool_used": ("tool",),
+            }.get(_kind(key), ())
+            for field in required:
+                value = parsed.get(field)
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(
+                        f"验收标准 {key} 缺少非空 {field}, 如 {CRITERIA_HELP[_kind(key)]}")
+            self.criteria[key] = parsed
 
     def evaluate(self, result: dict, workspace_root: str) -> dict:
         checks = []
@@ -95,7 +142,8 @@ class AcceptanceCriteria:
                 ok = state == "missing"
                 return ok, (f"{path} 状态={state}" if ok
                             else f"{path} 状态={state}, 未知状态不得视为不存在")
-            has = state == "ok" and str(spec.get("text", "")) in (text or "")
+            state, has = _file_contains(workspace_root, spec.get("path", ""),
+                                        str(spec.get("text", "")))
             if kind == "file_contains":
                 return has, f"{path} 状态={state}, {'包含' if has else '不包含'} {spec.get('text', '')!r}"
             # P0-2: 文件必须真实可读才有资格通过禁词检查(缺失不再空通过)
@@ -109,6 +157,10 @@ class AcceptanceCriteria:
             return needle.lower() not in low, f"回复{'仍包含' if needle.lower() in low else '不包含'} {needle!r}"
         if kind == "output_regex":
             import re
+            from ..tools.workspace import check_regex_safety
+            danger = check_regex_safety(str(spec.get("pattern", "")))
+            if danger:  # 灾难性回溯正则不执行, 验收不通过并说明
+                return False, f"正则被拒绝: {danger}"
             return re.search(str(spec.get("pattern", "")), reply) is not None, spec.get("pattern", "")
         if kind == "deterministic_check":
             return bool(safe_eval(str(spec.get("python_expr", "False")))), spec.get("python_expr", "")

@@ -204,6 +204,14 @@ class Orchestrator:
                                 resp = chunk
                         if resp is None:
                             raise errors.MODEL_BAD_RESPONSE("流式响应无最终消息")
+                        if resp.get("complete") is False:
+                            # 断流的半截内容此前被当完整回答返回(探针实证):
+                            # 按坏响应退避重试, 不把残缺行动协议喂给解析器
+                            raise errors.MODEL_BAD_RESPONSE(
+                                "模型回复中途断了, 内容不完整。已自动重试, 还不行就换个模型。")
+                        if not str(resp.get("content") or "").strip() and not delta_buf:
+                            raise errors.MODEL_EMPTY_RESPONSE(
+                                "模型这次没有给出回答。可以再发一次, 或换个模型。")
                         resp = dict(resp)
                         resp.setdefault("content", "".join(delta_buf))
                         return resp
@@ -222,12 +230,31 @@ class Orchestrator:
                                                "retryable": e.retryable})
                 if e.code == "RUN_CANCELLED":
                     raise
-                if e.code in ("MODEL_TIMEOUT", "MODEL_EMPTY_RESPONSE"):
-                    raise  # provider 内已关思考降级/等满预算, 整轮重试只会再拖一遍
+                if e.code == "MODEL_TIMEOUT":
+                    raise  # 已等满预算, 整轮重试只会再拖一遍
+                if e.code == "MODEL_EMPTY_RESPONSE":
+                    # provider 内已关思考降级; 但快速空回答(<30s)多为渠道
+                    # 瞬时抖动(2026-12-29 Gemini 实测 12 连跑 2 次, 文件已
+                    # 写对却整任务报错): 退避 3 秒整轮重试一次, 仍受单轮
+                    # 总预算约束; 慢空回答(想太久)不重试, 防 473 秒重演。
+                    if attempt == 0 and time.monotonic() + 3 < turn_deadline \
+                            and time.monotonic() - (turn_deadline - turn_budget) < 30:
+                        await asyncio.sleep(3)
+                        continue
+                    raise
                 if time.monotonic() >= turn_deadline:
                     raise
                 if e.retryable and attempt < self.cfg.retry_max:
-                    wait_s = self.cfg.retry_backoff_s * (2 ** attempt)
+                    # 限速是分钟级窗口(Gemini 免费档实测), 2/4 秒退避
+                    # 几乎必再撞; 拉长到 15/30 秒, 仍受单轮预算约束。
+                    wait_s = (15.0 * (2 ** attempt)
+                              if e.code == "MODEL_RATE_LIMIT"
+                              else self.cfg.retry_backoff_s * (2 ** attempt))
+                    # 退避等待必须人话可见(2026-12-30 故障扩样: 限速静默
+                    # 等 45 秒才失败, 用户只看到空白)。只发事件不改时序。
+                    self.on_event("model.retry_wait", {
+                        "attempt": attempt + 1, "code": e.code,
+                        "wait_s": wait_s})
                     slept = 0.0
                     while slept < wait_s:  # 分段退避: 停止立刻生效
                         if self._cancel_check and self._cancel_check():

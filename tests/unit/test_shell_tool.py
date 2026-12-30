@@ -98,3 +98,33 @@ def test_shell_nonzero_exit_code_reported(tmp_path):
     cmd = "exit /b 3" if os.name == "nt" else "exit 3"
     out = shell.run(str(tmp_path), {"command": cmd})
     assert "exit code: 3" in out
+
+
+def test_shell_env_proxy_and_url_secrets_scrubbed(monkeypatch):
+    # 2026-12-30 安全审计: 代理凭据/DATABASE_URL/AUTH/SESSION 曾原样泄漏
+    monkeypatch.setenv("HTTPS_PROXY", "http://user:s3cret@proxy.example:8080")
+    monkeypatch.setenv("DATABASE_URL", "postgres://u:p@h/db")
+    monkeypatch.setenv("MY_AUTH", "Bearer abc")
+    monkeypatch.setenv("SESSION_COOKIE", "xyz")
+    env = shell._child_env()
+    assert env["HTTPS_PROXY"] == "http://proxy.example:8080"  # 保留地址剥凭据
+    assert "DATABASE_URL" not in env
+    assert "MY_AUTH" not in env and "SESSION_COOKIE" not in env
+
+
+def test_shell_stdin_closed_no_hang(tmp_path):
+    # stdin 未关时 cat 挂满整个超时等输入; DEVNULL 后应立即 EOF 退出
+    import time
+    cmd = "findstr x" if os.name == "nt" else "cat"
+    t = time.time()
+    out = shell.run(str(tmp_path), {"command": cmd, "timeout_s": 20})
+    assert time.time() - t < 10
+    assert "超时" not in out
+
+
+def test_shell_output_bomb_capped(tmp_path):
+    # 20MB 输出只保留头部上限并报总字节, 不全量载入内存
+    cmd = f'"{sys.executable}" -c "print(\'x\'*20000000)"'
+    out = shell.run(str(tmp_path), {"command": cmd, "timeout_s": 30})
+    assert "已截断" in out and "字节" in out
+    assert len(out) < 6000

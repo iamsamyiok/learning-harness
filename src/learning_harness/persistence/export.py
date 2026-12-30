@@ -31,22 +31,49 @@ def redact_text(text: str) -> str:
     return text
 
 
-def redact(obj):
-    """递归脱敏: 敏感字段名 → 掩码; 字符串里的密钥形态 → 掩码。"""
+def redact(obj, _depth: int = 0):
+    """递归脱敏: 敏感字段名 → 掩码; 字符串里的密钥形态 → 掩码。
+
+    深度有界: 轨迹里若混入深嵌套 JSON, 无界递归会 RecursionError
+    崩掉整个导出; 超深部分整体掩码(fail closed, 不漏原文)。"""
+    if _depth > 50:
+        return MARK
     if isinstance(obj, dict):
-        return {k: (MARK if any(s in str(k).lower() for s in SENSITIVE_KEYS) else redact(v))
+        return {k: (MARK if any(s in str(k).lower() for s in SENSITIVE_KEYS)
+                    else redact(v, _depth + 1))
                 for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
-        return [redact(x) for x in obj]
+        return [redact(x, _depth + 1) for x in obj]
     if isinstance(obj, str):
         out = redact_text(obj)
         stripped = out.strip()
         if stripped[:1] in ("{", "["):
+            # 解析前先数嵌套深度: json 的 C 扫描器在 3.11/Windows 小栈上
+            # 深嵌套可能直接崩进程而非抛 RecursionError, 不能靠捕获兜底。
+            depth = max_depth = 0
+            in_str = escaped = False
+            for ch in stripped:
+                if in_str:
+                    if escaped:
+                        escaped = False
+                    elif ch == "\\":
+                        escaped = True
+                    elif ch == '"':
+                        in_str = False
+                elif ch == '"':
+                    in_str = True
+                elif ch in "{[":
+                    depth += 1
+                    max_depth = max(max_depth, depth)
+                    if max_depth > 50:
+                        return MARK  # 超深: fail closed, 不漏原文
+                elif ch in "}]":
+                    depth = max(0, depth - 1)
             try:
                 parsed = json.loads(stripped)
-            except ValueError:
+            except (ValueError, RecursionError):
                 return out
-            return json.dumps(redact(parsed), ensure_ascii=False)
+            return json.dumps(redact(parsed, _depth + 1), ensure_ascii=False)
         return out
     return obj
 

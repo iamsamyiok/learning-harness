@@ -43,19 +43,57 @@ def _secret_names() -> set[str]:
     except Exception:
         pass
     for k in os.environ:
-        if re.match(r".*(KEY|TOKEN|SECRET|PASSWORD|PASSWD).*", k, re.I):
+        if _SECRET_RE.match(k):
             names.add(k)
     return names
 
 
+# 密钥形态变量名: 代理凭据/DATABASE_URL/AUTH/SESSION/COOKIE 等同样会泄漏
+# (2026-12-30 安全审计实测 HTTPS_PROXY/DATABASE_URL/MY_AUTH/SESSION_COOKIE
+# 曾原样进入 shell 子进程, 模型一条 env 即可读走)
+_SECRET_RE = re.compile(
+    r".*(KEY|TOKEN|SECRET|PASSWORD|PASSWD|AUTH|CREDENTIAL|SESSION|COOKIE|"
+    r"BEARER|PRIVATE|DSN|DATABASE_URL|_URL_WITH_).*", re.I)
+_PROXY_VARS = {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY",
+               "http_proxy", "https_proxy", "all_proxy", "ftp_proxy"}
+
+
+def _strip_proxy_userinfo(value: str) -> str:
+    """代理地址去掉 user:pass@, 保留 scheme://host:port 供子进程联网。"""
+    m = re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*://)(?:[^/@]+@)?(.+)$", value or "")
+    return (m.group(1) + m.group(2)) if m else value
+
+
 def _child_env() -> dict:
-    """脱敏后的子进程环境: 移除一切密钥类变量; 允许清单内的系统变量保留。"""
+    """脱敏后的子进程环境: 移除一切密钥类变量; 允许清单内的系统变量保留。
+    代理变量保留但剥掉内嵌凭据。"""
     env = dict(os.environ)
     for k in _secret_names():
         env.pop(k, None)
     env["PYTHONUTF8"] = "1"  # 子进程 Python 输出 UTF-8, 与本层 utf-8 解码对齐(治 cmd 代码页乱码)
-    return {k: v for k, v in env.items() if k in _KEEP or not re.match(
-        r".*(KEY|TOKEN|SECRET|PASSWORD|PASSWD).*", k, re.I)}
+    out = {}
+    for k, v in env.items():
+        if k in _PROXY_VARS:
+            out[k] = _strip_proxy_userinfo(v)
+        elif k in _KEEP or not _SECRET_RE.match(k):
+            out[k] = v
+    return out
+
+
+def drain_capped(pipe, bufs, totals, key, cap):
+    """有界流式读子进程管道: 只保留头部 cap 字节, 其余计数后丢弃。
+    shell.run 与 git 只读工具共用(此前两处逐字重复实现)。"""
+    try:
+        while True:
+            chunk = pipe.read(65536)
+            if not chunk:
+                break
+            totals[key] += len(chunk)
+            kept = sum(len(c) for c in bufs[key])
+            if kept < cap:
+                bufs[key].append(chunk[:cap - kept])
+    except (OSError, ValueError):
+        pass
 
 
 def _translate_python(command: str, os_name: str | None = None) -> str:
@@ -70,9 +108,11 @@ def _translate_python(command: str, os_name: str | None = None) -> str:
     return f'{m.group(1)}"{sys.executable}"' + command[m.end():]
 
 
-def _clip(text: str) -> str:
-    if len(text) > MAX_OUTPUT:
-        return text[:MAX_OUTPUT] + f"\n[…已截断, 共 {len(text)} 字符…]"
+def _clip(text: str, total_bytes: int = 0) -> str:
+    if len(text) > MAX_OUTPUT or total_bytes > MAX_OUTPUT * 4:
+        note = (f"共约 {total_bytes} 字节" if total_bytes > MAX_OUTPUT * 4
+                else f"共 {len(text)} 字符")
+        return text[:MAX_OUTPUT] + f"\n[…已截断, {note}…]"
     return text
 
 
@@ -126,12 +166,29 @@ def run(workspace_root: str, args: dict) -> str:
     elif os.name == "nt":
         popen_kw["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
                                      | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    # stdin 必须 DEVNULL: 不关时 cat/read 等命令挂满整个超时(默认 110 秒)
+    # 等一个永远不会来的输入(2026-12-30 探针实测)。
     proc = subprocess.Popen(command, shell=True, cwd=cwd, env=_child_env(),
+                            stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, encoding="utf-8", errors="replace", **popen_kw)
+                            **popen_kw)
+    # 输出有界流式读: communicate 全量载入时 60MB 输出涨内存 172MB,
+    # 更大直接 OOM 拖死进程; 只保留头部上限, 其余计数后丢弃。
+    import threading
+    bufs: dict[str, list] = {"out": [], "err": []}
+    totals = {"out": 0, "err": 0}
+    cap = MAX_OUTPUT * 4  # 字节上限(UTF-8 多字节余量), 字符截断在 _clip
+
+    threads = [threading.Thread(target=drain_capped,
+                                 args=(proc.stdout, bufs, totals, "out", cap),
+                                 daemon=True),
+               threading.Thread(target=drain_capped,
+                                 args=(proc.stderr, bufs, totals, "err", cap),
+                                 daemon=True)]
+    for t in threads:
+        t.start()
     try:
-        out, err = proc.communicate(timeout=timeout_s)
-        exit_code = proc.returncode
+        exit_code = proc.wait(timeout=timeout_s)
     except subprocess.TimeoutExpired:
         timed_out = True
         exit_code = -1
@@ -144,9 +201,9 @@ def run(workspace_root: str, args: dict) -> str:
         except Exception:
             proc.kill()
         try:
-            out, err = proc.communicate(timeout=10)
+            proc.wait(timeout=10)
         except Exception:
-            out, err = "", ""
+            pass
         try:
             from ..core.logsys import log_event
             log_event("tool", "WARN",
@@ -154,15 +211,19 @@ def run(workspace_root: str, args: dict) -> str:
                       code="SHELL_TIMEOUT")
         except Exception:
             pass
-    out, err = out or "", err or ""
+    for t in threads:
+        t.join(timeout=5)
+    out = b"".join(bufs["out"]).decode("utf-8", errors="replace")
+    err = b"".join(bufs["err"]).decode("utf-8", errors="replace")
+
 
     parts = [f"[shell exit code: {exit_code}" + (
         f" · 超时已自动终止(命令超过 {timeout_s} 秒没结束, 没有残留进程)。"
         "如果它是在起服务器/长驻运行, 不要再试: 生成文件界面会自动给预览链接]" if timed_out else "]")]
     if out.strip():
-        parts.append("[stdout]\n" + _clip(out.strip()))
+        parts.append("[stdout]\n" + _clip(out.strip(), totals["out"]))
     if err.strip():
-        parts.append("[stderr]\n" + _clip(err.strip()))
+        parts.append("[stderr]\n" + _clip(err.strip(), totals["err"]))
     if not out.strip() and not err.strip():
         parts.append("(无输出)")
     return "\n".join(parts)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 import time
 
@@ -17,6 +18,10 @@ class ExperimentRunner:
 
     async def run_paired(self, execute, runs_per_task: int = 1, label: str = "paired",
                          sink: dict | None = None) -> dict:
+        if isinstance(runs_per_task, bool) or not isinstance(runs_per_task, int) \
+                or runs_per_task < 1:
+            raise ValueError("runs_per_task 应是 ≥1 的整数")
+        label = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(label or "paired")).strip(".-") or "paired"
         """execute(goal, acceptance, use_memory, task_id, repeat) -> awaitable dict
         返回记录需含 passed / latency_ms / memory_injected / error_code。
         同一任务集、同一模型、每轮各自独立工作区: 唯一差别是候选组注入 active 记忆。

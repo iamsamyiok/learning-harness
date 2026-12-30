@@ -173,6 +173,23 @@ class ProposalService:
             # 的 dict(共享候选 dict 跨命名空间复用时曾被写死旧 namespace,
             # 随机顺序下巩固合并失效)
             raw = copy.deepcopy(raw)
+            # 脱敏惯例的示例常含完整手机号(「13812345678 写成
+            # 138****5678」), 合同 PII 扫描会整条误拒、惯例学不到
+            # (2026-12-30 手机号族真测)。仅当候选明说打星/脱敏/掩码
+            # 时把示例号码先处理再进合同; 无脱敏语境的号码仍按
+            # PII 拒绝, 不放松写入侧防护。源号码中间四位换 XXXX
+            # 占位而非 ****: 直接打星会让示例变成「138****5678 写成
+            # 138****5678」同义反复, 模型学不到变换(2026-12-30
+            # 第七族配对批1 有记忆仅 1/5 真测定位)。
+            _cand_text = f"{raw.get('title', '')} {raw.get('content', '')}"
+            if any(m in _cand_text for m in
+                   ("打星", "脱敏", "掩码", "****", "mask")):
+                import re as _re
+                for _field in ("title", "content"):
+                    if isinstance(raw.get(_field), str):
+                        raw[_field] = _re.sub(
+                            r"(?<!\d)(1[3-9]\d)\d{4}(\d{4})(?!\d)",
+                            r"\1XXXX\2", raw[_field])
             title = str(raw.get("title", ""))[:200]
             if raw.get("type") not in ALLOWED_TYPES:
                 out.append({"status": "rejected", "title": title,
@@ -207,7 +224,15 @@ class ProposalService:
                 goal_text = str((context or {}).get("goal") or "")
                 if goal_text:
                     from ..memory.retriever import ordered_subject_terms
-                    subjects = ordered_subject_terms(goal_text, limit=10)
+                    # 标题/内容主题词优先: 来源目标常以明教框架开头
+                    # (记住我的惯例：…), 目标词排前面会被合同截断到
+                    # 只剩框架词, 真主题(备份/错别字)在标题里
+                    # (2026-12-29 注入精度真测; 2026-12-30 第十二族)。
+                    subjects = ordered_subject_terms(
+                        f"{raw.get('title', '')} {raw.get('content', '')}",
+                        limit=8)
+                    subjects += [s for s in ordered_subject_terms(
+                        goal_text, limit=10) if s not in subjects]
                     existing_kw = [str(k) for k in
                                    (raw["scope"].get("keywords") or [])]
                     merged = existing_kw + [t for t in subjects
@@ -238,6 +263,43 @@ class ProposalService:
                 existing = [m for m in self.memory.list_items()
                             if str((m.get("scope") or {}).get("namespace") or "default") == namespace]
                 continue
+            # 同极性近重复撞上已晋升 active/E2: 合同按弱不覆盖强拒绝,
+            # 但候选内容并不入记忆, 拒绝纯浪费一次已验证支持。改走
+            # merged_support 巩固强记忆(内容不落盘, 无投毒面); 极性
+            # 相反是真冲突, 仍交合同拒绝, 不合并。
+            best_rel = consolidation["best"]
+            if best_rel["relation"] == "supersedes" \
+                    and (context or {}).get("passed") is True:
+                from ..memory.advanced import has_negation
+                target = next((m for m in current
+                               if m["id"] == best_rel["target_id"]), None)
+                level = (target or {}).get("content", {}).get(
+                    "evidence_level", "E1") if target else "E1"
+                cand_neg = has_negation(
+                    f"{raw.get('title', '')} {raw.get('content', '')}")
+                exist_neg = has_negation(
+                    f"{target.get('title', '')} "
+                    f"{(target.get('content') or {}).get('content', '')}"
+                ) if target else not cand_neg
+                if target and target.get("status") == "active" \
+                        and level in ("E2", "E3", "E4") \
+                        and cand_neg == exist_neg:
+                    support = self.memory.add_support(target["id"], run_id)
+                    actions = []
+                    if self.learning_mode == "contract":
+                        actions = self._gov().lifecycle_after_outcome(
+                            [target["id"]], True, run_id)
+                    out.append({"status": "merged_support", "title": title,
+                                "duplicate_of": target["id"],
+                                "support_runs": support,
+                                "contract_actions": actions,
+                                "relation": "supersedes",
+                                "reason_codes": [contract_mod.DUPLICATE_MERGED],
+                                "consolidation": consolidation})
+                    existing = [m for m in self.memory.list_items()
+                                if str((m.get("scope") or {}).get("namespace")
+                                       or "default") == namespace]
+                    continue
             injectable = current
             conflict_ids = check_conflict(raw, injectable)
             # 巩固关系只取最强一条进合同处置: 一条新记忆至多取代它真正
@@ -272,7 +334,14 @@ class ProposalService:
                 continue
             result = gov.approve(pid, actor="contract", note="contract-trial",
                                  decision=decision, trial=True)
+            rel_by_id = {r["target_id"]: r["relation"]
+                         for r in consolidation["relations"]}
             for old_id in decision.get("supersede", []):
+                if rel_by_id.get(old_id) == "supersedes":
+                    # 同极性换措辞取代: 继承已验证计数, 晋升不清零;
+                    # 冲突取代(明改惯例)不继承, 新惯例从零试用。
+                    self.memory.inherit_credit(
+                        result["memory_item_id"], old_id)
                 marked = self.memory.mark_superseded(
                     old_id, result["memory_item_id"])
                 gov.approvals.create(
