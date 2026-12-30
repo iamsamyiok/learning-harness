@@ -48,6 +48,27 @@ def redact(obj, _depth: int = 0):
         out = redact_text(obj)
         stripped = out.strip()
         if stripped[:1] in ("{", "["):
+            # 解析前先数嵌套深度: json 的 C 扫描器在 3.11/Windows 小栈上
+            # 深嵌套可能直接崩进程而非抛 RecursionError, 不能靠捕获兜底。
+            depth = max_depth = 0
+            in_str = escaped = False
+            for ch in stripped:
+                if in_str:
+                    if escaped:
+                        escaped = False
+                    elif ch == "\\":
+                        escaped = True
+                    elif ch == '"':
+                        in_str = False
+                elif ch == '"':
+                    in_str = True
+                elif ch in "{[":
+                    depth += 1
+                    max_depth = max(max_depth, depth)
+                    if max_depth > 50:
+                        return MARK  # 超深: fail closed, 不漏原文
+                elif ch in "}]":
+                    depth = max(0, depth - 1)
             try:
                 parsed = json.loads(stripped)
             except (ValueError, RecursionError):
