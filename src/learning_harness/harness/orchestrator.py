@@ -182,11 +182,19 @@ class Orchestrator:
             raise
 
     async def _call_model(self, messages: list[dict]) -> dict:
+        # 换渠道用户可感知(2026-12-30 闭环补强): FailoverChatProvider
+        # 切换时回调 → model.failover 事件 → 阶段行人话提示, 不再静默换。
+        if hasattr(self.provider, "on_switch"):
+            self.provider.on_switch = (
+                lambda frm, to, code: self.on_event(
+                    "model.failover",
+                    {"from": frm, "to": to, "code": code}))
         last: Exception | None = None
         # 单轮模型等待总上限(含全部重试): 2026-12-22 日志内层空回答重试叠外层
         # 重试拖了 473 秒。超时/空回答在 provider 内已降级过, 外层不再整轮重来。
         turn_budget = float(getattr(self.cfg, "model_turn_timeout_s", 120) or 120)
         turn_deadline = time.monotonic() + turn_budget
+        send_messages = messages
         for attempt in range(self.cfg.retry_max + 1):
             self.on_event("model.requested", {
                 "attempt": attempt + 1, "turn": self.budget.turns if self.budget else 1,
@@ -194,30 +202,86 @@ class Orchestrator:
                 "est_tokens": estimate_tokens(messages)})
             try:
                 if getattr(self.cfg, "stream_terminal", False) and hasattr(self.provider, "chat_stream"):
-                    async def _stream():
+                    async def _stream_once(msgs):
                         resp, delta_buf = None, []
-                        async for chunk in self.provider.chat_stream(messages):
-                            if "delta" in chunk and "content" not in chunk:
-                                delta_buf.append(chunk["delta"])
-                                self.on_event("model.delta", {"text": chunk["delta"]})
-                            else:
-                                resp = chunk
+                        try:
+                            async for chunk in self.provider.chat_stream(msgs):
+                                if "delta" in chunk and "content" not in chunk:
+                                    delta_buf.append(chunk["delta"])
+                                    self.on_event("model.delta",
+                                                  {"text": chunk["delta"]})
+                                else:
+                                    resp = chunk
+                        except errors.HarnessError as e:
+                            if not delta_buf:
+                                raise
+                            # 自定义 provider 断流抛错: 半截不丢
+                            return ({"content": "".join(delta_buf),
+                                     "complete": False, "partial": True,
+                                     "error_code": e.code, "usage": {},
+                                     "model": "", "latency_ms": 0},
+                                    "".join(delta_buf))
                         if resp is None:
+                            if delta_buf:
+                                return ({"content": "".join(delta_buf),
+                                         "complete": False, "partial": True,
+                                         "error_code": "MODEL_BAD_RESPONSE",
+                                         "usage": {}, "model": "",
+                                         "latency_ms": 0},
+                                        "".join(delta_buf))
                             raise errors.MODEL_BAD_RESPONSE("流式响应无最终消息")
+                        resp = dict(resp)
+                        if not resp.get("content"):
+                            resp["content"] = "".join(delta_buf)
+                        return resp, resp["content"]
+
+                    async def _stream():
+                        resp, partial = await _stream_once(send_messages)
                         if resp.get("complete") is False:
-                            # 断流的半截内容此前被当完整回答返回(探针实证):
-                            # 按坏响应退避重试, 不把残缺行动协议喂给解析器
-                            raise errors.MODEL_BAD_RESPONSE(
-                                "模型回复中途断了, 内容不完整。已自动重试, 还不行就换个模型。")
-                        if not str(resp.get("content") or "").strip() and not delta_buf:
+                            if not partial.strip():
+                                raise errors.MODEL_BAD_RESPONSE(
+                                    "模型回复中途断了且没有已生成内容。已自动重试, 还不行就换个模型。")
+                            # 断点续答: 保留半截, 让模型(可经故障转移
+                            # 换渠道)从中断处补全, 而非整段丢弃重来
+                            self.on_event("model.stream_interrupted", {
+                                "partial_chars": len(partial),
+                                "code": resp.get("error_code", "")})
+                            cont_msgs = list(send_messages) + [
+                                {"role": "assistant", "content": partial},
+                                {"role": "user", "content":
+                                 "[framework] 你上一条回复中途中断了。"
+                                 "请从中断处继续输出剩余内容, 不要重复"
+                                 "已输出的部分, 仍只输出一个 JSON 行动对象。"}]
+                            try:
+                                resp2, cont = await _stream_once(cont_msgs)
+                            except errors.HarnessError as e2:
+                                err = errors.MODEL_BAD_RESPONSE(
+                                    "模型回复中途断了, 断点续答也没成功。"
+                                    "已保留已生成部分, 见下方部分成果。")
+                                err.details = {"partial_content":
+                                               partial[:4000]}
+                                raise err from e2
+                            if resp2.get("complete") is False:
+                                err = errors.MODEL_BAD_RESPONSE(
+                                    "模型回复中途断了, 断点续答仍不完整。"
+                                    "已保留已生成部分, 见下方部分成果。")
+                                err.details = {"partial_content":
+                                               (partial + cont)[:4000]}
+                                raise err
+                            self.on_event("model.stream_resumed", {
+                                "partial_chars": len(partial),
+                                "continued_chars": len(cont)})
+                            merged = dict(resp2)
+                            merged["content"] = partial + cont
+                            merged["complete"] = True
+                            return merged
+                        if not str(resp.get("content") or "").strip():
                             raise errors.MODEL_EMPTY_RESPONSE(
                                 "模型这次没有给出回答。可以再发一次, 或换个模型。")
-                        resp = dict(resp)
-                        resp.setdefault("content", "".join(delta_buf))
                         return resp
                     resp = await self._await_cancellable(_stream())
                 else:
-                    resp = await self._await_cancellable(self.provider.chat(messages))
+                    resp = await self._await_cancellable(self.provider.chat(send_messages))
                 self.budget.model_calls += 1
                 self.on_event("model.responded", {
                     "attempt": attempt + 1, "latency_ms": resp["latency_ms"],
@@ -233,12 +297,21 @@ class Orchestrator:
                 if e.code == "MODEL_TIMEOUT":
                     raise  # 已等满预算, 整轮重试只会再拖一遍
                 if e.code == "MODEL_EMPTY_RESPONSE":
-                    # provider 内已关思考降级; 但快速空回答(<30s)多为渠道
-                    # 瞬时抖动(2026-12-29 Gemini 实测 12 连跑 2 次, 文件已
-                    # 写对却整任务报错): 退避 3 秒整轮重试一次, 仍受单轮
-                    # 总预算约束; 慢空回答(想太久)不重试, 防 473 秒重演。
+                    # provider 已同渠道自愈(关思考+压缩上下文, details
+                    # self_healed)时外层不再原样整轮重来防叠加拖死;
+                    # 流式/未自愈的快速空回答退避后用压缩上下文重试
+                    # 一次(短板①: 改打法不原样重发), 受单轮预算约束。
+                    if (e.details or {}).get("self_healed"):
+                        raise
                     if attempt == 0 and time.monotonic() + 3 < turn_deadline \
                             and time.monotonic() - (turn_deadline - turn_budget) < 30:
+                        from ..providers.openai_compatible_chat import (
+                            ChatProvider)
+                        send_messages = ChatProvider._compress_messages(
+                            messages)
+                        self.on_event("model.retry_wait", {
+                            "attempt": attempt + 1, "code": e.code,
+                            "wait_s": 3, "compressed": True})
                         await asyncio.sleep(3)
                         continue
                     raise
@@ -266,27 +339,107 @@ class Orchestrator:
                 raise
         raise last  # pragma: no cover
 
-    # ── 上下文预算(MEM-006): 只裁剪旧工具结果, 系统提示/任务/安全内容永不裁剪 ──
+    # ── 上下文保鲜双阈值(MEM-006 + freehand 清单④) ──
+    # 旧行为只有 100% 一道线: 撞线才把旧工具结果截成前 160 字,
+    # 错误行在中段直接丢, agent 忘了为什么失败。双阈值:
+    #   ≥70% 软摘要: 旧工具结果留头+错误行+尾, 目标压回 70% 下;
+    #   ≥85% 硬压缩: 旧工具/助手长消息强压, 错误行永不丢(逐字保留);
+    #   常态载荷瘦身: 折叠连续空行/行尾空白, 不改语义。
+    # 系统提示、记忆/项目指令、最近 4 条永不裁剪。
+    _ERROR_LINE_RE = None  # 类级编译见 _error_lines
+
+    @classmethod
+    def _error_lines(cls, text: str) -> list[str]:
+        import re as _re
+        if cls._ERROR_LINE_RE is None:
+            cls._ERROR_LINE_RE = _re.compile(
+                r"error|exception|traceback|failed|failure|"
+                r"失败|错误|报错|异常|ValueError|TypeError|KeyError|"
+                r"FileNotFound|PermissionError|Timeout", _re.I)
+        return [ln for ln in (text or "").splitlines()
+                if cls._ERROR_LINE_RE.search(ln)]
+
+    @staticmethod
+    def _slim_payload(messages: list[dict]) -> int:
+        """载荷瘦身: 折叠 3+ 连续空行与行尾空白, 返回省下字符数。"""
+        import re as _re
+        saved = 0
+        for m in messages:
+            content = m.get("content") or ""
+            if len(content) < 500:
+                continue
+            slim = _re.sub(r"[ \t]+\n", "\n", content)
+            slim = _re.sub(r"\n{3,}", "\n\n", slim)
+            if len(slim) < len(content):
+                saved += len(content) - len(slim)
+                m["content"] = slim
+        return saved
+
+    def _compact_message(self, content: str, *, hard: bool) -> str:
+        head_cap = 160 if hard else 600
+        tail_cap = 0 if hard else 400
+        head = content[:head_cap].replace("\n", " ")
+        errs = self._error_lines(content)
+        parts = [f"[已压缩·{'硬' if hard else '软'}] {head}"]
+        if errs:
+            # 错误行永不丢: 逐字保留全部错误行(去重保序), 这是
+            # agent 判断失败原因的唯一线索, 宁可超一点预算。
+            seen: list[str] = []
+            for ln in errs:
+                if ln not in seen:
+                    seen.append(ln)
+            parts.append("[错误行保留]\n" + "\n".join(seen))
+        if tail_cap and len(content) > head_cap + tail_cap:
+            parts.append(content[-tail_cap:])
+        return "\n".join(parts)
+
     def _fit_budget(self, messages: list[dict]) -> None:
-        limit = self.cfg.context_limit_tokens - self.cfg.reserved_output_tokens
+        limit = max(1, self.cfg.context_limit_tokens
+                    - self.cfg.reserved_output_tokens)
+        soft = float(getattr(self.cfg, "context_soft_ratio", 0.70) or 0.70)
+        hard_r = float(getattr(self.cfg, "context_hard_ratio", 0.85) or 0.85)
+        soft = min(max(soft, 0.1), 0.95)
+        hard_r = min(max(hard_r, soft), 1.0)
+        self._slim_payload(messages)
         before = estimate_tokens(messages)
-        if before <= limit:
+        ratio = before / limit
+        if ratio < soft:
             return
-        est, dropped, idx = before, 0, 1  # 永不动 messages[0](系统提示)
-        while est > limit and idx < len(messages) - 1:
+        hard = ratio >= hard_r
+        target = int(limit * (hard_r if hard else soft))
+        dropped = 0
+        # 永不动: 系统提示(0)、记忆/项目指令、最后一条;
+        # 旧→新依次压缩, 达目标即停, 最近的工具结果通常轮不到
+        for idx in range(1, max(1, len(messages) - 1)):
+            if estimate_tokens(messages) <= target:
+                break
             content = messages[idx].get("content") or ""
-            if messages[idx]["role"] == "user" and content.startswith("[tool result]"):
-                # B1(2026-12-13): 保留骨架 —— 保留前 160 字符作摘要, 全丢会让 agent"失忆"开局上下文
-                head = content[:160].replace("\n", " ")
-                new = f"[tool result] [已压缩] {head}"
-                est -= (len(content) - len(new)) // 4
-                messages[idx]["content"] = new
-                dropped += 1
-            idx += 1
+            if "<untrusted_memory>" in content \
+                    or "<project_instructions" in content:
+                continue
+            is_tool = (messages[idx]["role"] == "user"
+                       and content.startswith("[tool result]"))
+            is_long_assistant = (hard
+                                 and messages[idx]["role"] == "assistant"
+                                 and len(content) > 800)
+            if not (is_tool or is_long_assistant):
+                continue
+            if "[已压缩·硬]" in content or (not hard
+                                          and "[已压缩·软]" in content):
+                continue
+            prefix = "[tool result] " if is_tool else ""
+            body = content[len(prefix):] if is_tool else content
+            messages[idx]["content"] = prefix + self._compact_message(
+                body, hard=hard)
+            dropped += 1
         if dropped:
-            self.on_event("context.trimmed", {"dropped": dropped, "est_before": before,
-                                              "est_after": estimate_tokens(messages),
-                                              "estimated": True})
+            self.on_event("context.trimmed", {
+                "dropped": dropped, "est_before": before,
+                "est_after": estimate_tokens(messages),
+                "estimated": True,
+                "mode": "hard" if hard else "soft",
+                "ratio_before": round(ratio, 3),
+                "soft_ratio": soft, "hard_ratio": hard_r})
 
     # ── 入口 ──
     def build_messages(self, goal: str, initial_messages: list[dict] | None) -> list[dict]:
@@ -298,10 +451,17 @@ class Orchestrator:
     async def run(self, goal: str, initial_messages: list[dict] | None = None,
                   cancel_check=None, confirm_fn=None) -> dict:
         carried = self.budget.tokens_used if self.budget else 0  # 修复重试不重置 token 预算
-        self.budget = Budget(self.cfg.max_turns, self.cfg.max_tool_calls, self.cfg.run_timeout_s,
-                             getattr(self.cfg, "max_run_tokens", 0))
+        # 预算自适应(2026-12-31): 大任务自动放大, 配置值是地板, 硬上限封顶
+        from .adaptive_budget import complexity_score, estimate_budget
+        if hasattr(self.provider, "complexity"):
+            self.provider.complexity = complexity_score(goal)[0]
+        est = estimate_budget(goal, self.cfg,
+                              getattr(self, "history_hint", None))
+        self.budget = Budget(est["max_turns"], est["max_tool_calls"],
+                             est["run_timeout_s"], est["max_run_tokens"])
         self.budget.tokens_used = carried
-        self.on_event("run.started", {"goal": goal[:300]})
+        self.on_event("run.started", {"goal": goal[:300],
+                                      "budget_estimate": est})
         return await self._loop(self.build_messages(goal, initial_messages),
                                 cancel_check, confirm_fn)
 
@@ -349,6 +509,7 @@ class Orchestrator:
         web_time_s = 0.0
         tools_used: list[str] = []  # R6: 实际发起过的工具名(含被 hook/审批拦的), 供 tool_used 验收与零工具防御
         tools_succeeded: list[str] = []  # 真正执行成功的工具名(code_example_ran 等验收只认这个)
+        completed_steps: list[str] = []  # 已成功步骤摘要: 失败兜底输出部分成果用
         def snapshot(force=False):
             if not self.on_messages:
                 return
@@ -364,13 +525,32 @@ class Orchestrator:
                     "tool_calls": self.budget.tool_calls,
                     "tools_used": list(tools_used),
                     "tools_succeeded": list(tools_succeeded),
-                    "model_calls": self.budget.model_calls, **extra}
+                    "model_calls": self.budget.model_calls,
+                    # 台账渠道: 实际干活的渠道(无换渠道也有), 供成功率统计
+                    "channel": str(getattr(self.provider, "last_used", "")
+                                   or ""), **extra}
+
+        def partial_suffix(partial_content: str = "") -> str:
+            # 最终兜底: 模型没响应/中断/预算耗尽时绝不零输出——
+            # 已完成步骤、已写产物、已生成半截都如实交回(不冒充完成)
+            lines = []
+            if completed_steps:
+                lines.append("已完成步骤:\n" + "\n".join(
+                    f"- {s}" for s in completed_steps[-10:]))
+            if artifacts:
+                lines.append("已写出的文件: " + "、".join(artifacts))
+            if partial_content.strip():
+                lines.append("模型已生成但未完成的部分:\n"
+                             + partial_content.strip()[:2000])
+            return ("\n\n[部分成果] 任务没有完整做完, 但已做的没丢:\n"
+                    + "\n".join(lines)) if lines else ""
 
         while True:
             reason = self.budget.exceeded()
             if reason:
                 self.on_event("run.failed", {"code": "BUDGET_EXCEEDED", "reason": reason})
-                return result("budget", f"预算耗尽: {reason}", "BUDGET_EXCEEDED")
+                return result("budget", f"预算耗尽: {reason}" + partial_suffix(),
+                              "BUDGET_EXCEEDED", partial=bool(completed_steps or artifacts))
             if cancel_check and cancel_check():
                 self.on_event("run.cancelled", {})
                 return result("cancelled", "任务已取消", "RUN_CANCELLED")
@@ -384,7 +564,10 @@ class Orchestrator:
                     self.on_event("run.cancelled", {})
                     return result("cancelled", "任务已取消", "RUN_CANCELLED")
                 self.on_event("run.failed", {"code": e.code, "message_safe": e.message_safe})
-                return result("error", f"模型调用失败: {e.message_safe}", e.code)
+                return result("error", f"模型调用失败: {e.message_safe}"
+                              + partial_suffix(str((e.details or {}).get("partial_content") or "")),
+                              e.code, partial=bool(completed_steps or artifacts
+                                                   or (e.details or {}).get("partial_content")))
             usage = resp.get("usage") or {}
             def _tok(v):
                 return v if isinstance(v, int) else 0  # "unknown" 不是数字, 不崩
@@ -414,8 +597,8 @@ class Orchestrator:
             last_content_sig = sig_c
             if repeat_streak >= 4:
                 self.on_event("run.stalled", {"streak": repeat_streak, "kind": "identical_reply"})
-                return result("stalled", "连续 4 次完全相同的模型回复, 判定退化停滞, 已终止。",
-                              "RUN_STALLED")
+                return result("stalled", "连续 4 次完全相同的模型回复, 判定退化停滞, 已终止。" + partial_suffix(),
+                              "RUN_STALLED", partial=bool(completed_steps or artifacts))
             if action is None:
                 if parse_corrections < 2:  # 格式校验重试: 最多两次纠正(第二次带具体示例要求)
                     parse_corrections += 1
@@ -449,7 +632,8 @@ class Orchestrator:
             reason = self.budget.tool_budget_exceeded()
             if reason:
                 self.on_event("run.failed", {"code": "BUDGET_EXCEEDED", "reason": reason})
-                return result("budget", f"预算耗尽: {reason}", "BUDGET_EXCEEDED")
+                return result("budget", f"预算耗尽: {reason}" + partial_suffix(),
+                              "BUDGET_EXCEEDED", partial=bool(completed_steps or artifacts))
             self.budget.proposed_calls += 1
             call_key = hashlib.sha256(
                 json.dumps([name, args], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
@@ -552,6 +736,7 @@ class Orchestrator:
             self._run_hook("post_tool", {"tool": name, "status": status})
             if status == "succeeded":
                 tools_succeeded.append(name)
+                completed_steps.append(f"{name}: {str(out)[:120]}")
             if name in ("workspace.write_file", "workspace.edit") and status == "succeeded":
                 p = str(args.get("path"))
                 if p not in artifacts:
@@ -562,8 +747,8 @@ class Orchestrator:
             last_call_sig = sig
             if stall_streak >= STALL_LIMIT:
                 self.on_event("run.stalled", {"streak": stall_streak})
-                return result("stalled", f"连续 {stall_streak} 次完全相同的工具调用与结果, 判定停滞, 已终止。",
-                              "RUN_STALLED")
+                return result("stalled", f"连续 {stall_streak} 次完全相同的工具调用与结果, 判定停滞, 已终止。" + partial_suffix(),
+                              "RUN_STALLED", partial=bool(completed_steps or artifacts))
 
             web_note = ""
             if name.startswith("web."):

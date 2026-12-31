@@ -69,8 +69,10 @@ def test_failover_stream_switches_before_first_delta_only():
 
     made = [P(fail_after_delta=True), P(ok=True)]
     fo = FailoverChatProvider(cfgs, provider_factory=lambda pc: made.pop(0))
-    with pytest.raises(errors.MODEL_UNAVAILABLE):
-        asyncio.run(_collect(fo))
+    chunks = asyncio.run(_collect(fo))
+    # 断流半截不再丢弃报错: partial 汇总交回上层断点续答(2026-12-30)
+    assert chunks[-1]["complete"] is False and chunks[-1]["partial"] is True
+    assert chunks[-1]["content"] == "half"
 
 
 async def _collect(fo):

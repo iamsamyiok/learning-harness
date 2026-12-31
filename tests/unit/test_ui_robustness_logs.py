@@ -201,7 +201,7 @@ async def test_empty_content_all_attempts_human_error():
     assert ei.value.code == "MODEL_EMPTY_RESPONSE"
     assert "没有给出回答" in ei.value.message_safe
     assert "content" not in ei.value.message_safe   # 界面不出现内部说法
-    assert len(calls) == 2
+    assert len(calls) == 3   # 关思考+压缩上下文自愈共 3 次(短板①)
 
 
 @pytest.mark.asyncio

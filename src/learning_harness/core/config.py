@@ -210,6 +210,9 @@ class ProviderConfig(BaseModel):
     # max_tokens 甚至超时断连, 关思考后同任务 33 秒一次成功; enabled=显式开启。
     # 只在用户显式选择时才发送, 不支持该参数的渠道保持 auto 即可。
     thinking: str = "auto"               # auto | disabled | enabled
+    daily_budget: int = 0                # 本渠道每日尝试上限(0=不限); 路由重排据此跳过, 次日恢复
+    strength: int = 50                   # 模型强度 0~100(强力免费轮换): 复杂任务强者优先,
+                                         # 简单任务稀缺强档(>=85)靠后省额度; 未标=50 中档
 
     @field_validator("thinking")
     @classmethod
@@ -262,6 +265,10 @@ class HarnessConfig(BaseModel):
     retry_backoff_s: float = 2.0
     context_limit_tokens: int = 32_000
     reserved_output_tokens: int = 2048
+    # 上下文保鲜双阈值(freehand 清单④): 达软阈值先摘要旧工具结果,
+    # 达硬阈值强压缩但错误行永不丢; 比例按可用上限(总量-预留输出)算
+    context_soft_ratio: float = 0.70
+    context_hard_ratio: float = 0.85
     memory_budget_chars: int = 3000
     memory_top_k: int = 5                 # 选择性检索: 单次最多注入条数
     memory_namespace: str = "default"     # 记忆命名空间隔离: 只注入同命名空间记忆
@@ -303,6 +310,7 @@ class HarnessConfig(BaseModel):
     autonomy: str = "review"
     approval_policy: str = "dangerous"  # dangerous | all | yolo
     failover: bool = True                 # 多渠道时自动故障转移(A1)
+    route_learning: bool = True           # 渠道成功率自学习重排+熔断+日预算(借 freehand-rs 路由池)
     tool_allow: list[str] = Field(default_factory=list)   # D1: 工具白名单(空=全允许)
     tool_deny: list[str] = Field(default_factory=list)    # D1: 工具黑名单
     stream_terminal: bool = False        # A2: 终端流式回显(main 在交互 tty 时置 True)
@@ -313,6 +321,7 @@ class HarnessConfig(BaseModel):
     freehand_exe: str = ""  # 可选: 委托编码任务给 freehand-rs
     disabled_tools: list[str] = Field(default_factory=list)  # 用户禁用的工具
     zero_tool_retry: bool = True  # R6(2026-12-14): 有文件级验收却零工具调用宣称完成 → 注入纠正重试一次
+    adaptive_budget_enabled: bool = True  # 预算自适应(2026-12-31): 按任务复杂度放大预算(配置值是地板, 硬上限防挂死); 关=固定预算
     max_run_tokens: int = 80_000  # 单次运行 token 总上限(prompt+completion 累计, 0=不限);
     # 2026-12-20 库存任务退化刷屏单轮烧 35k/47k token, 无上限会一直烧到轮数耗尽
     repair_retry: bool = True  # 验收未过但模型宣称完成(解析退化/文件没写出) → 带失败教训修复重试一次

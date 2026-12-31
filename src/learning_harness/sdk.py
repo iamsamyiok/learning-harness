@@ -576,6 +576,21 @@ class LearningHarness:
                                runs_with_tokens(self.db))
 
 
+    def teach_convention(self, text: str, *, acceptance: list | None = None,
+                         scope_keywords: list | None = None) -> dict:
+        """教一次即合同: 口述惯例 → 带验收/退出条款的候选, 过合同进试用。
+
+        验收未给定时确定性反推(标记/分隔符/千分位/日期/文件名);
+        反推不出时 clauses.needs_acceptance=True 诚实标注。"""
+        from .learning.teach_once import (build_contract_candidate,
+                                          clause_completeness)
+        candidate = build_contract_candidate(
+            text, acceptance=acceptance, scope_keywords=scope_keywords)
+        results = self._submit_user_confirmed(candidate, "teach-once")
+        return {"candidate": candidate,
+                "completeness": clause_completeness(candidate),
+                "results": results}
+
     # ── 团队惯例库导入/导出 ──
     def export_conventions(self) -> dict:
         """导出本命名空间的团队惯例库(可注入的 convention 记忆, 脱敏)。
@@ -603,8 +618,16 @@ class LearningHarness:
                 "source_status": m.get("status"),
                 "source_evidence_level": content.get("evidence_level", "E1"),
             }))
+        # 惯例包移交信任重验: 包带完整性校验和与信任政策声明;
+        # 导入方校验和对不上整包拒绝, 证据等级不迁移(见 import)。
+        import json as _json
+        checksum = hashlib.sha256(_json.dumps(
+            items, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()
         return {"schema_version": 1, "kind": "learning-harness/conventions",
-                "namespace": self.namespace, "items": items}
+                "namespace": self.namespace, "items": items,
+                "checksum": checksum,
+                "trust_policy": "import_as_trial_reverify"}
 
     def import_conventions(self, data: dict, *, confirm: bool = False) -> dict:
         """导入团队惯例库。confirm=False 只校验不发布(dry-run)。
@@ -616,7 +639,18 @@ class LearningHarness:
         if not isinstance(data, dict) or not isinstance(data.get("items"), list):
             raise LearningHarnessError(
                 "惯例库格式不对: 需要 {items: [{title, content, scope}, ...]}")
+        # 完整性: 带 checksum 的包先验校验和, 被改过整包拒绝(fail-closed);
+        # 无 checksum 的旧包照常导入(兼容), 但仍只进试用重验。
+        if data.get("checksum"):
+            import json as _json
+            actual = hashlib.sha256(_json.dumps(
+                data["items"], ensure_ascii=False, sort_keys=True
+            ).encode("utf-8")).hexdigest()
+            if actual != str(data["checksum"]):
+                raise LearningHarnessError(
+                    "惯例包校验和对不上, 内容可能被改过, 整包拒绝导入")
         results = []
+        seen_titles: set[str] = set()
         for item in data["items"]:
             if not isinstance(item, dict) or not str(item.get("title") or "").strip():
                 results.append({"status": "rejected", "title": "",
@@ -624,6 +658,12 @@ class LearningHarness:
                                 "reason_codes": ["CONTRACT_EVIDENCE_INVALID"]})
                 continue
             title = str(item["title"]).strip()
+            dedupe_key = title.lower()
+            if dedupe_key in seen_titles:
+                results.append({"status": "duplicate_in_pack", "title": title,
+                                "reason": "包内同名重复, 只导入第一条"})
+                continue
+            seen_titles.add(dedupe_key)
             if not confirm:
                 results.append({"status": "dry_run", "title": title,
                                 "reason": "未确认导入(--confirm), 未发布任何记忆"})

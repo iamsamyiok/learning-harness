@@ -16,10 +16,12 @@ from learning_harness.tools import web
 
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
-    for env in ("TAVILY_API_KEY", "EXA_API_KEY", "BRAVE_API_KEY", "JINA_API_KEY"):
+    for env in ("KEENABLE_API_KEY", "TAVILY_API_KEY", "EXA_API_KEY", "BRAVE_API_KEY", "JINA_API_KEY"):
         monkeypatch.delenv(env, raising=False)
     web._SEARCH_CACHE.clear()
     # 兜底渠道快速失败, 不让 mock 场景漏到真网络
+    monkeypatch.setattr(web, "_search_keenable_public",
+                        lambda q, n, t=8: (_ for _ in ()).throw(IOError("off")))
     monkeypatch.setattr(web, "_search_exa_mcp",
                         lambda q, n, t=8: (_ for _ in ()).throw(IOError("off")))
     monkeypatch.setattr(web, "_search_ddg",

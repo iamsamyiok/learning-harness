@@ -248,8 +248,19 @@ class Harness:
             self.graph.sync_from_db()
         except Exception:
             pass
+        # 路由成功率统计跨任务持久化(借 freehand-rs 路由池): 空响应渠道
+        # 不再每轮被首选。route_learning=False 时回到静态顺序。
+        self._route_stats = None
+        if getattr(cfg, "route_learning", True):
+            from ..providers.routing import RouteStats
+            self._route_stats = RouteStats(
+                os.path.join(self.data_dir, "route-stats.json"))
         self.provider_factory = provider_factory or (
-            lambda p: (FailoverChatProvider(self.cfg.providers)
+            lambda p: (FailoverChatProvider(
+                self.cfg.providers,
+                total_budget_s=float(
+                    getattr(self.cfg, "model_turn_timeout_s", 120) or 120),
+                route_stats=self._route_stats)
                        if self.cfg.failover and len(self.cfg.providers) > 1
                        else ChatProvider(p)))
         self.reflector_factory = reflector_factory or self.provider_factory
@@ -368,7 +379,8 @@ class Harness:
                       extra_messages: list[dict] | None = None,
                       freeze_memory: bool = False, event_sink=None,
                       on_run_started=None, prompt_guidance: str | None = None,
-                      use_graph: bool = True, delegate_depth: int = 0) -> dict:
+                      use_graph: bool = True, delegate_depth: int = 0,
+                      external_cancel_check=None) -> dict:
         # freeze_memory: 配对 benchmark 专用。预注册协议要求配对阶段记忆
         # 不中途变化; learn=False 只关反思, 合同生命周期(晋级/回滚/退役)
         # 与 usage/outcome 计数仍会改状态与排序分, 使重复运行不可比。
@@ -491,6 +503,8 @@ class Harness:
             except OSError:
                 pass
 
+        from ..harness.unattended import snapshot_data_files
+        _data_before = snapshot_data_files(workspace)
         orchestrator.on_messages = save
         initial = [Retriever.to_prompt_message(retrieval)] if retrieval.get("injected") else []
         if retrieval.get("graph_expanded"):
@@ -505,7 +519,7 @@ class Harness:
         initial.extend(extra_messages or [])
         try:
             result = await orchestrator.run(goal, initial_messages=initial,
-                                            cancel_check=lambda: self._cancel_flags.get(rid, False),
+                                            cancel_check=lambda: self._cancel_flags.get(rid, False) or bool(external_cancel_check and external_cancel_check()),
                                             confirm_fn=confirm_fn)
         except errors.HarnessError as e:  # 兜底: 不留下永远 running 的僵尸记录
             recorder("run.failed", {"code": e.code, "message_safe": e.message_safe})
@@ -524,7 +538,7 @@ class Harness:
                      "只在文本中描述操作不算完成。请立即调用所需工具完成任务。"}
             try:
                 retried = await orchestrator.run(goal, initial_messages=initial + [nudge],
-                                                 cancel_check=lambda: self._cancel_flags.get(rid, False),
+                                                 cancel_check=lambda: self._cancel_flags.get(rid, False) or bool(external_cancel_check and external_cancel_check()),
                                                  confirm_fn=confirm_fn)
             except errors.HarnessError as e:
                 recorder("run.failed", {"code": e.code, "message_safe": e.message_safe})
@@ -561,7 +575,7 @@ class Harness:
                       "用工具修正产物后再 final(改已有文件用 workspace.edit, 不要覆盖写)。"}
             try:
                 retried = await orchestrator.run(goal, initial_messages=initial + [lesson],
-                                                 cancel_check=lambda: self._cancel_flags.get(rid, False),
+                                                 cancel_check=lambda: self._cancel_flags.get(rid, False) or bool(external_cancel_check and external_cancel_check()),
                                                  confirm_fn=confirm_fn)
             except errors.HarnessError as e:
                 recorder("run.failed", {"code": e.code, "message_safe": e.message_safe})
@@ -574,9 +588,49 @@ class Harness:
                 recorder("run.repair_retry", {"action": "recovered",
                                               "tool_calls": retried.get("tool_calls")})
                 result = {**retried, "repair_recovered": True}
+                # 自纠隔离回归(Quick 项4): 轨迹入隔离候选库,
+                # 不进学习合同不注入, 全自动无人工确认
+                try:
+                    from ..learning.self_correction import (
+                        record_self_correction)
+                    record_self_correction(
+                        self.data_dir, run_id=rid,
+                        memory_ids=[i["id"] for i in
+                                    retrieval.get("injected") or []],
+                        kind="repair_recovered", detail=failed[:200])
+                except Exception:
+                    pass
             else:
-                recorder("run.repair_retry", {"action": "still_failed"})
-                result = {**result, "repair_flag": "REPAIR_FAILED"}
+                # 返工上限: 本轮已自动返工, 不再无限重试烧额度;
+                # 人话报告不冒充成功(无人值守项5)
+                from ..harness.unattended import repair_decision
+                _dec = repair_decision(2)
+                recorder("run.repair_retry", {"action": "still_failed",
+                                              "decision": _dec["action"]})
+                result = {**result, "repair_flag": _dec["flag"],
+                          "repair_message": _dec["message"]}
+        # 无人值守硬门: 数据保护 + 回复数字一致性(全自动, 违规降 unverified)
+        try:
+            from ..harness.unattended import (check_data_protection,
+                                              check_reply_numbers)
+            _viol = check_data_protection(
+                _data_before, snapshot_data_files(workspace), goal)
+            if _viol:
+                result = {**result, "data_protection_violations": _viol}
+                recorder("run.data_protection", {"violations": _viol})
+            _texts = []
+            for _art in result.get("artifacts") or []:
+                _fp = os.path.join(workspace, _art)
+                if os.path.isfile(_fp) and os.path.getsize(_fp) < 262144:
+                    _texts.append(open(_fp, encoding="utf-8",
+                                       errors="ignore").read())
+            _bad = check_reply_numbers(str(result.get("reply") or ""),
+                                       _texts, goal)
+            if _bad:
+                result = {**result, "reply_number_mismatches": _bad}
+                recorder("run.number_consistency", {"mismatches": _bad})
+        except Exception:
+            pass  # 硬门自身故障不拖垮任务, 但违规已记录时不放行(见 _finish)
         if not freeze_memory and result.get("model_calls"):
             # 模型真应答了才算注入发生: 试用额度/效用统计只记真曝光
             for item in retrieval.get("injected") or []:
@@ -643,6 +697,16 @@ class Harness:
             emit_ui("phase.checking", {})
         evaluation = AcceptanceCriteria(acceptance).evaluate(result, workspace)
         evaluation["latency_ms"] = latency
+        if result.get("data_protection_violations") or result.get(
+                "reply_number_mismatches"):
+            # 无人值守硬门违规: 验收再过也降 unverified, 不冒充成功
+            evaluation = {**evaluation, "outcome": "unverified",
+                          "passed": False,
+                          "unattended_gate": {
+                              "data_protection": result.get(
+                                  "data_protection_violations") or [],
+                              "number_mismatches": result.get(
+                                  "reply_number_mismatches") or []}}
         if (result["status"] == "error" and evaluation.get("passed")
                 and evaluation.get("checks")):
             # 终态已确定性验收通过, 只是收尾模型调用失败(限流/空回答):
@@ -667,11 +731,64 @@ class Harness:
         injected_ids = injected_ids + graph_ids
         contract_actions = []
         if not freeze_memory:  # benchmark 冻结: 不计数、不处置, 记忆状态保持实验开始时原样
-            if passed is not None:
-                for item_id in injected_ids:  # 只记录"注入后任务是否通过", 不等于"该记忆有效"
-                    self.memory.record_outcome(item_id, passed is True)
-            contract_actions = self.governance.lifecycle_after_outcome(
-                injected_ids, passed, run_id=rid)
+            # 信用分配核对(2026-12-31 学错实测): 注入了但模型没照做、
+            # 任务靠显式指令通过时, 旧行为仍记 verified, 错惯例 3 轮
+            # 晋升。带合同验收条款(output_contains/regex)的记忆, 条款
+            # 未在回复/产物中满足就不记成功(也不记回归: 没照做不是
+            # 照做后失败)。任务失败照常记回归。
+            haystack = None
+            for item_id in injected_ids:
+                item_passed = passed
+                if passed is True:
+                    item = self.memory.get(item_id) or {}
+                    clauses = ((item.get("content") or {})
+                               .get("contract_clauses") or {})
+                    checks = [c for c in clauses.get("acceptance") or []
+                              if c.get("kind") in ("output_contains",
+                                                   "output_regex")]
+                    if checks:
+                        if haystack is None:
+                            # 有产物只看产物: 回复会提及被纠正掉的标记
+                            # (实测: 模型照做后自纠删除【错】, 回复里
+                            # 提到该词, 误判照做)。无产物才看回复。
+                            haystack = ""
+                            for art in result.get("artifacts") or []:
+                                try:
+                                    fp = os.path.join(workspace, art)
+                                    if os.path.isfile(fp) and os.path.getsize(fp) < 262144:
+                                        haystack += "\n" + open(
+                                            fp, encoding="utf-8",
+                                            errors="ignore").read()
+                                except OSError:
+                                    pass
+                            if not haystack:
+                                haystack = str(result.get("reply") or "")
+                        import re as _re
+                        def _ok(c):
+                            if c["kind"] == "output_contains":
+                                return str(c.get("text") or "") in haystack
+                            try:
+                                return bool(_re.search(
+                                    str(c.get("pattern") or ""), haystack))
+                            except _re.error:
+                                return True
+                        if not all(_ok(c) for c in checks):
+                            item_passed = None
+                            # 照错后自纠/未照做: 隔离回归候选(Quick 项4)
+                            try:
+                                from ..learning.self_correction import (
+                                    record_self_correction)
+                                record_self_correction(
+                                    self.data_dir, run_id=rid,
+                                    memory_ids=[item_id],
+                                    kind="clause_not_followed_passed",
+                                    detail="contract clause not in artifact")
+                            except Exception:
+                                pass
+                if item_passed is not None:
+                    self.memory.record_outcome(item_id, item_passed is True)
+                contract_actions += self.governance.lifecycle_after_outcome(
+                    [item_id], item_passed, run_id=rid)
         if contract_actions:
             recorder("contract.lifecycle", {"actions": contract_actions})
         self.db.execute(
@@ -725,7 +842,9 @@ class Harness:
             skipped[s.get("reason", "?")] = skipped.get(s.get("reason", "?"), 0) + 1
         # R6 零工具防御的标记透传到最终输出(诊断可见)
         guard = {k: result[k] for k in ("zero_tool_recovered", "zero_tool_flag",
-                                        "parse_degraded", "repair_recovered", "repair_flag")
+                                        "parse_degraded", "repair_recovered", "repair_flag",
+                                        "data_protection_violations",
+                                        "reply_number_mismatches")
                  if k in result}
         return {"run_id": rid, "status": result["status"], "error_code": result.get("error_code", ""),
                 "reply": result.get("reply", ""), "question": result.get("question", ""),
@@ -735,6 +854,7 @@ class Harness:
                 "tools_succeeded": result.get("tools_succeeded", []),
                 "usage_total": getattr(recorder, "usage_total", {}),
                 "model_calls": result.get("model_calls", 0),
+                "channel": result.get("channel", ""),
                 "outcome": evaluation["outcome"], "passed": passed, "checks": evaluation["checks"],
                 "latency_ms": latency,
                 "timing_ms": {"retrieval_ms": retrieval_ms, "execution_ms": latency,
@@ -748,7 +868,8 @@ class Harness:
     async def reflect_run(self, rid, goal, result, evaluation, recorder, workspace,
                           task_type: str = "") -> dict:
         should, reason = should_reflect(result, evaluation, True, self.cfg.reflection_max_calls,
-                                       learning_mode=self.cfg.learning_mode)
+                                       learning_mode=self.cfg.learning_mode,
+                                       goal=goal)
         if not should:
             recorder("reflection.skipped", {"reason": reason})
             try:
@@ -765,7 +886,14 @@ class Harness:
                                              self.tool_calls.list_for_run(rid), goal, result,
                                              evaluation, task_type)
         refs = valid_ref_set(trajectory)
-        reflector = Reflector(self.reflector_factory(self.cfg.reflector()),
+        _refl_provider = self.reflector_factory(self.cfg.reflector())
+        if hasattr(_refl_provider, "on_switch"):
+            _refl_provider.on_switch = (
+                lambda frm, to, code: recorder(
+                    "model.failover",
+                    {"from": frm, "to": to, "code": code,
+                     "phase": "reflection"}))
+        reflector = Reflector(_refl_provider,
                               max_calls=self.cfg.reflection_max_calls, valid_refs=refs)
         reflection = await reflector.reflect(trajectory)
         summary = {"triggered": True, "reason": reason,

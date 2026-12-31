@@ -55,17 +55,23 @@ async def test_empty_first_immediately_thinking_off_no_third_round():
 
 @pytest.mark.asyncio
 async def test_empty_twice_fails_fast():
+    """单渠道空响应自愈(短板①): 关思考重试+压缩上下文重试共 3 次
+    仍空才失败, 不无限重试也不两次直接失败。"""
     calls = []
 
     def handler(request):
-        calls.append(1)
+        calls.append(json.loads(request.content))
         return httpx.Response(200, json=_resp(None, "length", "想" * 8000))
 
     prov = _provider(handler)
     with pytest.raises(errors.HarnessError) as ei:
         await prov.chat([{"role": "user", "content": "hi"}])
     assert ei.value.code == "MODEL_EMPTY_RESPONSE"
-    assert len(calls) == 2
+    assert len(calls) == 3
+    assert ei.value.details["self_healed"] is True
+    # 第三次换了打法: 压缩上下文提醒 + temperature=0
+    assert calls[2]["temperature"] == 0
+    assert "上一次回复为空" in calls[2]["messages"][-1]["content"]
 
 
 @pytest.mark.asyncio

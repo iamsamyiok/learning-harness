@@ -36,6 +36,11 @@ def fake_dns(monkeypatch):
         AF_INET=socket.AF_INET, SOCK_STREAM=socket.SOCK_STREAM)
     monkeypatch.setattr(web, "socket", fake_socket)
 
+    monkeypatch.delenv("KEENABLE_API_KEY", raising=False)
+    monkeypatch.setattr(web, "_search_keenable_public",
+                        lambda q, n, t=8: (_ for _ in ()).throw(IOError("off")))
+    web._SEARCH_CACHE.clear()
+
 
 @pytest.fixture
 def local_server():

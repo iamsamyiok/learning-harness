@@ -104,14 +104,48 @@ attestations),
 `learning-harness --version`, `learning-harness health` and the SDK
 quickstart example.
 
-## 5. Windows signing (optional, owner decision)
+## 5. Windows signing (SignPath Foundation, manual approval reserved)
 
-The standalone exe is currently unsigned, so Windows SmartScreen warns.
-Options, cheapest first: (a) keep unsigned and document the warning;
-(b) SignPath Foundation free signing for open-source projects;
-(c) Azure Trusted Signing (paid, identity verification). Signing must happen
-in the release workflow after the exe build; never commit certificates or
-signing keys to the repository.
+Current state: the standalone exe is **unsigned** (SmartScreen warns).
+The SignPath Foundation free-signing application was declined on
+2026-12-29 for lack of verifiable project reputation (stars / external
+recognition); reapply only once that signal exists. The README home page
+already carries the **Code signing policy** section (roles, privacy,
+manual approval) in its pre-approval form — do not claim signed releases
+before approval.
+
+When signing is approved, the release flow gains a manual gate; reserve
+it in every release plan (signing is never fully automatic):
+
+1. CI builds the exe from the tagged source; artifact metadata must carry
+   product name `learning-harness` and the release version (SignPath
+   artifact-configuration requirement, enforced before signing).
+2. Submit the signing request to SignPath; the **approver**
+   (iamsamyiok, MFA) manually reviews version + changelog + CI build
+   origin and approves in SignPath. No approval, no signed artifact —
+   never work around this gate.
+3. Verify the signed exe: publisher shows SignPath Foundation, version
+   matches the tag, SHA256SUMS regenerated from the signed file.
+4. Only then publish the GitHub Release, and include this block verbatim
+   in the release/download notes (SignPath requires the term
+   "Code signing policy" on home and download/release pages). Until a
+   release is actually signed, do **not** paste this block:
+
+   ```markdown
+   ## Code signing policy
+
+   Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+
+   Team roles: authors, reviewers and approvers — iamsamyiok
+   (https://github.com/iamsamyiok). Each release is manually approved
+   before signing. Privacy: this program will not transfer any
+   information to other networked systems unless specifically requested
+   by the user or the person installing or operating it; configured
+   model/search providers receive only user-initiated requests.
+   Full policy: see "Code signing policy" in the README.
+   ```
+
+Never commit certificates or signing keys to the repository.
 
 ## 6. Real-model benchmark evidence
 

@@ -31,7 +31,11 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter", "unittest", "pytest", "_pytest", "test", "xmlrpc", "pydoc"],
+    # 分发瘦身(不砍功能面): 以下均为运行时不用的标准库大件;
+    # fastapi/uvicorn 是默认网页界面, 不在此列(砍它=砍功能)
+    excludes=["tkinter", "unittest", "pytest", "_pytest", "test", "xmlrpc",
+              "pydoc", "pydoc_data", "idlelib", "turtle", "turtledemo",
+              "lib2to3", "ensurepip", "venv", "curses"],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,

@@ -14,6 +14,8 @@ import pytest
 
 from learning_harness.tools import web
 
+_REAL_KEENABLE_PUBLIC = web._search_keenable_public
+
 
 @pytest.fixture(autouse=True)
 def fake_dns(monkeypatch):
@@ -30,9 +32,13 @@ def fake_dns(monkeypatch):
         getaddrinfo=fake_getaddrinfo, gaierror=socket.gaierror,
         AF_INET=socket.AF_INET, SOCK_STREAM=socket.SOCK_STREAM)
     monkeypatch.setattr(web, "socket", fake_socket)
-    for env in ("TAVILY_API_KEY", "EXA_API_KEY", "BRAVE_API_KEY", "JINA_API_KEY"):
+    for env in ("KEENABLE_API_KEY", "TAVILY_API_KEY", "EXA_API_KEY", "BRAVE_API_KEY", "JINA_API_KEY"):
         monkeypatch.delenv(env, raising=False)
     web._SEARCH_CACHE.clear()
+
+    monkeypatch.delenv("KEENABLE_API_KEY", raising=False)
+    monkeypatch.setattr(web, "_search_keenable_public",
+                        lambda q, n, t=8: (_ for _ in ()).throw(IOError("off")))
 
 
 class _Resp:
@@ -273,13 +279,78 @@ def test_settings_web_keys_saved_not_echoed(tmp_path, monkeypatch):
     client = TestClient(appmod.create_app(cfg))
     r = client.post("/api/settings", json={
         "preset": "custom", "base_url": "https://api.example.com/v1",
-        "model_name": "m1", "tavily_api_key": "tvly-secret-123",
+        "model_name": "m1", "keenable_api_key": "keen-secret-789",
+        "tavily_api_key": "tvly-secret-123",
         "jina_api_key": "jina-secret-456"})
     assert r.status_code == 200, r.text
     assert "tvly-secret-123" not in r.text
+    assert "keen-secret-789" not in r.text
     s = client.get("/api/settings").json()
     assert "tvly-secret-123" not in json.dumps(s)
     chans = {c["id"]: c for c in s["web_channels"]}
+    assert chans["keenable"]["configured"] is True
+    assert chans["keenable_public"]["configured"] is True
     assert chans["tavily"]["configured"] is True
     assert chans["jina"]["configured"] is True
     assert chans["brave"]["configured"] is False
+
+
+def test_search_keenable_keyed_channel(monkeypatch):
+    """Keenable 有 Key: 链首优先, X-API-Key 鉴权, realtime, 结果解析。"""
+    import httpx
+    monkeypatch.setenv("KEENABLE_API_KEY", "keen-test")
+    payload = {"mode": "realtime", "results": [
+        {"title": "Keenable <b>结果</b>", "url": "https://k.example/",
+         "snippet": "摘要", "published_at": "2026-12-30T00:00:00Z"},
+        {"title": "无URL条目", "snippet": "丢弃"}]}
+    seen = {}
+
+    def fake_post(self, url, **kw):
+        seen["url"] = url
+        seen["headers"] = kw.get("headers") or {}
+        seen["json"] = kw.get("json") or {}
+        return _Resp(payload=payload)
+
+    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    out = web.search(".", {"query": "keenable keyed unique"})
+    assert "provider=keenable" in out and "Keenable 结果" in out
+    assert "2026-12-30" in out and "无URL条目" not in out
+    assert seen["url"] == "https://api.keenable.ai/v1/search"
+    assert seen["headers"].get("X-API-Key") == "keen-test"
+    assert seen["json"].get("mode") == "realtime"
+    assert "keen-test" not in out
+
+
+def test_search_keenable_public_no_key(monkeypatch):
+    """无 Key 走 Keenable 公共端点(带 Title 头), 不填 Key 也能搜。"""
+    import httpx
+    monkeypatch.setattr(web, "_search_keenable_public", _REAL_KEENABLE_PUBLIC)
+    payload = {"mode": "pro", "results": [
+        {"title": "公共端点结果", "url": "https://p.example/",
+         "description": "描述兜底"}]}
+    seen = {}
+
+    def fake_post(self, url, **kw):
+        seen["url"] = url
+        seen["headers"] = kw.get("headers") or {}
+        return _Resp(payload=payload)
+
+    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    out = web.search(".", {"query": "keenable public unique"})
+    assert "provider=keenable_public" in out and "公共端点结果" in out
+    assert seen["url"].endswith("/v1/search/public")
+    assert seen["headers"].get("X-Keenable-Title") == "learning-harness"
+    assert "X-API-Key" not in seen["headers"]
+
+
+def test_search_keenable_failure_switches_to_bing(monkeypatch):
+    """Keenable 挂了/空响应自动换 Bing, 不整任务失败。"""
+    import httpx
+    monkeypatch.setenv("KEENABLE_API_KEY", "keen-test")
+    monkeypatch.setattr(httpx.Client, "post",
+                        lambda self, url, **kw: _Resp(payload={"results": []}))
+    html = '<li class="b_algo"><h2><a href="https://a.example/">Bing兜底</a></h2><p>摘要</p></li>'
+    monkeypatch.setattr(web._CappedClient, "get",
+                        lambda self, url, **kw: _Resp(html))
+    out = web.search(".", {"query": "keenable empty switch unique"})
+    assert "provider=bing" in out and "Bing兜底" in out

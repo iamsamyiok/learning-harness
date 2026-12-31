@@ -66,3 +66,19 @@ def test_criteria_list_shape_rejected_with_hint():
         AcceptanceCriteria([{"kind": "file_contains", "path": "a", "text": "b"}])
     with pytest.raises(ValueError, match="应是对象"):
         AcceptanceCriteria({"file_contains": 123})
+
+
+def test_command_passes_gate(tmp_path):
+    """Alma 式验收门: 预设命令退出码0才 verified, 不过退回(unverified)。"""
+    from learning_harness.evaluation.acceptance import AcceptanceCriteria
+    ok = AcceptanceCriteria({"command_passes": {"command": "python3 -c \"raise SystemExit(0)\""}})
+    r = ok.evaluate({"reply": "done"}, str(tmp_path))
+    assert r["outcome"] == "verified_success", r
+    bad = AcceptanceCriteria({"command_passes": {"command": "python3 -c \"raise SystemExit(3)\""}})
+    r2 = bad.evaluate({"reply": "done"}, str(tmp_path))
+    assert r2["outcome"] == "unverified" and r2["passed"] is False, r2
+    try:
+        AcceptanceCriteria({"command_passes": {"command": "  "}})
+        raise AssertionError("空命令不得空通过")
+    except ValueError:
+        pass
