@@ -26,6 +26,7 @@ import subprocess
 import sys
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -106,6 +107,39 @@ class ControlQueue:
         self.ctl_dir = self.data_dir / "ctl"
         self.ctl_dir.mkdir(parents=True, exist_ok=True)
 
+    @contextmanager
+    def _queue_lock(self):
+        """跨进程队列锁: 并行 worker 同时写终态时防 load-save 丢更新。
+
+        POSIX flock / Windows msvcrt 字节锁; 锁文件只作互斥, 不存数据。
+        拿不到锁时阻塞等待(临界区只有一次 JSON 读写, 很短)。"""
+        lock_path = self.data_dir / "ctl-queue.lock"
+        fh = open(lock_path, "a+b")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                fh.seek(0)
+                while True:
+                    try:
+                        msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+                        break
+                    except OSError:
+                        time.sleep(0.02)
+                try:
+                    yield
+                finally:
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        finally:
+            fh.close()
+
     # ── 存储 ──
     def _load(self) -> list[dict]:
         if not self.queue_path.exists():
@@ -134,6 +168,10 @@ class ControlQueue:
 
     # ── 对账: 孤儿绝不静默重跑 ──
     def reconcile(self) -> list[dict]:
+        with self._queue_lock():
+            return self._reconcile_locked()
+
+    def _reconcile_locked(self) -> list[dict]:
         tasks = self._load()
         changed = []
         for t in tasks:
@@ -200,14 +238,15 @@ class ControlQueue:
                 "status": "queued", "pid": 0, "run_id": "",
                 "created_at": _now(), "started_at": "", "finished_at": "",
                 "error_code": "", "note": ""}
-        tasks = self._load()
-        tasks.append(task)
-        self._save(tasks)                       # 先落盘再拉 worker(崩溃可对账)
+        with self._queue_lock():
+            tasks = self._load()
+            tasks.append(task)
+            self._save(tasks)                   # 先落盘再拉 worker(崩溃可对账)
         self.task_dir(task_id)
         if spawn:
             pid = self._spawn_worker(task_id)
-            self._update(task_id, pid=pid, status="running",
-                         started_at=_now())
+            self._update_if(task_id, ("queued",), pid=pid,
+                            status="running", started_at=_now())
             task = self.get(task_id, reconcile=False)
         return task
 
@@ -229,12 +268,29 @@ class ControlQueue:
         return proc.pid
 
     def _update(self, task_id: str, **fields) -> dict:
-        tasks = self._load()
-        for t in tasks:
-            if t.get("id") == task_id:
-                t.update(fields)
-                self._save(tasks)
-                return dict(t)
+        with self._queue_lock():
+            tasks = self._load()
+            for t in tasks:
+                if t.get("id") == task_id:
+                    t.update(fields)
+                    self._save(tasks)
+                    return dict(t)
+        raise ControlError(f"ctl 任务不存在: {task_id}")
+
+    def _update_if(self, task_id: str, allowed_statuses, **fields):
+        """仅当当前状态在 allowed 内才更新; 否则返回 None 不动。
+
+        防并行竞态: dispatcher 拉起 worker 后任务已被取消/终结,
+        不能再被写回 running; finish 不能覆盖 cancelled。"""
+        with self._queue_lock():
+            tasks = self._load()
+            for t in tasks:
+                if t.get("id") == task_id:
+                    if t.get("status") not in allowed_statuses:
+                        return None
+                    t.update(fields)
+                    self._save(tasks)
+                    return dict(t)
         raise ControlError(f"ctl 任务不存在: {task_id}")
 
     def cancel(self, task_id: str) -> dict:
@@ -248,9 +304,13 @@ class ControlQueue:
         except OSError:
             pass
         killed = kill_tree(int(task.get("pid") or 0))
-        updated = self._update(task_id, status="cancelled",
-                               error_code="CANCELLED", finished_at=_now(),
-                               note="已取消" + ("(进程树已终止)" if killed else ""))
+        updated = self._update_if(
+            task_id, ("queued", "running"), status="cancelled",
+            error_code="CANCELLED", finished_at=_now(),
+            note="已取消" + ("(进程树已终止)" if killed else ""))
+        if updated is None:                 # 取消途中已终态, 不覆盖
+            return {**self.get(task_id, reconcile=False),
+                    "cancel_requested": False}
         self._ledger(updated, None)
         return {**updated, "cancel_requested": True}
 
@@ -265,10 +325,13 @@ class ControlQueue:
         atomic_write_text(self.task_dir(task_id) / "result.json",
                           json.dumps(result, ensure_ascii=False, indent=1,
                                      default=str))
-        updated = self._update(
-            task_id, status=status, finished_at=_now(),
+        updated = self._update_if(
+            task_id, ("queued", "running"), status=status,
+            finished_at=_now(),
             run_id=str(result.get("run_id") or task.get("run_id") or ""),
             error_code=str(result.get("error_code") or ""))
+        if updated is None:                 # 已取消/终态, 不覆盖
+            return self.get(task_id, reconcile=False)
         if not result.get("channel"):   # 渠道从事件流 failover 末站补
             for ev in reversed(self.events(task_id, limit=200)):
                 to = (ev.get("data") or {}).get("to")

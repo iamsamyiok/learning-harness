@@ -306,7 +306,7 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `doctor [--offline] [--json]` | 自检：配置、密钥、模型连通、真实对话探测、记忆检索方式、工作区、数据目录；`--offline` 不发模型探测（不耗额度），查数据库完整性、路由健康、上下文阈值与包体积；`--json` 输出单个 JSON（Windows 安装见 [docs/windows.md](docs/windows.md)） |
 | `run 任务` · `-p 任务` | 执行任务。参数：`--acceptance` / `--acceptance-file`、`--task-type`、`--[no-]learn`、`--no-memory`、`--skills 目录`、`--yolo`、`--json`、`--workspace` |
 | `resume 运行ID --answer "…"` | 回答 Agent 的提问并继续 |
-| `ctl submit 任务 [--acceptance JSON] [--timeout 秒]` · `ctl status\|list\|cancel\|wait\|events\|stats` | 任务控制契约(供其他 Agent/脚本驱动): 崩溃安全队列、后台 worker、快速取消(杀进程树)、孤儿任务标记中断绝不静默重跑、stdout 单 JSON、稳定退出码(0完成 1失败 2用法/不存在 3取消/中断 4等待超时)、每任务 lh.event/1 脱敏事件流(`ctl events 任务ID --follow --after-seq N` 阻塞等新事件不轮询;`ctl stats` 另报每环节成功率漏斗与验收推翻率)。渠道路由自学习: 成功率<40%(≥5样本)降级、连败3次熔断、每渠道 daily_budget 日上限 |
+| `ctl submit 任务 [--acceptance JSON] [--timeout 秒]` · `ctl status\|list\|cancel\|wait\|events\|stats` | 任务控制契约(供其他 Agent/脚本驱动): 崩溃安全队列、后台 worker、快速取消(杀进程树)、孤儿任务标记中断绝不静默重跑、stdout 单 JSON、稳定退出码(0完成 1失败 2用法/不存在 3取消/中断 4等待超时)、每任务 lh.event/1 脱敏事件流(`ctl events 任务ID --follow --after-seq N` 阻塞等新事件不轮询;`ctl stats` 另报每环节成功率漏斗与验收推翻率)。渠道路由自学习: 成功率<40%(≥5样本)降级、连败3次熔断、每渠道 daily_budget 日上限。另有 `ctlplane serve\|submit\|status\|cancel\|wait\|events\|heartbeat`: ctlplane v0.2 协议适配(standard 档, loopback daemon+三档权限 token/discovery, 并行派发 `--max-concurrency` 默认3, 幂等/任务组/artifacts/token 预算/SSE; 客户端 `--scope read|submit|admin`; 退出码按 ctlplane spec 0/1/2/3/4) |
 | `proposals` · `--all` | 查看学习候选的合同决定与原因码 |
 | `approve ID` · `reject ID` · `revoke ID` | 可选手动干预 / 紧急撤销（不在默认流程里） |
 | `memory` · `--status monitored\|active` | 查看试用/正式记忆库（证据等级、使用情况） |

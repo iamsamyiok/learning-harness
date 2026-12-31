@@ -67,6 +67,7 @@ learning-harness run "在工作区创建 notes/todo.md，写入 3 条待办，�
 learning-harness run "task" --json              # machine-readable result object
 learning-harness resume RUN_ID --answer "…"     # continue a run that is waiting for the user
 learning-harness ctl submit "task" [--acceptance JSON] [--timeout S]  # background task, returns task id as one JSON object
+learning-harness ctlplane serve [--port N] [--max-concurrency N]  # ctlplane v0.2 loopback daemon (standard profile, three-tier scoped tokens+discovery in data dir, parallel dispatch default 3); ctlplane submit|status|cancel|wait|events|heartbeat [--scope read|submit|admin] = client, single JSON stdout, exit 0 done/1 failed-cancelled-timeout/2 unreachable/3 wait-timeout/4 usage
 learning-harness ctl status|list|cancel|wait|events TASK_ID; ctl stats  # real-task success ledger by type/channel/complexity + per-stage funnel + acceptance-overturn rate; ctl events TASK_ID --follow --after-seq N blocks for new events (push, no polling)  # control contract: single JSON stdout, exit 0 done/1 failed/2 usage/3 cancelled-interrupted/4 wait-timeout; cancel kills the process tree; orphans marked interrupted, never rerun; events are lh.event/1 redacted
 ```
 
