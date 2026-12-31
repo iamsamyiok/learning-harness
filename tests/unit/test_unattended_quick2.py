@@ -58,3 +58,28 @@ def test_acceptance_coverage_and_repair_cap():
     assert repair_decision(0)["action"] == "retry"
     d = repair_decision(2)
     assert d["action"] == "exhausted" and d["flag"] == "REPAIR_EXHAUSTED"
+
+
+def test_number_check_texts_include_acceptance_files(tmp_path):
+    """shell 生成的 report.txt 不在 artifacts 里, 验收引用须纳入比对。
+
+    2026-12-31 954 复杂实测回归: 回复的 5,000.00 明明在
+    report.txt 里, 只比 artifacts 误判编数字 → unverified +
+    注入记忆被连带回滚。"""
+    from learning_harness.harness.unattended import (
+        collect_number_check_texts)
+    (tmp_path / "analyzer.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "report.txt").write_text(
+        "办公中位数 5,000.00 总计 14,000.31\n", encoding="utf-8")
+    acceptance = {"file_contains": {"path": "report.txt",
+                                     "text": "14,000.31"}}
+    texts = collect_number_check_texts(
+        str(tmp_path), ["analyzer.py"], acceptance)
+    assert check_reply_numbers(
+        "办公中位数 5,000.00, 总计 14,000.31", texts) == []
+    # 真编的数字仍拦
+    assert check_reply_numbers("总计 99,999.99", texts) == ["99,999.99"]
+    # 越界路径不读
+    assert collect_number_check_texts(
+        str(tmp_path), ["../secret.txt"],
+        {"file_exists": {"path": "../secret.txt"}}) == []

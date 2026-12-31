@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-31
+
+### Fixed
+- Reply-number consistency gate false positive (2026-12-31 live complex-task retest): numbers that exist only in a shell-generated deliverable (e.g. `report.txt` written by running `main.py`) were flagged as invented because the gate compared the reply only against `artifacts` (write_file-tracked), downgrading an 11/11-acceptance-passed run to unverified and rolling back injected memories as regressions. The gate now also compares against files referenced by the dispatcher's acceptance criteria (`collect_number_check_texts`, path-escape guarded); genuinely invented numbers are still flagged. 955 tests.
+
+### Added
+- Verifier blind spots closed (2026-12-31, from the 951 evaluation where two held-out mutants scored 0/600): `evaluation/quick_verifier.py` gains `decay_magnitude` (decayed confidence must be exactly half base at one half-life and a quarter at two — a never-decaying implementation is monotonic and previously passed) and `retrieve_prediction_matches_rule` (querying a rule's own pattern must return it as top exact match with predicted outcome, evidence count and decayed confidence matching the rule — previously no invariant called `retrieve()`), plus `MutantStoreNoDecay` / `MutantStoreRetrieveFlip` regression mutants and 3 tests. Still experimental offline, not wired into CLI.
+- Quick-produced memory-generalization + automated-verification tools merged (2026-12-31, extracted from the Quick PDF report appendix, locally verified before merge: 35/35 unittest cases pass and the verification suite reproduces the report numbers — real implementation 30/30, four injected mutants caught by their invariants): `evaluation/quick_memory_generalization.py` (episodic→semantic rule induction with entity abstraction, Laplace confidence, contradiction flip, half-life decay, provenance, sensitive-field redaction + exclusion from patterns, Jaccard retrieval/transfer to unseen entities) and `evaluation/quick_verifier.py` (counterfactual perturbation + invariant conservation + incremental-vs-batch differential oracle + greedy ddmin counterexample minimization). Experimental offline modules, not wired into the learning contract, memory store, provider routing or CLI yet; synthetic scenarios are mechanism checks, not learning-effect evidence.
+
 ## [0.23.0] - 2026-12-31
 
 ### Added

@@ -126,3 +126,40 @@ def repair_decision(attempts_done: int,
             "message": f"自动返工已达上限 {max_attempts} 次, "
                        "未通过验收, 不冒充成功; 请人工查看产物与失败项。",
             "max_attempts": max_attempts}
+
+
+def collect_number_check_texts(workspace: str, artifacts,
+                               acceptance: dict | None = None,
+                               max_bytes: int = 262144) -> list[str]:
+    """数字一致性比对文本: 产物 + 验收标准引用的文件。
+
+    shell 生成的产物(如 main.py 写出的 report.txt)不在 artifacts
+    (只记 write_file)里, 只比 artifacts 会把报表里真实存在的数字
+    误判成编数字(2026-12-31 954 实测: 5,000.00 在 report.txt 里
+    却被降 unverified 并连带回滚注入记忆)。验收引用的文件是派活方
+    指定的确定性产物, 必须纳入比对。路径越界/缺失/过大跳过。
+    """
+    paths: list[str] = []
+    for art in artifacts or []:
+        if isinstance(art, str) and art and art not in paths:
+            paths.append(art)
+    for spec in (acceptance or {}).values():
+        if isinstance(spec, dict):
+            p = spec.get("path")
+            if isinstance(p, str) and p and p not in paths:
+                paths.append(p)
+    texts: list[str] = []
+    if not workspace:
+        return texts
+    root = os.path.realpath(workspace)
+    for rel in paths:
+        fp = os.path.realpath(os.path.join(root, rel))
+        if os.path.commonpath([root, fp]) != root:
+            continue
+        try:
+            if os.path.isfile(fp) and os.path.getsize(fp) < max_bytes:
+                with open(fp, encoding="utf-8", errors="ignore") as f:
+                    texts.append(f.read())
+        except OSError:
+            continue
+    return texts
