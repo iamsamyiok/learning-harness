@@ -179,13 +179,23 @@ class RouteStats:
             def _scarce(i):
                 budget = int(getattr(configs[i], "daily_budget", 0) or 0)
                 return _strength(i) >= 85 and 0 < budget <= 300
+            # agent124 路由评分作同档次序: 实测成功率低的同档靠后;
+            # 冷启动分数相等, 稳定排序不改配置顺序(2026-12-31 Quick124)
+            from ..harness.agent124_bridge import channel_scores
+            _scores = channel_scores(
+                configs, [self._view(c.id, self._entry(c.id))
+                          for c in configs])
+            def _score(i):
+                return -_scores.get(configs[i].id, 0.0)
             if complexity >= 2.0:
-                healthy.sort(key=lambda i: -_strength(i))
+                healthy.sort(key=lambda i: (-_strength(i), _score(i)))
             elif complexity >= 1.0:
                 healthy.sort(key=lambda i: (1 if _scarce(i) else 0,
-                                            -min(_strength(i), 84)))
+                                            -min(_strength(i), 84),
+                                            _score(i)))
             else:
-                healthy.sort(key=lambda i: 1 if _scarce(i) else 0)
+                healthy.sort(key=lambda i: (1 if _scarce(i) else 0,
+                                            _score(i)))
             order = healthy + demoted
             if not order and circuit:
                 # 半开探活: 全熔断也不能卡死, 放行最早到期的一个

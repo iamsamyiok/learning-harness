@@ -378,7 +378,16 @@ class Orchestrator:
     def _compact_message(self, content: str, *, hard: bool) -> str:
         head_cap = 160 if hard else 600
         tail_cap = 0 if hard else 400
-        head = content[:head_cap].replace("\n", " ")
+        # agent124 抽取摘要保数字/标识符(2026-12-31 Quick124):
+        # 纯截头会丢中段关键数字, 摘要句优先, 失败回退截头
+        try:
+            from .agent124_bridge import summarize_preserving_facts
+            head = summarize_preserving_facts(
+                content, max_tokens=40 if hard else 120)
+            if len(head) > head_cap:
+                head = head[:head_cap]
+        except Exception:
+            head = content[:head_cap].replace("\n", " ")
         errs = self._error_lines(content)
         parts = [f"[已压缩·{'硬' if hard else '软'}] {head}"]
         if errs:
