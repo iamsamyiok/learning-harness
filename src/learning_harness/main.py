@@ -558,7 +558,8 @@ def _ctl_queue(args):
 
 
 def _ctl_print(obj, code: int) -> None:
-    print(json.dumps(obj, ensure_ascii=False, default=str))
+    # ensure_ascii: ctl JSON 契约须在 Windows cp1252 管道下也可被父进程解码
+    print(json.dumps(obj, ensure_ascii=True, default=str))
     sys.exit(code)
 
 

@@ -219,13 +219,13 @@ def test_ctl_cli_single_json_and_exit_codes(tmp_path):
     p = subprocess.run(
         [sys.executable, "-m", "learning_harness.main", "ctl", "status",
          "ctl_missing", "--data-dir", str(tmp_path)],
-        capture_output=True, text=True, cwd=cwd, env=env, timeout=30)
+        capture_output=True, text=True, encoding="utf-8", cwd=cwd, env=env, timeout=30)
     assert p.returncode == 2
     obj = json.loads(p.stdout)                    # stdout 单个 JSON
     assert "error" in obj
     p = subprocess.run(
         [sys.executable, "-m", "learning_harness.main", "ctl", "list",
          "--data-dir", str(tmp_path)],
-        capture_output=True, text=True, cwd=cwd, env=env, timeout=30)
+        capture_output=True, text=True, encoding="utf-8", cwd=cwd, env=env, timeout=30)
     assert p.returncode == 0
     assert json.loads(p.stdout) == {"tasks": []}
