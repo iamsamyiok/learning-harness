@@ -2,7 +2,10 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.26.0] - 2027-01-01
+
+### Added
+- ctlplane v0.2 protocol adapter (`ctlplane.py`, stdlib-only loopback HTTP daemon over the existing ctl queue; CLI `ctlplane serve|submit|status|cancel|wait|events|heartbeat`). Standard profile (core + version negotiation + stable error-code table + v0.1-shaped submissions), plus advertised capabilities `idempotency.key`, `tasks.groups`, `artifacts.declare`, `budgets.quota` (token), `events.sse`, `heartbeat.lease`, `capabilities.negotiate`, `auth.scopes`, `tasks.parallel`; parallel dispatch up to `--max-concurrency` workers (default 3, 1 = serial), three-tier tokens (read/submit/admin, regenerated per start, discovery file 0600, submit tier cancels only its own tasks, overreach 403 `E_FORBIDDEN`), redacted JSONL events with seq from 0, state/exit-code mapping per spec (old `ctl` contract unchanged; ctl queue mutations now cross-process locked so parallel workers cannot lose terminal updates). Not advertised: `sessions` (no session context in ctl worker); `cost_usd_cap > 0` recorded but not enforced (no pricing source). 1020 tests; ctlplane conformance against the real daemon MUST pass=21 fail=0 warn=2 skip=3.
 
 ## [0.25.0] - 2026-12-31
 

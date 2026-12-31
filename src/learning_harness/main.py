@@ -19,6 +19,8 @@ import json
 import os
 import sys
 import time
+import urllib.error
+from pathlib import Path
 
 from . import __version__
 from .application.run_service import Harness
@@ -628,6 +630,101 @@ def cmd_ctl(args) -> None:
         _ctl_print({"error": str(e)}, e.exit_code)
 
 
+def cmd_ctlplane(args) -> None:
+    """ctlplane v0.2 适配: serve 起 loopback daemon; 其余为客户端命令。
+    stdout 恒单个 JSON; 退出码按 spec §11(0 成功 1 任务失败/取消/超时
+    2 daemon 不可达 3 wait 超时 4 用法/未知任务), 与旧 ctl 退出码并存。"""
+    from .ctlplane import (CP_EXIT_OK, CP_EXIT_UNREACHABLE, CP_EXIT_USAGE,
+                           CP_EXIT_WAIT_TIMEOUT, CtlplaneServer, client_call,
+                           ctlplane_exit_code)
+    cfg = _cfg(args)
+    data_dir = getattr(args, "data_dir", None) or cfg.resolved_data_dir()
+    if args.ctlplane_cmd == "serve":
+        server = CtlplaneServer(
+            data_dir, workspace=getattr(args, "workspace", None)
+            or cfg.workspace_root,
+            config_path=getattr(args, "config", None) or "",
+            port=args.port,
+            max_concurrency=getattr(args, "max_concurrency", 3))
+        print(json.dumps({"port": server.port,
+                          "discovery": str(server.discovery_path),
+                          "protocol_version": "0.2",
+                          "max_concurrency":
+                              server.adapter.max_concurrency},
+                         ensure_ascii=True),
+              flush=True)
+        print("ctlplane daemon 已启动(仅 127.0.0.1), Ctrl+C 停止",
+              file=sys.stderr, flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            server.shutdown()
+        return
+    disc_path = Path(data_dir) / "ctlplane-daemon.json"
+    try:
+        discovery = json.loads(disc_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        _ctl_print({"error": "ctlplane daemon 不可达(无 discovery 文档)",
+                    "code": "E_UNAVAILABLE"}, CP_EXIT_UNREACHABLE)
+    scope = getattr(args, "scope", None) or "admin"
+    try:
+        if args.ctlplane_cmd == "heartbeat":
+            code, obj = client_call(discovery, "GET", "/api/heartbeat",
+                                    scope=scope)
+            _ctl_print(obj, CP_EXIT_OK if code == 200 else CP_EXIT_USAGE)
+        elif args.ctlplane_cmd == "submit":
+            body = {"prompt": args.goal}
+            if args.timeout:
+                body["max_seconds"] = args.timeout
+            if args.idempotency_key:
+                body["idempotency_key"] = args.idempotency_key
+            code, obj = client_call(discovery, "POST", "/api/task", body,
+                                    scope=scope)
+            if code != 200:
+                _ctl_print(obj, CP_EXIT_USAGE)
+            if not args.wait:
+                _ctl_print(obj, CP_EXIT_OK)
+            print(json.dumps(obj, ensure_ascii=True), file=sys.stderr)
+            task_id = obj["task_id"]
+            deadline = time.monotonic() + max(1, args.wait_timeout)
+            while True:
+                _, st = client_call(discovery, "GET",
+                                    f"/api/task/{task_id}", scope=scope)
+                if st.get("terminal"):
+                    _ctl_print(st, ctlplane_exit_code(st["state"]))
+                if time.monotonic() >= deadline:
+                    _ctl_print({**st, "wait_timeout": True},
+                               CP_EXIT_WAIT_TIMEOUT)
+                time.sleep(0.3)
+        elif args.ctlplane_cmd in ("status", "cancel", "events"):
+            method = "DELETE" if args.ctlplane_cmd == "cancel" else "GET"
+            path = (f"/api/events/{args.task_id}?since=0"
+                    if args.ctlplane_cmd == "events"
+                    else f"/api/task/{args.task_id}")
+            code, obj = client_call(discovery, method, path, scope=scope)
+            if code == 404:
+                _ctl_print(obj, CP_EXIT_USAGE)
+            _ctl_print(obj, ctlplane_exit_code(obj.get("state", ""))
+                       if obj.get("terminal") else CP_EXIT_OK)
+        elif args.ctlplane_cmd == "wait":
+            deadline = time.monotonic() + max(1, args.timeout)
+            while True:
+                code, st = client_call(discovery, "GET",
+                                       f"/api/task/{args.task_id}",
+                                       scope=scope)
+                if code == 404:
+                    _ctl_print(st, CP_EXIT_USAGE)
+                if st.get("terminal"):
+                    _ctl_print(st, ctlplane_exit_code(st["state"]))
+                if time.monotonic() >= deadline:
+                    _ctl_print({**st, "wait_timeout": True},
+                               CP_EXIT_WAIT_TIMEOUT)
+                time.sleep(0.3)
+    except (urllib.error.URLError, OSError):
+        _ctl_print({"error": "ctlplane daemon 不可达",
+                    "code": "E_UNAVAILABLE"}, CP_EXIT_UNREACHABLE)
+
+
 def _ctl_worker(args, q) -> None:
     """ctl worker 子进程: 跑一个队列任务, 事件落 JSONL, 终态写 result。
     墙钟预算强制; 取消标志协作退出(杀进程树由 cancel 侧负责)。"""
@@ -635,7 +732,9 @@ def _ctl_worker(args, q) -> None:
     task = q.get(args.task_id, reconcile=False)
     if task["status"] == "cancelled":
         return
-    q._update(args.task_id, status="running", pid=os.getpid())
+    if q._update_if(args.task_id, ("queued", "running"),
+                    status="running", pid=os.getpid()) is None:
+        return                      # 已被取消/终结, 不复活
     cfg_args = argparse.Namespace(
         config=task.get("config_path") or None,
         workspace=task.get("workspace") or None, lang=None, yolo=False)
@@ -646,7 +745,7 @@ def _ctl_worker(args, q) -> None:
     def on_started(rid):
         run_id_holder["run_id"] = rid
         sink.run_id = rid
-        q._update(args.task_id, run_id=rid)
+        q._update_if(args.task_id, ("queued", "running"), run_id=rid)
 
     async def _run():
         return await asyncio.wait_for(
@@ -2076,6 +2175,40 @@ A local agent harness whose learning is governed by an automatic contract — no
     csp = ctl_sub.add_parser("_worker", help=argparse.SUPPRESS)
     csp.add_argument("task_id")
     csp.add_argument("--data-dir", required=True)
+
+    sp = add("ctlplane", "ctlplane v0.2 协议适配: serve 起 loopback daemon,"
+             " submit/status/cancel/wait/events/heartbeat 客户端"
+             "(单 JSON stdout, 退出码 0/1/2/3/4 按 ctlplane spec §11)",
+             cmd_ctlplane)
+    cp_sub = sp.add_subparsers(dest="ctlplane_cmd", required=True)
+    csp = cp_sub.add_parser("serve", parents=[common],
+                            help="起 ctlplane daemon(127.0.0.1, token+discovery)")
+    csp.add_argument("--port", type=int, default=0, help="端口(0=自动)")
+    csp.add_argument("--max-concurrency", type=int, default=3,
+                     help="并行工位数(默认3, 1=串行)")
+    csp.add_argument("--data-dir", help="数据目录(默认取配置)")
+    csp = cp_sub.add_parser("submit", parents=[common], help="提交任务")
+    csp.add_argument("goal")
+    csp.add_argument("--timeout", type=int, default=0, help="墙钟预算秒")
+    csp.add_argument("--idempotency-key", help="幂等键(重复提交返回原任务)")
+    csp.add_argument("--wait", action="store_true", help="等到终态")
+    csp.add_argument("--wait-timeout", type=int, default=900)
+    csp.add_argument("--scope", choices=("read", "submit", "admin"),
+                     default="admin", help="token 档位(默认admin)")
+    csp.add_argument("--data-dir", help="数据目录(默认取配置)")
+    for _name, _help in (("status", "查任务状态"), ("cancel", "取消任务"),
+                         ("events", "看 JSONL 事件流"), ("wait", "等终态")):
+        csp = cp_sub.add_parser(_name, parents=[common], help=_help)
+        csp.add_argument("task_id")
+        csp.add_argument("--scope", choices=("read", "submit", "admin"),
+                         default="admin", help="token 档位(默认admin)")
+        csp.add_argument("--data-dir", help="数据目录(默认取配置)")
+        if _name == "wait":
+            csp.add_argument("--timeout", type=int, default=300)
+    csp = cp_sub.add_parser("heartbeat", parents=[common], help="daemon 心跳")
+    csp.add_argument("--scope", choices=("read", "submit", "admin"),
+                     default="admin", help="token 档位(默认admin)")
+    csp.add_argument("--data-dir", help="数据目录(默认取配置)")
 
     sp = add("proposals", "查看学习候选的自动决定与原因码(默认最近 20 条)", cmd_proposals)
     sp.add_argument("--all", action="store_true")
