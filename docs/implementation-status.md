@@ -146,4 +146,4 @@ standalone build workflow is unchanged; the executable remains unsigned.
 
 | Quick evaluation tools (Unreleased, experimental) | evaluation/quick_reasoning_ab.py, quick_teach_wrong.py, quick_redteam100.py, quick_funnel_analyzer.py — offline self-test tools, not CLI/UI reachable | tests/unit/test_quick_tools.py |
 
-- Experimental offline tools: `evaluation/quick_refactor_plan.py`, `evaluation/quick_reasoning_experiment.py` (AWS Quick, synthetic demo data, not CLI features, not learning evidence); `harness/unattended.py` gates wired into run_service.
+- Experimental offline tools: `evaluation/quick_refactor_plan.py`, `evaluation/quick_reasoning_experiment.py` (AWS Quick, synthetic demo data, not CLI features, not learning evidence); `harness/quick_free_pool_scheduler.py` (AWS Quick free-pool scheduling: hard filters + weighted scoring + UCB/epsilon exploration + circuit breaker/failover, 13 unit tests, not wired into provider routing/CLI); `harness/unattended.py` gates wired into run_service.

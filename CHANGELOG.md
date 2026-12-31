@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-31
+
+### Added
+- Quick-produced free-pool scheduler merged (2026-12-31, locally verified before merge: its 13 unittest cases and demo pass): `harness/quick_free_pool_scheduler.py` — multi-channel free-resource routing with hard filters (strength/quota/token-bucket rate limit/concurrency/circuit breaker), six-component weighted scoring (strength/quota ratio/Beta+EWMA success/latency/load/opportunity cost), UCB + epsilon-greedy exploration with seed reproducibility, quota reset and failover excluding tried channels. Experimental offline module, not wired into provider routing or CLI yet; synthetic demo numbers are mechanism checks, not scheduling-effect evidence.
+
 ## [0.22.0] - 2026-12-31
 
 ### Added
