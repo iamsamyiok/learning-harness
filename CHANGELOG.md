@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-31
+
+### Added
+- Quick 124 merged and wired (2026-12-31, sandbox-verified before merge: 48/48 unittest + demo, secret scan clean): `harness/quick_agent124/` (scheduler+router, contract-enforced memory, token compressor) plus `harness/agent124_bridge.py` wiring three real paths — (1) routing: measured channel success rate scored by the agent124 Router as same-tier ordering in `RouteStats.order` (cold-start scores equal, config order preserved); (2) memory contract: candidate field types validated against an agent124 contract schema before governance clauses (`CONTRACT_SCHEMA_INVALID`); (3) token compression: orchestrator context compaction uses extractive summary preserving numbers/identifiers instead of head-truncation (error lines still verbatim). Scheduler/pipeline remain offline; synthetic numbers are mechanism checks, not effect evidence. 1007 tests.
+
 ## [0.24.0] - 2026-12-31
 
 ### Fixed

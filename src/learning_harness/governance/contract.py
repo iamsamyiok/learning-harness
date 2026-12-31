@@ -47,6 +47,7 @@ MEMORY_INVALIDATED = "CONTRACT_MEMORY_INVALIDATED"
 MEMORY_RESTORED = "CONTRACT_MEMORY_RESTORED"
 ABSTRACTION_SUPERSEDES = "CONTRACT_ABSTRACTION_SUPERSEDES"
 INVALID_VALIDITY_WINDOW = "CONTRACT_INVALID_VALIDITY_WINDOW"
+SCHEMA_INVALID = "CONTRACT_SCHEMA_INVALID"
 TEMPORAL_SUPERSEDED = "CONTRACT_TEMPORAL_SUPERSEDED"
 SKILL_HELD_OUT_PASSED = "CONTRACT_SKILL_HELD_OUT_PASSED"
 SKILL_HELD_OUT_FAILED = "CONTRACT_SKILL_HELD_OUT_FAILED"
@@ -172,6 +173,14 @@ def evaluate_candidate(raw: dict, *, context: dict | None = None,
     返回 {action: publish_trial|reject, reason_codes, risk, scope, supersede, detail}
     """
     context = context or {}
+    # agent124 合同 schema 类型层(2026-12-31 Quick124): scope/steps
+    # 等字段类型错位结构化拒绝, 不进后续条款猜测修复
+    from ..harness.agent124_bridge import validate_candidate_schema
+    _schema_issues = validate_candidate_schema(raw)
+    if _schema_issues:
+        return _reject([SCHEMA_INVALID],
+                       raw.get("scope") if isinstance(raw.get("scope"), dict) else {},
+                       f"候选字段类型不合合同 schema({', '.join(_schema_issues)})")
     scope = copy.deepcopy(raw.get("scope") or {})
     reasons: list[str] = []
     detail: list[str] = []
