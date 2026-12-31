@@ -2,8 +2,10 @@
 """web — 网络工具面: web.fetch / web.open_page(只读打开页面) + web.search(无 Key 联网搜索)。
 
 联网方案(借 Agent Reach 思想, 不借代码/不装其脚手架): 渠道可插拔、失败换源。
-搜索: 有 Key 时 Tavily → Exa → Brave → Jina Search(设置页填 Key 即用, 都有
-免费额度); 无 Key 走 Bing(国内可达) → Exa 免 Key MCP → DuckDuckGo。
+搜索: 有 Key 时 Keenable(每月约 10 万次免费, realtime 实测 <1 秒) → Tavily →
+Exa → Brave → Jina Search(设置页填 Key 即用, 都有免费额度); 无 Key 走
+Keenable 免 Key 公共端点(4 秒封顶, 不可达快速换) → Bing(国内可达) →
+Exa 免 Key MCP → DuckDuckGo。
 新闻类中文查询相关性修正(2026-12-22 实测: 「AI 新闻」前五全是官网首页、
 「人工智能 最新消息」返回无关页, 英文带日期查询立刻准): 新闻/最新/今天类
 中文查询自动并行补一条带日期的英文查询并合并去重, Google News RSS(中/英)
@@ -575,6 +577,51 @@ def _clip(text: str, limit: int) -> str:
 
 # ── 搜索: 无 Key 链 bing → duckduckgo; 有 tavily/exa 免费 key 时优先 ──
 
+
+def _keenable_parse(payload: dict, n: int) -> list[dict]:
+    out = []
+    for r in (payload.get("results") or [])[:n]:
+        if not r.get("url"):
+            continue
+        snippet = (r.get("snippet") or r.get("description") or "")[:300]
+        when = (r.get("published_at") or "")[:10]
+        if when:
+            snippet = (when + (" · " + snippet if snippet else ""))[:300]
+        out.append({"title": _strip_tags(r.get("title", "")),
+                    "url": r.get("url", ""), "snippet": snippet})
+    return out
+
+
+def _search_keenable(query: str, n: int, timeout_s: float = CHANNEL_TIMEOUT_S) -> list[dict]:
+    """Keenable 搜索: 每月约 10 万次免费(2026-12-30 实测剩余 99998),
+    realtime 模式实测约 0.7 秒; 设置页填 KEENABLE_API_KEY 即用。
+    官方鉴权 X-API-Key(非 Bearer)。"""
+    key = os.environ.get("KEENABLE_API_KEY", "")
+    if not key:
+        raise ToolError("KEENABLE_API_KEY 未设置")
+    with _http_client(timeout=timeout_s) as client:
+        resp = client.post("https://api.keenable.ai/v1/search",
+                           json={"query": query, "max_results": n,
+                                 "mode": "realtime", "snippet_max_length": 600},
+                           headers={"User-Agent": UA, "X-API-Key": key,
+                                    "X-Keenable-Title": "learning-harness"})
+    resp.raise_for_status()
+    return _keenable_parse(resp.json(), n)
+
+
+def _search_keenable_public(query: str, n: int, timeout_s: float = CHANNEL_TIMEOUT_S) -> list[dict]:
+    """Keenable 免 Key 公共端点: 无需注册, 需 X-Keenable-Title 头, 有速率
+    限制。4 秒封顶: 国内网络不可达时快速失败换 Bing, 不拖死整次搜索。"""
+    with _http_client(timeout=min(timeout_s, 4.0)) as client:
+        resp = client.post("https://api.keenable.ai/v1/search/public",
+                           json={"query": query, "max_results": n,
+                                 "snippet_max_length": 600},
+                           headers={"User-Agent": UA,
+                                    "X-Keenable-Title": "learning-harness"})
+    resp.raise_for_status()
+    return _keenable_parse(resp.json(), n)
+
+
 def _search_tavily(query: str, n: int, timeout_s: float = CHANNEL_TIMEOUT_S) -> list[dict]:
     key = os.environ.get("TAVILY_API_KEY", "")
     if not key:
@@ -760,6 +807,8 @@ def _search_exa_mcp(query: str, n: int, timeout_s: float = CHANNEL_TIMEOUT_S) ->
 
 # 联网渠道清单(设置页/doctor 人话说明): key_env 空=无需 Key
 WEB_CHANNELS = [
+    {"id": "keenable", "label": "Keenable 搜索", "key_env": "KEENABLE_API_KEY",
+     "apply": "keenable.ai 注册", "free": "每月约 10 万次免费, 不用绑卡(推荐先填这个, 额度最大)"},
     {"id": "tavily", "label": "Tavily 搜索", "key_env": "TAVILY_API_KEY",
      "apply": "tavily.com 注册", "free": "每月 1000 次免费, 不用绑卡(推荐先填这个)"},
     {"id": "exa", "label": "Exa 搜索", "key_env": "EXA_API_KEY",
@@ -768,6 +817,8 @@ WEB_CHANNELS = [
      "apply": "brave.com/search/api 注册", "free": "每月约 5 美元免费额度(需绑卡)"},
     {"id": "jina", "label": "Jina 搜索+读页", "key_env": "JINA_API_KEY",
      "apply": "jina.ai/reader 注册", "free": "新 Key 送免费额度; 不填也能读网页, 只是限速"},
+    {"id": "keenable_public", "label": "Keenable 免 Key 搜索", "key_env": "",
+     "apply": "", "free": "无需 Key, 有速率限制(默认渠道)"},
     {"id": "bing", "label": "Bing 搜索", "key_env": "",
      "apply": "", "free": "无需 Key, 国内可达(默认渠道)"},
     {"id": "exa_mcp", "label": "Exa 免 Key 搜索", "key_env": "",
@@ -989,12 +1040,14 @@ def _rank_news_results(query: str, results: list[dict]) -> list[dict]:
 def _run_chain(query: str, n: int, deadline: _Deadline):
     """一条渠道链: 有 Key 的可靠 API 优先 → 无 Key 链; 每渠道分总预算一小块,
     失败/超时立刻换下一个。返回 (provider, results, errors), 不抛错。"""
-    keyed = [("tavily", _search_tavily, "TAVILY_API_KEY"),
+    keyed = [("keenable", _search_keenable, "KEENABLE_API_KEY"),
+             ("tavily", _search_tavily, "TAVILY_API_KEY"),
              ("exa", _search_exa, "EXA_API_KEY"),
              ("brave", _search_brave, "BRAVE_API_KEY"),
              ("jina", _search_jina, "JINA_API_KEY")]
     chain = [(pid, fn) for pid, fn, env in keyed if os.environ.get(env)]
-    chain += [("bing", _search_bing), ("exa_mcp", _search_exa_mcp),
+    chain += [("keenable_public", _search_keenable_public),
+              ("bing", _search_bing), ("exa_mcp", _search_exa_mcp),
               ("duckduckgo", _search_ddg)]
     errors = []
     for provider, fn in chain:
@@ -1017,8 +1070,9 @@ def _search_chain(query: str, n: int) -> tuple[str, list[dict]]:
     非新闻查询走原渠道链原样返回; 新闻类查询在同一预算内并行跑
     原查询 + 英文带日期补查(中文时) + Google News RSS(中/英),
     合并去重后按新闻相关性重排, 慢源超时放弃不拖死。"""
-    present = tuple(env for env in ("TAVILY_API_KEY", "EXA_API_KEY",
-                                    "BRAVE_API_KEY", "JINA_API_KEY")
+    present = tuple(env for env in ("KEENABLE_API_KEY", "TAVILY_API_KEY",
+                                    "EXA_API_KEY", "BRAVE_API_KEY",
+                                    "JINA_API_KEY")
                     if os.environ.get(env))
     cache_key = (query.lower(), n, present)
     with _SEARCH_CACHE_LOCK:
@@ -1097,7 +1151,7 @@ def _search_chain(query: str, n: int) -> tuple[str, list[dict]]:
 def _search_failure_text(errors: list[str]) -> str:
     return ("联网搜索这次没成功(各渠道都不可达: " + "; ".join(errors) +
             ")。请如实告诉用户没查到, 不要凭记忆编造最新信息; "
-            "可以在设置里填一个免费搜索 Key(Tavily/Exa)让联网更稳, "
+            "可以在设置里填一个免费搜索 Key(Keenable 每月约 10 万次/Tavily/Exa)让联网更稳, "
             "或请用户检查网络/代理。")
 
 

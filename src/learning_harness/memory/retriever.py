@@ -299,6 +299,11 @@ _GENERIC_TERMS = {
     "写入", "文件", "一行", "只写", "项目", "惯例", "创建", "内容",
     "文本", "使用", "按照", "进行", "一个", "这个", "需要", "应该",
     "工作", "作区", "读取", "读工",
+    # 通用短语的跨词碎片不区分主题: 「在工作区新建」切出的在工/区新、
+    # 「每行一项」的每行/行一/一项曾进 scope.keywords, 无关购物清单
+    # 靠单个碎片命中误注入会议纪要/金额惯例(2026-12-31 保留复测 2/4)
+    "在工", "区创", "区新", "新建", "建文", "每行", "行一", "一项",
+    "把每", "容是", "工作区", "在工作区",
     # 泛格式词不区分主题: 「日期保持原始格式…不要写成年*月*日」靠
     # 格式/原始/写成把手机号脱敏与百分比惯例顶过阈值误注入
     # (2026-12-30 r72 多记忆扩样遗留)。具体主题(日期/金额/脱敏)仍计分。
@@ -307,7 +312,27 @@ _GENERIC_TERMS = {
     # 前 10 个二元组全是框架词, 截断后真主题(备份/数据)被挤掉,
     # 迁移目标 scope_mismatch 漏注入(2026-12-30 第十二族真测)
     "记住", "住我", "我的", "的惯", "请记", "以后", "今后", "每次都",
+    "每次", "次都", "这样", "样写", "的偏", "记我", "别忘",
 }
+
+_FRAMING_RE = re.compile(
+    r"(请)?(记住|记一下|别忘了|牢记|记着)(我的|这个|该)?"
+    r"(惯例|偏好|规则|格式|约定)?\s*[:：，,]?"
+    r"|(以后都|今后都|每次都)这样写?"
+    r"|(以后都|今后都|每次都)")
+
+
+_GENERIC_PHRASE_RE = re.compile(
+    r"在工作区(创建|新建|写入|生成)?|工作区|新建文件|创建文件|每行一项")
+
+
+def _strip_framing(text: str) -> str:
+    """剥明教元话术再分词: 「记住我的日期」直接切二元组会产出
+    住我/我的/的日 等污染词占主题名额(短板④); 整段框架换空格,
+    只留真主题(日期)。通用动作短语(在工作区新建/每行一项)同理:
+    不剥会切出在工/区新/每行等碎片进 scope, 无关任务靠碎片命中
+    误注入(2026-12-31 保留复测)。"""
+    return _GENERIC_PHRASE_RE.sub(" ", _FRAMING_RE.sub(" ", text or ""))
 
 # 太泛的概念不作同义桥/主题信号: 几乎任何任务都谈「格式/状态/文档」,
 # 靠它们桥接或计分会把无关惯例放进候选(2026-12-29 注入扩样;
@@ -328,7 +353,7 @@ _GENERIC_CONCEPTS = frozenset({
 
 def subject_terms(text: str) -> set[str]:
     """主题词集合: 分词 + 概念, 去模板词与纯数字。概念以 concept: 前缀标记。"""
-    terms = {t for t in tokens(text)
+    terms = {t for t in tokens(_strip_framing(text))
              if t not in _GENERIC_TERMS and not t.isdigit() and len(t) >= 2}
     terms |= {f"concept:{c}" for c in concept_tokens(text)
               if c not in _GENERIC_CONCEPTS}
@@ -339,7 +364,7 @@ def ordered_subject_terms(text: str, limit: int = 10) -> list[str]:
     """按出现顺序的主题词(去模板词/纯数字/重复), 供准入时写入
     scope.keywords: 来源目标前部通常就是主题(金额/日期/…), 排序截断
     会把真正的主题词挤掉, 故按顺序保留。"""
-    low = (text or "").lower()
+    low = _strip_framing(text or "").lower()
     found: list[tuple[int, str]] = []
     for m in _WORD.finditer(low):
         found.append((m.start(), m.group(0)))
@@ -442,8 +467,27 @@ def _scope_concept_bridge(scope: dict, goal_text: str) -> bool:
     if not declared.strip():
         return False
     shared = concept_tokens(goal_text) & concept_tokens(declared)
+    # 桥接不能只靠次要概念: 订单金额惯例声明 shopping（orders/订单）
+    # +money（金额/amount/千分位）, 购物清单目标只共享 shopping 就
+    # 桥接会误注入——同领域不同子主题不是同义改写(2026-12-31 保留
+    # 复测 r45 负例)。按关键词计数: 未共享概念的关键词多于共享的,
+    # 说明 scope 主题在别处, 不桥接; 温度惯例 scope 带 city 上下文
+    # 词(未共享 1 < 共享 温度/weather 2)仍桥接, 真改写(占比→通过率)
+    # 无未共享概念, 不受影响。
     if shared - _GENERIC_CONCEPTS:
-        return True
+        goal_concepts = concept_tokens(goal_text)
+        shared_items = unmatched_items = 0
+        for key in ("keywords", "preconditions"):
+            for v in scope.get(key) or []:
+                item_concepts = concept_tokens(str(v)) - _GENERIC_CONCEPTS
+                if not item_concepts:
+                    continue
+                if item_concepts & goal_concepts:
+                    shared_items += 1
+                else:
+                    unmatched_items += 1
+        if unmatched_items <= shared_items:
+            return True
     # summary 概念泛在英文 summary.txt 文件名也会命中, 故不作通用桥;
     # 但目标与 scope 都明说中文总结/摘要/概括/提炼时是真主题
     # (2026-12-30 第十族摘要结构: 多记忆库 scope_mismatch 漏注入,
@@ -465,10 +509,41 @@ def _scope_concept_bridge(scope: dict, goal_text: str) -> bool:
     return False
 
 
-def scope_applies(scope: dict, goal_text: str, task_type: str | None) -> bool:
+_CONCEPT_SURFACE = frozenset(
+    w for en, zh in CONCEPTS.values() for w in (*en, *zh))
+
+
+def _quality_keyword_hit(keys: set, goal_text: str,
+                         title: str = "") -> bool:
+    """scope 关键词命中质量门: 单个二元碎片命中不算适用。
+
+    旧记忆 scope 混有跨词碎片(在工/区创/每行/容是…), 无关目标
+    只要共享一个碎片就过 scope 门并加相关分误注入(2026-12-31
+    保留复测 2/4)。真主题命中通常是长词(会议纪要)、多个二元组
+    (会议+议纪)、标题里的主题词(校对/金额)或领域概念词(日期/
+    分号); 单个孤立碎片三者皆不是, 不作适用证据。"""
+    goal_low = (goal_text or "").lower()
+    hits = {k for k in keys
+            if k in tokens(goal_text) or (len(k) >= 3 and k in goal_low)}
+    if not hits:
+        return False
+    if any(len(k) >= 3 for k in hits):
+        return True
+    if len(hits) >= 2:
+        return True
+    only = next(iter(hits))
+    return only in _CONCEPT_SURFACE or only in (title or "")
+
+
+def scope_applies(scope: dict, goal_text: str, task_type: str | None,
+                  title: str = "") -> bool:
     """MEM-005: scope 有条件且条件不满足 → 不注入。
     task_type 已声明且与 scope.task_types 不符 → 硬性不适用;
     未声明 task_type 时只能靠 scope 关键词在目标中出现来判定。"""
+    # 纠正边界(反例黑名单候选): exclusions 命中硬不适用, 优先于一切放宽
+    from ..governance.counterexample import scope_excluded
+    if scope_excluded(scope, goal_text):
+        return False
     types = scope.get("task_types") or []
     if task_type and types:
         if task_type in types:
@@ -478,15 +553,15 @@ def scope_applies(scope: dict, goal_text: str, task_type: str | None) -> bool:
         keys = keyword_tokens(scope.get("keywords") or []) - _GENERIC_TERMS
         goal_tokens = tokens(goal_text)
         hits = keys & goal_tokens
+        # 类型不符时不放宽到单个长词命中: summary.txt 文件名含
+        # summary 会把摘要惯例误桥进金额汇总(既有回归用例)
         return len(hits) >= 2 or _scope_concept_bridge(scope, goal_text)
     if types and not task_type:
         keys = (keyword_tokens(types) | keyword_tokens(scope.get("tools") or [])
                 | keyword_tokens(scope.get("keywords") or [])
                 | keyword_tokens(scope.get("preconditions") or [])
                 ) - _GENERIC_TERMS
-        goal_tokens = tokens(goal_text)
-        return (bool(keys & goal_tokens)
-                or any(k in goal_text.lower() for k in keys)
+        return (_quality_keyword_hit(keys, goal_text, title)
                 or _scope_concept_bridge(scope, goal_text))
     keys = keyword_tokens(scope.get("tools") or []) \
         | keyword_tokens(scope.get("keywords") or []) \
@@ -497,9 +572,7 @@ def scope_applies(scope: dict, goal_text: str, task_type: str | None) -> bool:
     # 都适用布尔惯例(2026-12-29 r54 注入复测)。全是通用词时 keys
     # 变空, 只能靠概念桥判定, 不回退到无限制。
     keys -= _GENERIC_TERMS
-    goal_tokens = tokens(goal_text)
-    return (bool(keys & goal_tokens)
-            or any(k in goal_text.lower() for k in keys)
+    return (_quality_keyword_hit(keys, goal_text, title)
             or _scope_concept_bridge(scope, goal_text))
 
 
@@ -526,19 +599,125 @@ _MODIFY_FILE_RE = re.compile(
 _FILE_REF_RE = re.compile(r"[\w\-\u4e00-\u9fff]+\.[a-z0-9]{1,8}\b", re.I)
 
 
+_DATA_FILE_RE = re.compile(
+    r"[\w\-\u4e00-\u9fff]+\.(csv|tsv|json|jsonl|xlsx|xls|db|sqlite3?|"
+    r"parquet|yaml|yml|toml|ini|cfg|env|xml|sql)\b", re.I)
+_WRITING_GOAL_RE = re.compile(
+    r"周报|月报|日报|邮件|文章|报告|作文|文案|weekly report|email", re.I)
+
+
 def backup_before_modify_applies(item: dict, goal_text: str) -> bool:
     """备份流程惯例对「修改已有文件」目标适用, 对新建/只读不适用。
 
     流程惯例的适用面是动作本身: 迁移目标只说「把 inventory.csv 改成
     大写」, 不提备份/数据, scope 关键词与概念桥都命中不了, 学了用不上
     (2026-12-30 第十二族迁移注入 0 条)。只认目标同时有文件引用与
-    修改动作; 否定(不要备份)由 goal_negates_memory 先行抑制。"""
+    修改动作; 否定(不要备份)由 goal_negates_memory 先行抑制。
+
+    收紧(2026-12-30 短板②): 通用流程记忆误注入周报——记忆明说
+    「数据文件」时目标必须是数据类文件/数据任务, 写周报更新
+    weekly.md 不算; 记忆没明说「任何/所有文件」时, 写作类目标
+    (周报/邮件/文章)不走动作旁路。用户明说任何文件都备份的,
+    仍全适用——那是用户声明的适用面, 不是误注入。"""
     text = (f"{item.get('title', '')} "
             f"{(item.get('content') or {}).get('content', '')}").lower()
     if not any(w in text for w in ("备份", ".bak", "backup")):
         return False
     goal = goal_text or ""
-    return bool(_FILE_REF_RE.search(goal) and _MODIFY_FILE_RE.search(goal))
+    if not (_FILE_REF_RE.search(goal) and _MODIFY_FILE_RE.search(goal)):
+        return False
+    if any(w in text for w in ("数据文件", "数据表", "data file")):
+        # 「任何已有数据文件」是任何数据文件, 不是任何文件
+        return bool(_DATA_FILE_RE.search(goal)
+                    or re.search(r"数据|表格|配置|数据库", goal))
+    if any(w in text for w in ("任何文件", "任何已有文件", "所有文件",
+                               "所有已有文件", "全部文件", "全部已有文件",
+                               "any file", "all files", "every file")):
+        return True
+    if _WRITING_GOAL_RE.search(goal):
+        return False
+    return True
+
+
+# ── 代码风格惯例适用性(2026-12-30 学前学后实测真洞): 任务措辞不含
+# "Python" 时(「新建 t01.py 实现 parse_price…」)相关分只有 0.30<0.45
+# 未注入, 含时 0.855。根因: code 概念是泛概念被排除计分, .py 扩展名
+# 又不产生主题信号。代码风格惯例的适用面是「正在写/改代码」这个动作
+# 本身(同 csv 分隔符/备份流程的先例), 靠目标的写代码信号判定, 不靠
+# 用户把语言名说出口。只读/解释/运行代码不适用; 记忆明说某语言而目标
+# 是另一语言文件时不适用(Python 的 docstring 惯例不进 JS 任务)。
+_CODE_EXT_LANG = {
+    "py": "python", "js": "javascript", "mjs": "javascript",
+    "ts": "typescript", "tsx": "typescript", "jsx": "javascript",
+    "java": "java", "go": "go", "rs": "rust", "c": "c", "h": "c",
+    "cpp": "cpp", "cc": "cpp", "rb": "ruby", "php": "php",
+    "swift": "swift", "kt": "kotlin", "sh": "shell", "lua": "lua",
+}
+_CODE_FILE_RE = re.compile(
+    r"[\w\-\u4e00-\u9fff]+\.(" + "|".join(_CODE_EXT_LANG) + r")\b", re.I)
+# 写代码意图: 实现/编写/写个+标识符、函数/方法/类、改代码文件。
+# 「写周报/写邮件」无标识符无代码文件, 不命中; 「读取 t01.py 解释」
+# 是只读动作, 下面单独排除(除非同时有写动作)。
+# 注意不能加 re.I: camelCase 模式 [a-z]+[A-Z] 在忽略大小写时会匹配
+# 任意小写词(「写入 summary.txt」误判写代码, 多记忆串扰实测)
+_CODE_WRITE_RE = re.compile(
+    r"(实现|编写|开发|重构|改写|修改|编辑|修复|新增|添加|补上|写)"
+    r"[^，。;；]{0,30}?(函数|方法|类|代码|脚本|程序|模块|接口|"
+    r"[a-z][a-z0-9]*_[a-z0-9_]+|[a-z]+[A-Z][A-Za-z0-9]*|"
+    r"[a-z][a-z0-9]*\s*\()")
+_CODE_READONLY_RE = re.compile(
+    r"^\s*(读取|读|查看|解释|说明|运行|执行|检查|分析|read|explain|run)", re.I)
+_CODE_STYLE_MARKERS = (
+    "类型标注", "type hint", "annotation", "docstring", "代码风格",
+    "命名规范", "命名风格", "注释风格", "函数签名", "抛错", "异常处理",
+    "valueerror", "不用 print", "不要 print", "no print",
+    "代码惯例", "编程惯例", "coding style", "code style",
+)
+
+
+def _memory_languages(text: str, scope: dict) -> set[str]:
+    langs = {t for t in (scope.get("task_types") or [])
+             if str(t).lower() in set(_CODE_EXT_LANG.values())}
+    low = text.lower()
+    for lang in set(_CODE_EXT_LANG.values()):
+        if lang in low:
+            langs.add(lang)
+    return {str(x).lower() for x in langs}
+
+
+def code_style_applies(item: dict, goal_text: str) -> bool:
+    """代码风格/编码偏好惯例对「写/改代码」目标适用, 对只读/写作类不适用。
+
+    判定三件套: ①记忆本身是编码惯例(scope 声明 coding/python 等,
+    或内容谈类型标注/docstring/命名等风格面); ②目标有写代码信号
+    (代码文件+写动作、实现某函数、写个 snake_case 标识符…);
+    ③语言不冲突(记忆明说 Python、目标是 .js 文件 → 不适用)。
+    否定(不要加标注)由 goal_negates_memory 先行抑制。"""
+    scope = item.get("scope") or {}
+    text = (f"{item.get('title', '')} "
+            f"{(item.get('content') or {}).get('content', '')}")
+    types = {str(t).lower() for t in (scope.get("task_types") or [])}
+    is_code_memory = bool(types & {"coding", "code", "programming",
+                                   *_CODE_EXT_LANG.values()}) or any(
+        m in text.lower() for m in _CODE_STYLE_MARKERS)
+    if not is_code_memory:
+        return False
+    goal = goal_text or ""
+    ext_match = _CODE_FILE_RE.search(goal)
+    goal_lang = _CODE_EXT_LANG[ext_match.group(1).lower()] if ext_match else None
+    mem_langs = _memory_languages(text, scope)
+    if goal_lang and mem_langs and goal_lang not in mem_langs:
+        return False
+    write_signal = bool(_CODE_WRITE_RE.search(goal)) or bool(
+        ext_match and re.search(
+            r"(新建|创建|写入|写|实现|修改|编辑|改|create|write|edit|implement)",
+            goal, re.I))
+    if not write_signal:
+        return False
+    if _CODE_READONLY_RE.search(goal) and not re.search(
+            r"(修改|改成|改为|编辑|重写|修复|实现|新建|创建|写入)", goal):
+        return False
+    return True
 
 
 # 目标文本 → 隐含工具: "创建文件" 虽没写工具名, 也与 workspace.write_file 相关。
@@ -612,7 +791,8 @@ def relevance(item: dict, goal_text: str, task_type: str | None = None) -> float
     keys = (keyword_tokens(scope.get("keywords") or [])
             | keyword_tokens(scope.get("preconditions") or [])) \
         - _GENERIC_TERMS
-    if keys and (keys & goal_tokens):
+    if keys and _quality_keyword_hit(keys, goal_text,
+                                      item.get("title", "")):
         score += 0.25
     elif _scope_concept_bridge(scope, goal_text):
         # 同义主题命中声明范围(占比↔比例/通过率): 与字面命中同级,
@@ -622,6 +802,14 @@ def relevance(item: dict, goal_text: str, task_type: str | None = None) -> float
         score += 0.50  # 写/导出 CSV 时分隔符惯例是主题本身, 见该函数说明
     if backup_before_modify_applies(item, goal_text):
         score += 0.45  # 改已有文件时备份流程是主题本身, 见该函数说明
+    if code_style_applies(item, goal_text):
+        score += 0.50  # 写代码时代码风格惯例是主题本身, 见该函数说明
+    # 结构化谓词(研究建议 1): 概念同组改写命中给下限分, 措辞换说法
+    # (占比↔通过率)不靠字面重叠; 只抬不压, 上限仍 1。
+    from .structured import predicate_match
+    pred = predicate_match(item, goal_text, task_type)
+    if pred >= 0.6:
+        score = max(score, 0.55)
     return round(min(1.0, score), 3)
 
 
@@ -639,6 +827,70 @@ def is_expired(item: dict, now: datetime.datetime | None = None) -> bool:
     return exp_dt < now
 
 
+def has_subject_signal(item: dict, goal_text: str,
+                       task_type: str | None = None) -> bool:
+    """记忆与目标之间是否有真主题信号(非任务类型/工具模板分)。
+
+    通用流程记忆(「先读输入再写输出最后检查」)靠 task_type+隐含
+    工具就能凑到 0.55 过阈值, 单记忆库 topical 无从融合时直接
+    误注入周报(2026-12-30 短板②)。无主题信号的记忆不注入:
+    标题主题重叠、scope 关键词命中、非泛概念共享、结构谓词、
+    动作型适用(csv/备份/代码风格)任一成立才算有信号。"""
+    if (csv_delimiter_applies(item, goal_text)
+            or backup_before_modify_applies(item, goal_text)
+            or code_style_applies(item, goal_text)):
+        return True
+    if title_subject_overlap(item, goal_text) >= 2:
+        return True
+    scope = item.get("scope") or {}
+    keys = (keyword_tokens(scope.get("keywords") or [])
+            | keyword_tokens(scope.get("preconditions") or [])) \
+        - _GENERIC_TERMS
+    if keys and _quality_keyword_hit(keys, goal_text,
+                                      item.get("title", "")):
+        return True
+    scope_text = " ".join(str(v) for key in ("keywords", "preconditions")
+                          for v in (scope.get(key) or []))
+    doc = (f"{item.get('title', '')} "
+           f"{(item.get('content') or {}).get('content', '')} {scope_text}")
+    if (concept_tokens(goal_text) & concept_tokens(doc)) - _GENERIC_CONCEPTS:
+        return True
+    if len(subject_terms(goal_text) & subject_terms(doc)) >= 2:
+        return True
+    return _predicate(item, goal_text, task_type) >= 0.6
+
+
+_GENERIC_MEMORY_WORDS = {
+    "流程", "检查", "文件", "处理", "任务", "结果", "输入", "输出",
+    "通用", "步骤", "方法", "方式", "工作", "内容", "确认", "先读",
+    "再写", "最后", "general", "process", "procedure", "workflow",
+    "check", "file", "task", "result", "input", "output", "step",
+}
+
+
+def is_generic_memory(item: dict) -> bool:
+    """记忆本身是否只有通用流程话术(无领域概念/具体工具/技能步骤)。
+
+    「写文件前先用 workspace.list_files 确认目录」有具体工具与
+    目录主题, 不是通用废话; 「先读输入再写输出最后检查」才是。
+    通用判别门只拦后者, 不误伤具体流程记忆。"""
+    content = item.get("content") or {}
+    if (content.get("skill") or {}).get("steps"):
+        return False
+    doc = f"{item.get('title', '')} {content.get('content', '')}"
+    if (concept_tokens(doc) - _GENERIC_CONCEPTS):
+        return False
+    if re.search(r"\b(workspace|shell|web|calculator|freehand)\.\w+",
+                 doc):
+        return False
+    scope = item.get("scope") or {}
+    keys = (keyword_tokens(scope.get("keywords") or [])
+            | keyword_tokens(scope.get("preconditions") or []))
+    if keys - _GENERIC_TERMS - _GENERIC_MEMORY_WORDS:
+        return False
+    return True
+
+
 def _domain_bonus(item: dict, goal_text: str) -> float:
     """通用学习检索: 同学习域小加成; 跨域靠共同原则类比救回, 不硬加。"""
     try:
@@ -651,8 +903,18 @@ def _domain_bonus(item: dict, goal_text: str) -> float:
     return 0.0
 
 
+def _structured_invalid(item: dict, goal_text: str) -> str | None:
+    from .structured import invalid_condition_hit
+    return invalid_condition_hit(item, goal_text)
+
+
+def _predicate(item: dict, goal_text: str, task_type: str | None) -> float:
+    from .structured import predicate_match
+    return predicate_match(item, goal_text, task_type)
+
+
 class Retriever:
-    RANKING_VERSION = "v8-2026-12-general-domain"
+    RANKING_VERSION = "v9-2026-12-structured-gate"
 
     def __init__(self, repo, log_repo=None, min_relevance: float = 0.45,
                  top_k: int = 5, namespace: str = "default",
@@ -753,7 +1015,9 @@ class Retriever:
                  tool_names: set | None = None,
                  query: str | None = None,
                  namespace: str | None = None,
-                 record_usage: bool = True) -> dict:
+                 record_usage: bool = True,
+                 phase: str = "start",
+                 budget_tokens: int | None = None) -> dict:
         # record_usage=False: 配对 benchmark 冻结记忆状态时用 —— 注入照常,
         # 但不累加 usage_count, 否则试用上限会在实验中途把记忆耗尽退役,
         # 后面的重复运行注入 0 条, 测到的就不是记忆效果而是实验自身污染。
@@ -773,6 +1037,15 @@ class Retriever:
             candidates = []
             core_candidates = []
             want_ns = namespace or self.namespace
+            # 反例黑名单硬过滤: 同命名空间黑名单条目先收集, 候选含
+            # forbidden_terms 且目标命中黑名单 scope → 不注入(硬约束,
+            # 不靠弱提醒)。黑名单本身照常走弱注入作参考。
+            from ..governance.counterexample import (blocked_by,
+                                                     is_counterexample)
+            _blacklist = [m for m in items if is_counterexample(m)
+                          and str((m.get("scope") or {}).get("namespace")
+                                  or "default") == want_ns
+                          and m.get("status") in ("active", "monitored")]
             for it in items:
                 item_ns = str((it.get("scope") or {}).get("namespace") or "default")
                 if item_ns != want_ns:
@@ -788,6 +1061,12 @@ class Retriever:
                     continue
                 # core 常驻块(Letta 式): 仅 active + scope.core, 绕过相关性
                 # 但仍受命名空间/过期/预算约束; 试用记忆不能常驻。
+                if _blacklist and blocked_by(it, goal_text, _blacklist):
+                    skipped.append({"id": it["id"],
+                                    "reason": "counterexample_blocked",
+                                    "by": blocked_by(it, goal_text,
+                                                     _blacklist)["id"]})
+                    continue
                 if (it.get("status") == "active"
                         and (it.get("scope") or {}).get("core") is True
                         and not is_expired(it)):
@@ -804,10 +1083,16 @@ class Retriever:
                     skipped.append({"id": it["id"], "reason": "not_in_fts_results"})
                 elif goal_negates_memory(goal_text, it):
                     skipped.append({"id": it["id"], "reason": "goal_negates"})
-                elif (not scope_applies(it.get("scope") or {}, goal_text, task_type)
+                elif _structured_invalid(it, goal_text):
+                    skipped.append({"id": it["id"],
+                                    "reason": _structured_invalid(it, goal_text)})
+                elif (not scope_applies(it.get("scope") or {}, goal_text,
+                                        task_type, it.get("title", ""))
                         and title_subject_overlap(it, goal_text) < 2
                         and not csv_delimiter_applies(it, goal_text)
-                        and not backup_before_modify_applies(it, goal_text)):
+                        and not backup_before_modify_applies(it, goal_text)
+                        and not code_style_applies(it, goal_text)
+                        and _predicate(it, goal_text, task_type) < 0.6):
                     # scope 关键词是旧噪声二元组时, 标题主题词强匹配可救回;
                     # 救回后仍要过相关性阈值与融合过滤, 不直接注入。
                     skipped.append({"id": it["id"], "reason": "scope_mismatch"})
@@ -872,20 +1157,60 @@ class Retriever:
                                       0.45 + 0.10 * cand["analogy"])), 3)
             except Exception:
                 pass  # 迁移信号失败不阻断检索(fail closed 到原排序)
+            # 动作型适用面下限: csv 分隔符/备份流程/代码风格的适用性由
+            # 目标动作决定, 主题词融合(topical)对这类记忆天然低分
+            # (目标不提分隔符/备份/风格), 融合后会被压回阈值下误杀。
+            # 与类比救回同理给下限, 不压过真相关记忆的排序。
+            for cand in candidates:
+                if (csv_delimiter_applies(cand, goal_text)
+                        or backup_before_modify_applies(cand, goal_text)
+                        or code_style_applies(cand, goal_text)):
+                    cand["relevance"] = round(
+                        max(cand["relevance"], 0.55), 3)
             # 阈值对融合后的相关分再判一次(2026-12-17 起的纪律, M2 保留):
             # 通用记忆融合后低于阈值, 不得填满 top_k。
             # 例外: 相关性最高的一条即使略低于阈值也保留 —— 它是当前最相关的
             # 试用记忆, 学习闭环靠它完成首次注入验证; 被砍的是其余地板记忆。
-            best_id = max(candidates, key=lambda c: c["relevance"])["id"] if candidates else None
+            # 选择性注入判别门(研究建议 4): 过阈注入, 动作适用/类比救回,
+            # 地板下弃权——无相关记忆时不再硬塞最高分地板记忆(负例误注入)。
+            # 试用记忆首次注入靠动作适用/相关分过阈, 不靠地板例外。
+            # 通用记忆判别收紧(短板②): 目标有具体主题(周报/金额/日期
+            # 等非泛概念或写作类)而记忆无真主题信号、只靠任务类型/工具
+            # 模板分过阈值的, 压回阈值下弃权。纯通用文件任务(创建文件
+            # 并写入内容)无具体主题, 通用文件经验本就对题, 不误伤;
+            # core 常驻与动作型适用不受影响。
+            _goal_specific = bool(
+                (concept_tokens(goal_text) - _GENERIC_CONCEPTS)
+                or _WRITING_GOAL_RE.search(goal_text or ""))
+            for cand in candidates:
+                if (_goal_specific and is_generic_memory(cand)
+                        and not has_subject_signal(
+                            cand, goal_text, task_type)):
+                    cand["relevance"] = round(min(
+                        cand["relevance"],
+                        max(0.0, self.min_relevance - 0.01)), 3)
+                    cand["generic_no_subject"] = True
+            from .structured import resolve_relations, selective_gate
             kept = []
             for cand in candidates:
-                if cand["relevance"] < self.min_relevance and cand["id"] != best_id:
+                gate = selective_gate(
+                    cand["relevance"], min_relevance=self.min_relevance,
+                    action_applies=bool(
+                        csv_delimiter_applies(cand, goal_text)
+                        or backup_before_modify_applies(cand, goal_text)
+                        or code_style_applies(cand, goal_text)),
+                    analogy=cand.get("analogy", 0.0))
+                cand["gate"] = gate["reason"]
+                if not gate["inject"]:
                     skipped.append({"id": cand["id"], "reason": "low_relevance",
+                                    "gate": gate["reason"],
                                     "relevance": cand["relevance"],
                                     "topical": cand.get("topical", 0.0)})
                 else:
                     kept.append(cand)
-            candidates = kept
+            # 治理关系边(研究建议 7): 冲突裁决/依赖过滤/取代过滤
+            candidates, rel_skipped = resolve_relations(kept)
+            skipped.extend(rel_skipped)
             docs = [f"{c.get('title','')} {(c.get('content') or {}).get('content','')}"
                     for c in candidates]
             emb_scores = dict(self.embedding_scores)
@@ -931,6 +1256,9 @@ class Retriever:
                     used += len(block); core_used += len(block)
                 else:
                     skipped.append({"id": it["id"], "reason": "core_budget"})
+            # 双通道分阶段(研究建议 5): start 策略优先, retry 案例优先
+            from .structured import channel_of, channel_order, dual_budget_ok
+            ranked = channel_order(ranked, phase)
             injected_token_sets: list[set] = []
             for rank_i, it in enumerate(ranked):
                 if len(injected_token_sets) >= self.top_k:
@@ -950,8 +1278,11 @@ class Retriever:
                 injected_token_sets.append(doc_tokens)
                 remaining = budget_chars - used
                 block, detail = self.format_item(it, max_chars=remaining)
-                if block and len(block) <= remaining:
+                if block and dual_budget_ok(
+                        used, len(block), budget_chars=budget_chars,
+                        budget_tokens=budget_tokens):
                     injected.append({**it, "block": block, "detail_level": detail,
+                                     "channel": channel_of(it),
                                      "injection_chars": len(block)})
                     used += len(block)
                 else:

@@ -40,6 +40,26 @@ def build_trajectory(timeline: list[dict], tool_calls: list[dict], goal: str,
     return "\n".join(lines), valid
 
 
+import re as _re
+
+# 用户明教识别(2026-12-30 短板③): 「记住/以后都」是用户亲手教规则,
+# 不是简单任务。只认教导句式, 不认引用已有惯例(「按项目惯例校对…」
+# 是用旧惯例, 不是教新惯例, 误认会把任务指令提取成垃圾记忆)。
+_TAUGHT_PATTERNS = (
+    _re.compile(r"(项目惯例|惯例|规则|格式|偏好|约定)\s*[:：]"),
+    _re.compile(r"(以后|今后|往后|每次)(都|一律|统一)"),
+    _re.compile(r"格式是"),
+    _re.compile(r"(请)?(记住|记一下|别忘了|牢记|记着)"),
+    _re.compile(r"convention\s*:", _re.I),
+)
+
+
+def is_user_taught(goal: str) -> bool:
+    """目标是否含用户明教句式(记住/以后都/惯例：/格式是…)。"""
+    text = goal or ""
+    return any(p.search(text) for p in _TAUGHT_PATTERNS)
+
+
 # 反思未触发的人话说明: 界面只显示人话, 内部 reason code 进日志/事件
 REFLECTION_REASON_LABELS = {
     "no_model_response": "模型这次没有回答, 没有可总结的经验",
@@ -57,7 +77,8 @@ def reflection_reason_label(reason: str) -> str:
 
 
 def should_reflect(result: dict, evaluation: dict | None, reflection_enabled: bool,
-                   budget_left: int, learning_mode: str = "contract") -> tuple[bool, str]:
+                   budget_left: int, learning_mode: str = "contract",
+                   goal: str = "") -> tuple[bool, str]:
     """LRN-001 价值门槛: 纯文本一问一答没有可学内容; 失败/验收未过/多步工具
     值得反思。单步成功另看证据类型: file_contains 验收确定性核实了产物
     的确切内容/格式, 用户明说的项目惯例正沉淀在这类任务里(2026-12-18
@@ -81,6 +102,11 @@ def should_reflect(result: dict, evaluation: dict | None, reflection_enabled: bo
             and evaluation.get("passed") is None):
         return False, "unverified_no_reflection"
     passed = bool(evaluation and evaluation.get("passed"))
+    # 明教不被简单任务跳过拦截(2026-12-30 短板③: 日期明教单步
+    # file_exists 验收被判 low_value_single_step, 记忆没形成)。
+    # 仍须确定性验收通过——合同纪律不因明教放松, unverified 上面已拦。
+    if passed and result.get("status") == "done" and is_user_taught(goal):
+        return True, "user_taught_rule"
     if result.get("status") != "done":
         return True, "run_not_done"
     if evaluation is not None and not passed:

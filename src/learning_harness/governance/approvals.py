@@ -30,6 +30,24 @@ class GovernanceService:
         self.promote_verified = int(cfg.get("contract_promote_verified", 3))
         self.rollback_regressions = int(cfg.get("contract_rollback_regressions", 2))
 
+    def exit_speed(self, item: dict) -> dict:
+        """学错退出速度: 这条记忆再回归几次会被自动回滚(可审计口径)。
+
+        与 lifecycle_after_outcome 同一判定: regressions>=阈值且
+        >verified, 或 regressions>=阈值+1。返回还差几次纯回归退出。"""
+        verified = int(item.get("verified_outcomes") or 0)
+        regressions = int(item.get("regression_count") or 0)
+        need = None
+        for extra in range(0, 20):
+            r = regressions + extra
+            if (r >= self.rollback_regressions and r > verified) \
+                    or r >= self.rollback_regressions + 1:
+                need = extra
+                break
+        return {"verified": verified, "regressions": regressions,
+                "regressions_to_exit": need,
+                "already_exitable": need == 0}
+
     # ── 发布 / 拒绝 ──
     def approve(self, pid: str, actor: str = "user", note: str = "",
                 decision: dict | None = None, trial: bool = False) -> dict:
@@ -278,8 +296,29 @@ class GovernanceService:
                 "promote_verified") or self.promote_verified)
             accelerated = credit["action"] == "accelerate_promotion" \
                 and support >= threshold
+            # Beta 后验门(研究建议 2): 晋升需后验下界过阈, 有回归时
+            # 3 成功 1 回归下界不足 → 继续试用不误晋升; 无回归行为不变。
+            from ..memory.structured import posterior_decision
+            posterior = posterior_decision(item, min_samples=threshold)
+            if item["status"] == "monitored" \
+                    and posterior["action"] == "retire":
+                self.retire_memory(
+                    item_id,
+                    f"后验均值 {posterior['mean']} 过低"
+                    f"(helpful {posterior['helpful']}/harmful "
+                    f"{posterior['harmful']}), 合同自动退役",
+                    actor="contract", reason_code=contract_mod.LOW_UTILITY)
+                actions.append({"memory_item_id": item_id,
+                                "action": "deprecated",
+                                "reason_code": "POSTERIOR_RETIRE",
+                                "posterior": posterior, "run_id": run_id})
+                continue
+            clauses = (item.get("content") or {}).get("contract_clauses") or {}
             if item["status"] == "monitored" and support >= threshold \
-                    and regressions < verified:
+                    and not clauses.get("needs_acceptance") \
+                    and regressions < verified \
+                    and (regressions == 0
+                         or posterior["action"] == "promote"):
                 from ..memory.typing import canonical_type
                 is_lesson = canonical_type(item=item) == "error_lesson"
                 code = (contract_mod.ERROR_LESSON_PROMOTED if is_lesson
@@ -301,7 +340,8 @@ class GovernanceService:
             item_cap = int((item.get("content") or {}).get(
                 "trial_max_injections") or self.trial_max_injections)
             if item["status"] == "monitored" \
-                    and verified + regressions >= item_cap:
+                    and max(verified + regressions,
+                            int(item.get("usage_count") or 0)) >= item_cap:
                 self.retire_memory(
                     item_id,
                     f"试用注入已达上限 {item_cap} 次仍未达到晋级门槛, 自动退役",
@@ -556,6 +596,10 @@ class GovernanceService:
                    "layer": payload.get("layer")}
         if actor != "user":
             content["source"] = actor
+        if payload.get("contract_clauses"):
+            # 教一次即合同的验收/退出条款必须落库(2026-12-31 学错实测发现
+            # 条款此前只在候选里, 发布后丢失, 信用分配无从核对是否照做)
+            content["contract_clauses"] = payload["contract_clauses"]
         if trial:
             # M3: 试用参数按类型覆盖(错误教训更长观察期/更多注入机会)
             tpol = (decision or {}).get("type_policy") or {}

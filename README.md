@@ -258,7 +258,7 @@ See it all in the learning dashboard (M6): `learning-harness dashboard` (JSON) o
 
 - **Sandboxed by path.** Tools resolve every path inside the authorized workspace; `..`, sibling folders with the same prefix and symlink escapes are rejected.
 - **Overwrites need approval.** Creating a new file is free; overwriting an existing one asks. In non-interactive use (pipes, CI) an approval that cannot be asked is a refusal — the tool does not run.
-- **Web access & search (v0.3).** `web.fetch` reads a public page (HTML→text extraction, truncation) behind an **SSRF hard gate**: only http/https public addresses, every redirect hop re-validated (loopback/private/link-local rejected — no internal-page scraping). `web.search` runs a provider chain (Tavily/Exa/Brave/Jina when their keys are set in the settings page, otherwise Bing → Exa keyless MCP → DuckDuckGo with zero keys; each search/open has a 15s total budget with fast channel switching, and a per-run circuit breaker stops repeat searching); search keys live in `keys.env` and never reach the model or logs. Both are read-only, audited, and approval-free by default.
+- **Web access & search (v0.3).** `web.fetch` reads a public page (HTML→text extraction, truncation) behind an **SSRF hard gate**: only http/https public addresses, every redirect hop re-validated (loopback/private/link-local rejected — no internal-page scraping). `web.search` runs a provider chain (Keenable/Tavily/Exa/Brave/Jina when their keys are set in the settings page — Keenable's free tier is ~100k searches/month — otherwise Keenable keyless public endpoint → Bing → Exa keyless MCP → DuckDuckGo with zero keys; each search/open has a 15s total budget with fast channel switching, and a per-run circuit breaker stops repeat searching); search keys live in `keys.env` and never reach the model or logs. Both are read-only, audited, and approval-free by default.
 - **Precise file editing & content search (v0.3).** `workspace.edit` does a unique-match search-and-replace inside an existing file (rejects 0-match and multi-match — no accidental rewrites), approval-gated like an overwrite. `workspace.grep` runs a regex over the workspace (skips `.git`/`node_modules`/binaries) and returns `file:line: text` — cross-platform, no shell needed.
 - **Shell, behind an approval gate (v0.2).** Tools: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `workspace.edit`, `workspace.grep`, `workspace.find_files`, `shell.run` + `shell.run_bg`/`shell.poll` (background), `web.fetch`, `web.search`, `plan`, `calculator`, `current_time`, plus optional `freehand.delegate_task` and **MCP servers** (`[mcp_servers]` config). Also: provider failover chain, streaming output, hooks, tool allow/deny lists. `shell.run` makes the agent general-purpose — and is the highest-risk surface, so it is approval-gated: every invocation asks in `dangerous`/`all` modes, its child-process environment carries **no secrets**, the cwd is pinned to the workspace, timeouts kill the process, and dangerous command patterns (rm -rf / format c: / git push, …) are double-gated.
 - **Untrusted data is marked, memory authority is graded.** Tool output is wrapped in `<untrusted_data>` and is never an instruction. Memories are wrapped in `<untrusted_memory>`: contract-published conventions/preferences/procedures must be applied in scope, facts and weak error lessons are reference only, and memory never overrides the user's instruction, system rules or tool permissions.
@@ -309,9 +309,10 @@ Each task runs twice in separate workspaces — without memory (baseline) and wi
 | `quickstart [--write DIR] [--force] [--json]` | 5-minute path to the first `verified_success` task; writes the starter task pack to `./lh-quickstart` by default (`--write DIR` for another directory) |
 | `mcp-server [--data-dir DIR] [--namespace NAME]` | MCP stdio server: `memory_search` / `learning_health` / `learning_decisions` / `learn_candidate` for other agents (contract-governed) |
 | `conventions export [--out FILE]` · `conventions import --file FILE [--confirm]` | Team convention library export/import (import is dry-run without `--confirm`; confirmed imports still pass the contract into E1 trial) |
-| `doctor` | Config, key, model connectivity, real chat probe, workspace, data directory |
+| `doctor [--offline] [--json]` | Config, key, model connectivity, real chat probe, workspace, data directory; `--offline` skips the model probe (no quota) and checks DB integrity, route health, context thresholds and package size; `--json` emits one JSON report |
 | `run GOAL` · `-p GOAL` | Run a task. Flags: `--acceptance` / `--acceptance-file`, `--task-type`, `--[no-]learn`, `--no-memory`, `--skills DIR`, `--yolo`, `--json`, `--workspace` |
 | `resume RUN_ID --answer "…"` | Answer a question the agent asked and continue |
+| `ctl submit GOAL [--acceptance JSON] [--timeout S]` · `ctl status\|list\|cancel\|wait\|events\|stats` | Task control contract for other agents/scripts: crash-safe queue, background worker, fast cancel (kills the process tree), orphan tasks marked interrupted and never silently rerun, one JSON object on stdout, stable exit codes (0 done, 1 failed, 2 usage/not found, 3 cancelled/interrupted, 4 wait timeout), per-task `lh.event/1` redacted event stream (`ctl events TASK_ID --follow --after-seq N` blocks for new events instead of polling; `ctl stats` also reports the per-stage success funnel and acceptance-overturn rate). Provider routing also self-learns: channels under 40% success (≥5 samples) are demoted, 3 straight failures open a circuit breaker, per-provider `daily_budget` caps attempts per day |
 | `proposals` · `--all` | List learning candidates with contract decisions + reason codes |
 | `approve ID` · `reject ID` · `revoke ID` | Optional manual override / emergency revocation (not part of the default flow) |
 | `memory` · `--status monitored\|active` | List trial/promoted memory with evidence grade and usage |
@@ -367,6 +368,7 @@ Add a numbered suffix (`file_exists_2`) to use a kind more than once. All checks
 | `approval_policy` | `dangerous` | `dangerous` · `all` · `yolo` |
 | `max_turns` / `max_tool_calls` | 50 / 100 | Budgets per run |
 | `max_run_tokens` | 80000 | Per-run token budget (cumulative across repair retries; 0 = unlimited) |
+| `adaptive_budget_enabled` | true | Scale run budgets 1x-4x by goal complexity (configured values are the floor, hard caps prevent hangs) |
 | `repair_retry` | true | Retry once with the failed acceptance checks as a lesson when a run claims done but fails verification |
 | `run_timeout_s` / `tool_timeout_s` | 1800 / 120 | Wall-clock limits |
 | `reflection_enabled` / `reflection_max_calls` | true / 3 | Reflection after runs |
@@ -429,6 +431,42 @@ python -m pytest tests -q
 ```
 
 The suite (no network, no API key; DNS and proxy environment are mocked/cleared in tests) includes unit tests for every safety and contract rule and an end-to-end run of the real `learning-harness` executable against a local mock model server: `setup → doctor → run → proposals → memory → run again`. Documentation consistency (commands, links, version sync, no hard-coded test counts, no stale positioning) is checked by `python scripts/check_docs.py` in CI.
+
+## Code signing policy
+
+**Current status:** the Windows executable is **not yet code-signed**, so
+Windows SmartScreen may warn on first run. A free-signing application to
+SignPath Foundation was declined on 2026-12-29 pending verifiable project
+reputation; no signed release is claimed until that changes. The policy
+below is the one that will apply once signing is approved, and it already
+governs how releases are built and approved.
+
+- Once approved: Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+- Only binaries built verifiably from this repository's own source code in
+  CI (GitHub Actions) will be signed. Third-party/upstream binaries are
+  never signed with this project's certificate.
+- **Every release needs manual approval for signing.** The approver reviews
+  the release version, changelog and CI build origin, then approves the
+  signing request in SignPath by hand. Signing is never fully automatic,
+  and the release is published only after the signed artifact is verified
+  (publisher name and SHA-256 checksum).
+- Team roles (sole maintainer, MFA enabled on GitHub and SignPath):
+  - Authors / committers: [iamsamyiok](https://github.com/iamsamyiok)
+  - Reviewers: [iamsamyiok](https://github.com/iamsamyiok) — every external
+    pull request is reviewed by the maintainer before merge.
+  - Approvers: [iamsamyiok](https://github.com/iamsamyiok) — approves each
+    signing request.
+- Privacy: this program will not transfer any information to other
+  networked systems unless specifically requested by the user or the person
+  installing or operating it. The only network destinations are the model
+  and search providers the user configures, which receive only the requests
+  the user initiates; their own privacy policies apply to those requests.
+  No telemetry is collected.
+- Uninstall: delete the executable and its folder, or
+  `pip uninstall learning-harness` for the PyPI install. Local data lives
+  in the data directory shown by `learning-harness doctor` and can be
+  deleted with it.
+
 
 ## License
 

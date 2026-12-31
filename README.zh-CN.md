@@ -252,7 +252,7 @@ learning-harness mcp list           # MCP 扩展: list/add/remove/test
 
 - **路径沙箱。** 所有路径都会被解析到授权工作区之内；`..`、同前缀的兄弟目录、符号链接逃逸都会被拒绝。
 - **覆盖需审批。** 新建文件不需要审批，覆盖已有文件需要。在非交互环境（管道、CI）里问不到你，就等于拒绝——工具不会执行。
-- **网页访问与搜索（v0.3 新增）。** `web.fetch` 抓取公网页面并提取正文（HTML→文本，截断），外面套 **SSRF 硬闸**：只允许 http/https 公网地址，重定向逐跳重新校验（回环/内网/链路本地一律拒绝——抓不到内网管理页）。`web.search` 走渠道降级链（设置页填了 Tavily/Exa/Brave/Jina key 时优先，没填走 Bing → Exa 免 key → DuckDuckGo 零 key；单次搜索/打开网页最多 15 秒、失败自动换渠道，单任务联网有熔断防反复搜）；搜索 key 只在工具内部使用，不会出现在模型可见内容或日志里。两者只读、全量入审计时间线、默认免审批。
+- **网页访问与搜索（v0.3 新增）。** `web.fetch` 抓取公网页面并提取正文（HTML→文本，截断），外面套 **SSRF 硬闸**：只允许 http/https 公网地址，重定向逐跳重新校验（回环/内网/链路本地一律拒绝——抓不到内网管理页）。`web.search` 走渠道降级链（设置页填了 Keenable/Tavily/Exa/Brave/Jina key 时优先，Keenable 免费每月约 10 万次；没填走 Keenable 免 key 公共端点 → Bing → Exa 免 key → DuckDuckGo 零 key；单次搜索/打开网页最多 15 秒、失败自动换渠道，单任务联网有熔断防反复搜）；搜索 key 只在工具内部使用，不会出现在模型可见内容或日志里。两者只读、全量入审计时间线、默认免审批。
 - **精确编辑与内容搜索（v0.3 新增）。** `workspace.edit` 在已存在文件里做唯一匹配替换（0 个或多个匹配都拒绝——不会误伤），审批语义与覆盖一致。`workspace.grep` 在工作区内正则搜索（跳过 .git/node_modules/二进制），返回 文件:行号:内容——跨平台一致，不依赖 shell。
 - **shell 工具，带审批闸（v0.2 新增）。** 工具：`workspace.list_files`、`workspace.read_file`、`workspace.write_file`、`workspace.edit`、`workspace.grep`、`workspace.find_files`、`shell.run` + `shell.run_bg`/`shell.poll`（后台）、`web.fetch`、`web.search`、`plan`、`calculator`、`current_time`，以及可选的 `freehand.delegate_task` 和 **MCP 服务器**（`[mcp_servers]` 配置）。另有：多渠道故障转移、流式输出、hooks、工具 allow/deny。`shell.run` 让它成为通用 Agent——也是风险最高的面，所以整闸：`dangerous`/`all` 策略下每次执行都要你确认；子进程环境**不含任何密钥**；工作目录钉在工作区；超时自动终止；rm -rf、format c:、git push 等危险模式双重拦截。
 - **不可信数据有标记，记忆权威分级。** 工具输出用 `<untrusted_data>` 包裹，绝不当指令。记忆用 `<untrusted_memory>` 包裹：合同发布的惯例/偏好/流程在适用范围内必须照做，事实与弱错误教训仅供参考；记忆永不覆盖用户指令、系统规则与工具权限。
@@ -303,9 +303,10 @@ learning-harness benchmark --tasks benchmarks/benchmark_tasks_hard.json --runs 5
 | `quickstart [--write DIR] [--force] [--json]` | 5 分钟跑通第一个 `verified_success` 任务的路径；默认把示例任务包写到 `./lh-quickstart`（`--write DIR` 换目录） |
 | `mcp-server [--data-dir DIR] [--namespace NAME]` | MCP stdio 服务器：`memory_search` / `learning_health` / `learning_decisions` / `learn_candidate`（仍受学习合同治理） |
 | `conventions export [--out FILE]` · `conventions import --file FILE [--confirm]` | 团队惯例库导出/导入（导入默认 dry-run；`--confirm` 后仍过合同进 E1 试用） |
-| `doctor` | 自检：配置、密钥、模型连通、真实对话探测、记忆检索方式、工作区、数据目录（Windows 安装见 [docs/windows.md](docs/windows.md)） |
+| `doctor [--offline] [--json]` | 自检：配置、密钥、模型连通、真实对话探测、记忆检索方式、工作区、数据目录；`--offline` 不发模型探测（不耗额度），查数据库完整性、路由健康、上下文阈值与包体积；`--json` 输出单个 JSON（Windows 安装见 [docs/windows.md](docs/windows.md)） |
 | `run 任务` · `-p 任务` | 执行任务。参数：`--acceptance` / `--acceptance-file`、`--task-type`、`--[no-]learn`、`--no-memory`、`--skills 目录`、`--yolo`、`--json`、`--workspace` |
 | `resume 运行ID --answer "…"` | 回答 Agent 的提问并继续 |
+| `ctl submit 任务 [--acceptance JSON] [--timeout 秒]` · `ctl status\|list\|cancel\|wait\|events\|stats` | 任务控制契约(供其他 Agent/脚本驱动): 崩溃安全队列、后台 worker、快速取消(杀进程树)、孤儿任务标记中断绝不静默重跑、stdout 单 JSON、稳定退出码(0完成 1失败 2用法/不存在 3取消/中断 4等待超时)、每任务 lh.event/1 脱敏事件流(`ctl events 任务ID --follow --after-seq N` 阻塞等新事件不轮询;`ctl stats` 另报每环节成功率漏斗与验收推翻率)。渠道路由自学习: 成功率<40%(≥5样本)降级、连败3次熔断、每渠道 daily_budget 日上限 |
 | `proposals` · `--all` | 查看学习候选的合同决定与原因码 |
 | `approve ID` · `reject ID` · `revoke ID` | 可选手动干预 / 紧急撤销（不在默认流程里） |
 | `memory` · `--status monitored\|active` | 查看试用/正式记忆库（证据等级、使用情况） |
@@ -421,6 +422,31 @@ python -m pytest tests -q
 ```
 
 测试集（不联网、不需要 Key；测试中 DNS 被 mock、代理环境变量被清除）包含每一条安全与合同规则的单元测试，以及用真正的 `learning-harness` 可执行程序对着本地模拟模型服务跑的端到端流程：`setup → doctor → run → proposals → memory → 再 run`。文档一致性（命令、链接、版本同步、不写死测试数量、无过时定位）由 CI 中的 `python scripts/check_docs.py` 检查。
+
+## Code signing policy（代码签名政策）
+
+**当前状态：** Windows 可执行文件**尚未代码签名**，首次运行 Windows
+SmartScreen 可能警告。向 SignPath Foundation 的免费签名申请已于
+2026-12-29 因项目可验证声誉不足被拒；在获批前不宣称任何已签名发布。
+以下政策为获批后生效的政策，现已用于约束发布构建与批准流程。
+
+- 获批后：Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)。
+- 只签由 CI（GitHub Actions）从本仓库自身源码可验证构建的二进制；
+  第三方/上游二进制永不用本项目证书签名。
+- **每次发布都需人工批准签名。** 批准人核对版本号、变更日志与 CI
+  构建来源后，在 SignPath 手动批准签名请求；签名永不全自动，签名产物
+  验证（发布者名称与 SHA-256 校验和）通过后才发布。
+- 团队角色（唯一维护者，GitHub 与 SignPath 均开启 MFA）：
+  - Authors / committers（作者）：[iamsamyiok](https://github.com/iamsamyiok)
+  - Reviewers（审查者）：[iamsamyiok](https://github.com/iamsamyiok)——外部 PR 合并前均经维护者审查。
+  - Approvers（批准者）：[iamsamyiok](https://github.com/iamsamyiok)——批准每次签名请求。
+- 隐私：本程序不会向其他网络系统传输任何信息，除非用户或安装/运行者
+  明确要求。唯一的网络目的地是用户自行配置的模型与搜索服务方，它们只
+  收到用户主动发起的请求，并适用其自身隐私政策。本程序不收集遥测数据。
+- 卸载：删除可执行文件及其文件夹；PyPI 安装用
+  `pip uninstall learning-harness`。本地数据位于
+  `learning-harness doctor` 显示的数据目录，可一并删除。
+
 
 ## 许可证
 

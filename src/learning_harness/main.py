@@ -295,6 +295,27 @@ async def _probe(p) -> tuple[dict, dict]:
 def cmd_doctor(args) -> None:
     cfg = _cfg(args)
     loaded = load_keys_env()
+    if getattr(args, "offline", False) or getattr(args, "json", False):
+        # 离线/JSON 自检: 不发模型探测(不耗额度), 含数据库完整性/
+        # 路由健康/上下文阈值/包体积构成(doctor.py)
+        from .doctor import doctor_report
+        report = doctor_report(cfg, offline=True)
+        if getattr(args, "json", False):
+            print(json.dumps(report, ensure_ascii=False, indent=1))
+        else:
+            print("═══ learning-harness doctor(离线) ═══")
+            for c in report["checks"]:
+                mark = {"ok": OK, "warn": WARN, "bad": BAD}[c["status"]]
+                print(f"  {mark} [{c['name']}] {c['detail']}")
+            pkg = report["package"]
+            top = "、".join(f"{k} {v / 1024:.0f}KiB"
+                            for k, v in list(pkg["by_dir"].items())[:5])
+            print(f"  包构成: {top}")
+            for cand in pkg["slim_candidates"]:
+                print(f"  · 瘦身候选: {cand}")
+            print("═══", t("doctor_ok" if report["healthy"]
+                           else "doctor_bad", _lang(args)), "═══")
+        sys.exit(0 if report["healthy"] else 1)
     healthy = True
     print("═══ learning-harness doctor ═══")
     print(f"  版本 {__version__} · Python {sys.version.split()[0]}")
@@ -380,6 +401,16 @@ def cmd_doctor(args) -> None:
             print(f"  {OK} 最近没有出错记录")
         if cfg.load_warning:
             print(f"  {WARN} {cfg.load_warning}")
+    except Exception:
+        pass
+    try:
+        from .doctor import package_size_report
+        pkg = package_size_report()
+        print(f"  {OK} 上下文保鲜: 软摘要 "
+              f"{getattr(cfg, 'context_soft_ratio', 0.70):.0%} / 硬压缩 "
+              f"{getattr(cfg, 'context_hard_ratio', 0.85):.0%}(错误行保留) · "
+              f"包文件 {pkg['total_bytes'] / 1024:.0f} KiB"
+              "(doctor --offline 看构成与瘦身候选)")
     except Exception:
         pass
     print("═══", t("doctor_ok" if healthy else "doctor_bad", _lang(args)), "═══")
@@ -515,6 +546,135 @@ def cmd_resume(args) -> None:
     else:
         _print_run(out)
     sys.exit(0 if out["status"] == "done" else 1)
+
+
+# ── ctl 控制契约(借 freehand-rs ctl): 单 JSON stdout + 稳定退出码 ──
+def _ctl_queue(args):
+    from .control import ControlQueue
+    data_dir = getattr(args, "data_dir", None)
+    if not data_dir:
+        data_dir = _cfg(args).resolved_data_dir()
+    return ControlQueue(data_dir)
+
+
+def _ctl_print(obj, code: int) -> None:
+    print(json.dumps(obj, ensure_ascii=False, default=str))
+    sys.exit(code)
+
+
+def cmd_ctl(args) -> None:
+    """ctl submit/status/list/cancel/wait/events: 供其他 Agent/脚本可靠驱动。
+    stdout 恒为单个 JSON; 退出码 0完成 1失败 2用法/不存在 3取消/中断 4等待超时。"""
+    from .control import (EXIT_OK, EXIT_USAGE, EXIT_WAIT_TIMEOUT,
+                          ControlError, exit_code_for)
+    try:
+        q = _ctl_queue(args)
+        action = args.ctl_cmd
+        if action == "submit":
+            cfg = _cfg(args)
+            task = q.submit(
+                args.goal, acceptance=_load_acceptance(args),
+                workspace=getattr(args, "workspace", None) or cfg.workspace_root,
+                timeout_s=args.timeout or cfg.run_timeout_s,
+                learn=args.learn,
+                config_path=getattr(args, "config", None) or "")
+            _ctl_print(q.public(task), EXIT_OK)
+        elif action == "status":
+            task = q.get(args.task_id)
+            _ctl_print(q.public(task, with_result=True,
+                                with_events=args.events),
+                       exit_code_for(task["status"])
+                       if task["status"] in ("done", "failed", "cancelled",
+                                             "interrupted", "waiting_user")
+                       else EXIT_OK)
+        elif action == "list":
+            _ctl_print({"tasks": [q.public(t) for t in q.list(args.limit)]},
+                       EXIT_OK)
+        elif action == "stats":
+            from .harness.task_ledger import summarize
+            _ctl_print(summarize(q.data_dir), EXIT_OK)
+        elif action == "cancel":
+            task = q.cancel(args.task_id)
+            _ctl_print(q.public(task), exit_code_for(task["status"]))
+        elif action == "events":
+            task = q.get(args.task_id)
+            if getattr(args, "follow", False):
+                out = q.follow(args.task_id,
+                               after_seq=args.after_seq,
+                               timeout_s=args.timeout)
+                _ctl_print({"id": task["id"], "status": task["status"],
+                            **out}, EXIT_OK)
+            _ctl_print({"id": task["id"], "status": task["status"],
+                        "events": q.events(args.task_id, limit=args.limit)},
+                       EXIT_OK)
+        elif action == "wait":
+            deadline = time.monotonic() + max(1, args.timeout)
+            while True:
+                task = q.get(args.task_id)
+                if task["status"] in ("done", "failed", "cancelled",
+                                      "interrupted", "waiting_user"):
+                    _ctl_print(q.public(task, with_result=True),
+                               exit_code_for(task["status"]))
+                if time.monotonic() >= deadline:
+                    _ctl_print({**q.public(task), "wait_timeout": True},
+                               EXIT_WAIT_TIMEOUT)
+                time.sleep(0.2)
+        elif action == "_worker":
+            _ctl_worker(args, q)
+        else:
+            _ctl_print({"error": f"未知 ctl 动作: {action}"}, EXIT_USAGE)
+    except ControlError as e:
+        _ctl_print({"error": str(e)}, e.exit_code)
+
+
+def _ctl_worker(args, q) -> None:
+    """ctl worker 子进程: 跑一个队列任务, 事件落 JSONL, 终态写 result。
+    墙钟预算强制; 取消标志协作退出(杀进程树由 cancel 侧负责)。"""
+    from .core.events import JsonlEventSink
+    task = q.get(args.task_id, reconcile=False)
+    if task["status"] == "cancelled":
+        return
+    q._update(args.task_id, status="running", pid=os.getpid())
+    cfg_args = argparse.Namespace(
+        config=task.get("config_path") or None,
+        workspace=task.get("workspace") or None, lang=None, yolo=False)
+    h = _harness(cfg_args)
+    sink = JsonlEventSink(q.task_dir(args.task_id) / "events.jsonl")
+    run_id_holder: dict = {}
+
+    def on_started(rid):
+        run_id_holder["run_id"] = rid
+        sink.run_id = rid
+        q._update(args.task_id, run_id=rid)
+
+    async def _run():
+        return await asyncio.wait_for(
+            h.execute(task["goal"], task.get("acceptance") or {},
+                      workspace=task.get("workspace") or None,
+                      learn=task.get("learn"), event_sink=sink,
+                      on_run_started=on_started,
+                      external_cancel_check=lambda: q.cancel_requested(
+                          args.task_id)),
+            timeout=max(10, int(task.get("timeout_s") or 900)))
+
+    try:
+        out = asyncio.run(_run())
+        status = {"done": "done", "waiting_user": "waiting_user",
+                  "cancelled": "cancelled"}.get(out.get("status"), "failed")
+        q.finish(args.task_id, status, out)
+    except (asyncio.TimeoutError, TimeoutError):
+        q.finish(args.task_id, "failed",
+                 {"status": "error", "error_code": "CTL_TIMEOUT",
+                  "reply": f"任务超过墙钟预算 {task.get('timeout_s')} 秒, 已停下。",
+                  "run_id": run_id_holder.get("run_id", "")})
+    except Exception as e:  # worker 终态必须落盘, 不能留 running 僵尸
+        q.finish(args.task_id, "failed",
+                 {"status": "error",
+                  "error_code": getattr(e, "code", "CTL_WORKER_ERROR"),
+                  "reply": getattr(e, "message_safe", str(e))[:500],
+                  "run_id": run_id_holder.get("run_id", "")})
+    finally:
+        h.close()
 
 
 # ── 提案 / 记忆 ──
@@ -1876,6 +2036,46 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp.add_argument("--answer")
     sp.add_argument("--json", action="store_true")
 
+    sp = add("ctl", "任务控制契约: submit/status/list/cancel/wait/events"
+                    "(单 JSON 输出, 稳定退出码, 供其他 Agent/脚本驱动)", cmd_ctl)
+    ctl_sub = sp.add_subparsers(dest="ctl_cmd", required=True)
+    csp = ctl_sub.add_parser("submit", parents=[common], help="提交任务到后台 worker, 立即返回任务 id")
+    csp.add_argument("goal")
+    csp.add_argument("--acceptance", help="验收标准 JSON")
+    csp.add_argument("--acceptance-file", help="验收标准 JSON 文件")
+    csp.add_argument("--timeout", type=int, default=0,
+                     help="墙钟预算秒(默认取配置 run_timeout_s)")
+    csp.add_argument("--learn", dest="learn", action="store_true", default=None)
+    csp.add_argument("--no-learn", dest="learn", action="store_false")
+    csp.add_argument("--data-dir", help="数据目录(默认取配置)")
+    for _name, _help in (("status", "查任务状态与结果"), ("cancel", "取消任务(杀进程树)"),
+                         ("events", "看任务标准化事件流 lh.event/1")):
+        csp = ctl_sub.add_parser(_name, parents=[common], help=_help)
+        csp.add_argument("task_id")
+        csp.add_argument("--data-dir", help="数据目录(默认取配置)")
+        if _name == "status":
+            csp.add_argument("--events", type=int, default=0,
+                             help="附带最近 N 条标准化事件")
+        if _name == "events":
+            csp.add_argument("--limit", type=int, default=200)
+            csp.add_argument("--follow", action="store_true",
+                             help="阻塞等新事件(推送语义, 不轮询)")
+            csp.add_argument("--after-seq", type=int, default=0)
+            csp.add_argument("--timeout", type=float, default=30.0)
+    csp = ctl_sub.add_parser("stats", parents=[common],
+                             help="真实任务成功率台账统计(按类型/渠道/复杂度)")
+    csp.add_argument("--data-dir", help="数据目录(默认取配置)")
+    csp = ctl_sub.add_parser("list", parents=[common], help="列最近 ctl 任务")
+    csp.add_argument("--limit", type=int, default=20)
+    csp.add_argument("--data-dir", help="数据目录(默认取配置)")
+    csp = ctl_sub.add_parser("wait", parents=[common], help="等任务到终态(超时退出码 4)")
+    csp.add_argument("task_id")
+    csp.add_argument("--timeout", type=int, default=300, help="最长等待秒")
+    csp.add_argument("--data-dir", help="数据目录(默认取配置)")
+    csp = ctl_sub.add_parser("_worker", help=argparse.SUPPRESS)
+    csp.add_argument("task_id")
+    csp.add_argument("--data-dir", required=True)
+
     sp = add("proposals", "查看学习候选的自动决定与原因码(默认最近 20 条)", cmd_proposals)
     sp.add_argument("--all", action="store_true")
     sp.add_argument("--json", action="store_true", help="以 JSON 输出")
@@ -2076,7 +2276,11 @@ A local agent harness whose learning is governed by an automatic contract — no
     sp.add_argument("--port", type=int, default=8765)
     sp.add_argument("--no-open", action="store_true", help="只启动服务, 不自动打开浏览器")
 
-    add("doctor", "自检: 配置 / 密钥 / 模型连通 / 工作区 / 数据目录", cmd_doctor)
+    sp = add("doctor", "自检: 配置 / 密钥 / 模型连通 / 工作区 / 数据目录", cmd_doctor)
+    sp.add_argument("--offline", action="store_true",
+                    help="离线自检: 不发模型探测(不耗额度), 查配置/密钥存在性/数据库/路由/包体积")
+    sp.add_argument("--json", action="store_true",
+                    help="自检结果输出单个 JSON(隐含离线, 供脚本消费)")
     return parser
 
 

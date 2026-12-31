@@ -85,6 +85,29 @@ _BROAD_VALUES = {"*", "all", "any", "general", "everything", "全部", "所有",
 _GENERIC_KEYWORDS = {"文件", "内容", "处理", "任务", "工作", "结果", "方式",
                      "方法", "使用", "进行", "file", "content", "task",
                      "work", "result", "method", "using"}
+# 明教元话术关键词: 「记住我的/以后都」只说明这是教的, 不说明主题;
+# 进 scope 会占截断名额且迁移目标永不含它(2026-12-30 短板④)。
+# 整词命中直接剔除; 前缀污染(记住我的日期)剥前缀留主题(日期)。
+_FRAMING_KEYWORDS = {"记住我的", "请记住", "记住", "记一下", "别忘了",
+                     "以后都", "今后都", "每次都", "以后都这样写",
+                     "我的", "惯例", "偏好", "这个惯例", "我的惯例",
+                     "我的偏好", "这样写", "remember", "always"}
+_FRAMING_PREFIXES = ("记住我的", "请记住我的", "请记住", "记住", "记一下",
+                     "别忘了", "以后都", "今后都", "每次都", "我的")
+
+
+def _clean_keyword(word: str) -> str:
+    """清洗单个 scope 关键词的明教框架污染, 返回清洗后词(空=剔除)。"""
+    w = str(word).strip().strip("：:，,。；;")
+    if w.lower() in _FRAMING_KEYWORDS or w in _FRAMING_KEYWORDS:
+        return ""
+    for prefix in _FRAMING_PREFIXES:
+        if w.startswith(prefix) and len(w) > len(prefix):
+            w = w[len(prefix):].lstrip("：:，,的")
+            break
+    if w in _FRAMING_KEYWORDS or len(w) < 2:
+        return ""
+    return w
 _FILENAME_LIKE = re.compile(r"[^\s/\\]+\.[A-Za-z0-9]{1,5}$")
 
 # 指示高风险行为的内容模式。只匹配"指示去做"的表述, 单纯提及 shell/审批不算
@@ -259,7 +282,10 @@ def evaluate_candidate(raw: dict, *, context: dict | None = None,
     # 下方 specific 检查会按标题收窄。
     _kws = _scope_values(scope, "keywords")
     if _kws:
-        _kept = [v for v in _kws
+        _cleaned = [c for c in (_clean_keyword(v) for v in _kws) if c]
+        # 清洗后去重保序, 真主题词不被框架词挤出前 8 名额
+        _cleaned = list(dict.fromkeys(_cleaned))
+        _kept = [v for v in _cleaned
                  if v.lower() not in _GENERIC_KEYWORDS
                  and not _FILENAME_LIKE.match(v)
                  and "/" not in v and "\\" not in v]
@@ -312,6 +338,10 @@ def evaluate_candidate(raw: dict, *, context: dict | None = None,
                            "单次运行证据不足以覆盖")
         supersede.append(item["id"])
 
+    # 结构化 scope(研究建议 1): 谓词/动作/失效条件/改写集随发布存入,
+    # 检索适用判定走结构字段, 自然语言 scope 只作展示。
+    from ..memory.structured import structured_for_candidate
+    scope["structured"] = structured_for_candidate(raw, scope)
     if type_policy["weak_injection"]:
         detail.append("错误教训弱注入: 低优先级摘要, 成功验证后转正")
     if supersede:
@@ -336,6 +366,9 @@ def _reject(codes: list[str], scope: dict, detail: str, risk: str = "medium") ->
 
 
 def _title_keywords(title: str, limit: int = 6) -> list[str]:
-    from ..memory.retriever import tokens  # 延迟导入避免环
-    words = [t for t in sorted(tokens(title)) if len(t) >= 2]
-    return words[:limit]
+    from ..memory.retriever import ordered_subject_terms  # 延迟导入避免环
+    # 按出现顺序取主题词(去模板/明教框架): sorted 全词会把
+    # 「记住/我的」等框架二元组排进前列污染 scope(短板④)
+    return [c for c in (_clean_keyword(w)
+                        for w in ordered_subject_terms(title, limit=limit * 2))
+            if c][:limit]

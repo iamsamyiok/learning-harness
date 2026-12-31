@@ -5,4 +5,7 @@ recursive-include examples *.py *.md
 recursive-include benchmarks *.json
 global-exclude *.pyc
 global-exclude __pycache__
+recursive-exclude * __pycache__ *.py[co]
 prune .github
+prune build
+prune dist

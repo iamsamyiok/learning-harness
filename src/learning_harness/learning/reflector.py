@@ -50,7 +50,18 @@ Rules: if the goal explicitly teaches a convention/format/naming rule and accept
 # 「按项目惯例校对…」是引用已有惯例不是明教, 裸标记会把任务指令
 # 本身提取成垃圾记忆(2026-12-29 实测 proof2 污染), 故不收裸词。
 _TAUGHT_MARKERS = ("项目惯例：", "项目惯例:", "惯例：", "惯例:",
-                   "以后都", "格式是", "规则：", "规则:", "convention:")
+                   "偏好：", "偏好:", "约定：", "约定:",
+                   "以后都", "今后都", "每次都", "格式是",
+                   "规则：", "规则:", "convention:",
+                   # 「记住我的日期惯例：…」「请记住我的偏好：…」此前
+                   # 无标记命中, 兜底直接返回 None 明教丢失(短板③④)
+                   "记住我的", "请记住", "记住：", "记住:", "记一下：",
+                   "别忘了：")
+# 明教元话术: 只说明「这是教的」, 不说明主题, 进 scope.keywords 会
+# 挤掉真主题词且迁移目标永不含它(短板④: scope 被「记住我的」污染)
+_FRAMING_WORDS = ("记住我的", "请记住", "记住", "记一下", "别忘了",
+                  "以后都这样写", "以后都", "今后都", "每次都",
+                  "我的惯例", "我的偏好", "这个惯例", "该惯例")
 
 
 def deterministic_taught_proposal(trajectory_text: str,
@@ -76,8 +87,17 @@ def deterministic_taught_proposal(trajectory_text: str,
         return None
     at, marker = marker_at
     rule = goal[at + len(marker):].lstrip("：: ，,")
+    # 「记住我的日期惯例：日期写成…」标记后还隔着主题+冒号:
+    # 冒号前是框架+主题, 规则本体在冒号后, 整段拿会把框架写进记忆
+    if marker in ("记住我的", "请记住") and re.search(r"[:：]", rule[:24]):
+        rule = re.split(r"[:：]", rule, maxsplit=1)[1].lstrip(" ，,")
     # 规则取到句末; 后面的任务细节不进记忆
     rule = re.split(r"[。\n]", rule)[0].strip(" ；;")
+    # 尾巴的元话术「，以后都这样写」不是规则本体, 剥掉防污染 scope
+    rule = re.split(r"[，,]\s*(以后都|今后都|每次都)这样", rule)[0].strip(" ；;，,")
+    for _fw in _FRAMING_WORDS:
+        if rule.startswith(_fw):
+            rule = rule[len(_fw):].lstrip("：: ，,的")
     if len(rule) < 4:
         # 「按项目惯例写成千分位…记住这个惯例, 以后都这样写」: 规则在
         # 标记之前, 标记后只有「这样写」(2026-12-29 金额族真测漏学)。
@@ -104,12 +124,15 @@ def deterministic_taught_proposal(trajectory_text: str,
     if len(rule) < 4 or re.search(r"\.(txt|md|csv|json|py)\b|/", rule):
         return None
     rule = rule[:200]
-    # keywords: 目标里标记前的主题词 + 规则中的实词片段, 供检索匹配;
-    # 合同会对模糊 scope 再收窄, 这里只给真实出现过的词。
-    subject = re.split(r"[，。；：:、\s]+", goal[:at])
-    keywords = [w for w in subject if 2 <= len(w) <= 8][-3:]
-    for w in re.split(r"[，。；：:、\s/]+", rule):
-        if 2 <= len(w) <= 6 and w not in keywords and len(keywords) < 6:
+    # keywords: 规则本体主题词优先(ordered_subject_terms 已去模板/
+    # 明教框架词), 再补目标主题词。旧逻辑按标点切分取整段, 把
+    # 「记住我的」当关键词写进 scope, 迁移目标不含它 → 永不注入
+    # (短板④)。只给真实出现过的主题词, 合同再清洗一遍兜底。
+    from ..memory.retriever import ordered_subject_terms
+    keywords = ordered_subject_terms(rule, limit=6)
+    for w in ordered_subject_terms(goal, limit=10):
+        if w not in keywords and len(keywords) < 8 \
+                and not any(fw in w for fw in _FRAMING_WORDS):
             keywords.append(w)
     refs = [r for r in ("run", "result") if r in valid_refs] or ["result"]
     return {"type": "convention", "title": rule[:40], "content": rule,
@@ -119,6 +142,130 @@ def deterministic_taught_proposal(trajectory_text: str,
             "boundary": "",
             "confidence_note": "deterministic fallback: model reflection "
                                "failed, rule extracted from user goal"}
+
+
+# ── 反思输出容错解析(2026-12-31) ─────────────────────────────
+# 根因: 弱免费模型输出常有小偏差——枚举大小写/中文("Medium"/"中")、
+# evidence_refs 给字符串不给列表、title 超 200 字、proposals 给单个
+# dict、尾逗号/智能引号、未知 type("lesson")。旧 _parse 严格校验,
+# 一处偏差整次反思全丢(schema 失败), 重试一次同样的严格校验也救不回。
+# 修复: 先容错归一化再校验; 单条坏提案只丢那一条, 其余抢救;
+# 抢救出的提案仍走学习合同全部闸门(证据/scope/风险), 不是绕过准入。
+_TYPE_ALIASES = {"lesson": "error_lesson", "error": "error_lesson",
+                 "pitfall": "error_lesson", "tip": "rule", "note": "fact",
+                 "knowledge": "fact", "process": "procedure",
+                 "workflow": "procedure", "habit": "convention",
+                 "style": "convention", "prefer": "preference"}
+_VALUE_ALIASES = {"无": "none", "没有": "none", "低": "low", "中": "medium",
+                  "中等": "medium", "高": "high", "moderate": "medium"}
+
+
+def _as_list(v) -> list:
+    if v is None:
+        return []
+    if isinstance(v, list):
+        return v
+    return [v]
+
+
+def _as_str(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, str):
+        return v
+    if isinstance(v, (list, dict)):
+        return json.dumps(v, ensure_ascii=False)
+    return str(v)
+
+
+def _coerce_proposal(raw) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    title = _as_str(raw.get("title")).strip()
+    content = _as_str(raw.get("content") or raw.get("rule")
+                      or raw.get("description")).strip()
+    if not content:
+        return None
+    if not title:
+        title = content[:40]
+    ptype = _as_str(raw.get("type") or "rule").strip().lower()
+    ptype = _TYPE_ALIASES.get(ptype, ptype)
+    if ptype not in ("rule", "failure_pattern", "constraint", "skill",
+                     "fact", "preference", "convention", "procedure",
+                     "error_lesson"):
+        ptype = "rule"
+    scope = raw.get("scope")
+    if not isinstance(scope, dict):
+        scope = {"keywords": [str(x) for x in _as_list(scope) if x]}
+    else:
+        scope = {k: ([str(x) for x in _as_list(v) if x is not None]
+                     if k in ("task_types", "tools", "keywords") else v)
+                 for k, v in scope.items()}
+    steps = [x for x in _as_list(raw.get("steps")) if isinstance(x, dict)]
+    if ptype == "skill" and not steps:
+        ptype = "procedure"  # 无具体步骤的 skill 降级, 不整条丢
+    return {"type": ptype, "title": title[:200], "content": content,
+            "scope": scope,
+            "evidence_refs": [str(x) for x in _as_list(raw.get("evidence_refs"))],
+            "counterexamples": _as_list(raw.get("counterexamples")),
+            "reason": _as_str(raw.get("reason")),
+            "boundary": _as_str(raw.get("boundary")),
+            "confidence_note": _as_str(raw.get("confidence_note")),
+            "steps": steps}
+
+
+def parse_reflection_output(raw_text: str) -> dict:
+    """容错解析反思输出; 实在无 JSON 才抛 ValueError(走重试/兜底)。"""
+    import re as _re
+    raw = (raw_text or "").strip()
+    start, end = raw.find("{"), raw.rfind("}")
+    if start == -1 or end <= start:
+        raise ValueError("not JSON")
+    text = raw[start:end + 1]
+    data = None
+    for candidate in (text,
+                      _re.sub(r",\s*([}\]])", r"\1", text),  # 尾逗号
+                      _re.sub(r",\s*([}\]])", r"\1",
+                              text.replace("“", '"').replace("”", '"')
+                                  .replace("‘", "'").replace("’", "'"))):
+        try:
+            data = json.loads(candidate)
+            break
+        except (ValueError, TypeError):
+            continue
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object")
+    value = _as_str(data.get("learning_value") or "low").strip().lower()
+    value = _VALUE_ALIASES.get(value, value)
+    if value not in ("none", "low", "medium", "high"):
+        value = "low"
+    observations = []
+    for o in _as_list(data.get("observations")):
+        if isinstance(o, dict) and _as_str(o.get("claim")).strip():
+            ct = _as_str(o.get("claim_type") or "observed").strip().lower()
+            observations.append({
+                "claim": _as_str(o["claim"]),
+                "claim_type": ct if ct in ("observed", "inferred",
+                                           "hypothesis") else "observed",
+                "evidence_refs": [str(x) for x in _as_list(o.get("evidence_refs"))],
+                "counter_evidence_refs": [str(x) for x in _as_list(
+                    o.get("counter_evidence_refs"))]})
+    hypotheses = []
+    for h in _as_list(data.get("hypotheses")):
+        if isinstance(h, dict) and _as_str(h.get("claim")).strip():
+            hypotheses.append({
+                "claim": _as_str(h["claim"]),
+                "evidence_refs": [str(x) for x in _as_list(h.get("evidence_refs"))],
+                "missing_evidence": [str(x) for x in _as_list(
+                    h.get("missing_evidence"))]})
+    proposals = [p for p in (_coerce_proposal(x)
+                             for x in _as_list(data.get("proposals"))) if p]
+    coerced = {"summary": _as_str(data.get("summary")),
+               "learning_value": value, "observations": observations,
+               "hypotheses": hypotheses, "proposals": proposals}
+    # 归一化后仍过严格 schema 做最后把关(字段类型终检)
+    return ReflectionOutput.model_validate(coerced).model_dump()
+
 
 
 class Reflector:
@@ -196,12 +343,7 @@ class Reflector:
                     f"reflector call failed after compact retry: "
                     f"{getattr(e2, 'code', type(e2).__name__)}")
         def _parse(resp_) -> dict:
-            raw = resp_.get("content") or ""
-            start, end = raw.find("{"), raw.rfind("}")
-            if start == -1 or end <= start:
-                raise ValueError("not JSON")
-            return ReflectionOutput.model_validate(
-                json.loads(raw[start:end + 1])).model_dump()
+            return parse_reflection_output(resp_.get("content") or "")
 
         try:
             parsed = _parse(resp)
@@ -253,6 +395,17 @@ class Reflector:
                 for p in parsed["proposals"]:
                     if not p.get("evidence_refs"):
                         p["evidence_refs"] = taught["evidence_refs"]
+        # 模型把明教判成简单/无可学(proposals 空)时确定性兜底补位:
+        # 此前兜底只在反思失败时触发, 日期明教被判 low/none 就静默
+        # 丢失(短板③)。兜底提案仍交合同把关, 不是绕过准入。
+        if not parsed["proposals"]:
+            taught = deterministic_taught_proposal(
+                trajectory_text, self.valid_refs)
+            if taught is not None:
+                parsed["proposals"] = [taught]
+                if parsed.get("learning_value") in ("none", "low", ""):
+                    parsed["learning_value"] = "medium"
+                parsed["taught_fallback"] = True
         parsed["dropped_ref_count"] = dropped_total
         parsed["error"] = ""
         return parsed

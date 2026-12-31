@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "learning-harness",
-  "version": "0.18.5"
+  "version": "0.21.0"
  },
  "paths": {
   "/": {
@@ -1179,6 +1179,16 @@
       "schema": {
        "type": "string",
        "title": "Rid"
+      }
+     },
+     {
+      "name": "format",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "raw",
+       "title": "Format"
       }
      }
     ],
@@ -2815,6 +2825,17 @@
        }
       ],
       "title": "Embedding Api Key"
+     },
+     "keenable_api_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Keenable Api Key"
      },
      "tavily_api_key": {
       "anyOf": [

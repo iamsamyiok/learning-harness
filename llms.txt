@@ -13,7 +13,7 @@
 ## Core concepts
 
 - **Run**: one task execution. Result status is one of `done | waiting_user | cancelled | budget | stalled | error`. The stored run record uses the state machine `queued → running → succeeded | failed | cancelled | interrupted` (+ `waiting_user`, `waiting_approval`).
-- **Acceptance criteria**: deterministic checks evaluated against the real workspace and the final reply. Kinds: `file_exists`, `file_not_exists`, `file_contains`, `file_not_contains`, `output_contains`, `output_not_contains`, `output_regex`, `deterministic_check`. All must pass for `verified_success`; with no criteria the run is `unverified`.
+- **Acceptance criteria**: deterministic checks evaluated against the real workspace and the final reply. Kinds: `file_exists`, `file_not_exists`, `file_contains`, `file_not_contains`, `output_contains`, `output_not_contains`, `output_regex`, `deterministic_check`, `tool_used`, `code_example_ran`, `command_passes` (dispatcher-set acceptance command run in the workspace after the run; exit 0 keeps the result as verified, non-zero rejects it as unverified — Alma-style gate). All must pass for `verified_success`; with no criteria the run is `unverified`.
 - **Action protocol**: the model must answer with exactly one JSON object per turn — `{"type":"tool_call","name":…,"arguments":{…}}`, `{"type":"final","content":…}` or `{"type":"ask_user","content":…}`. No native tool-calling is used.
 - **Reflection**: one extra model call after runs worth learning from (failed, unverified, or ≥ 2 executed tool calls). It returns observations, hypotheses and proposals.
 - **Learning candidate (proposal)**: decided immediately by the automatic contract. Admitted candidates become trial memory; rejected ones carry reason codes (`CONTRACT_UNVERIFIED_RUN`, `CONTRACT_HIGH_RISK_CONTENT`, `CONTRACT_SCOPE_TOO_BROAD`, …). Invalid candidates (evidence refs not present in the trajectory, skill without steps, unknown tool) are stored as `validation_failed`. `learning_mode: "review"` restores the legacy `pending_review` queue.
@@ -58,7 +58,7 @@ learning-harness setup --preset modelscope --key-stdin --workspace ./ws < key.tx
 - `--preset custom --base-url https://host/v1 --model NAME --env-name VAR` for any other OpenAI-compatible endpoint.
 - `--thinking disabled` on setup sends `thinking: {type: disabled}` for reasoning models that time out / burn tokens thinking on large outputs (default `auto` sends nothing; `enabled` forces it on).
 - Keys are stored only in `keys.env` (or an environment variable named by `api_key_env`), never in `config.json`, logs or exports.
-- `learning-harness doctor` checks config, key presence, model connectivity and sends one tiny real chat request.
+- `learning-harness doctor [--offline] [--json]` checks config, key presence, model connectivity and sends one tiny real chat request; `--offline` skips the probe (no quota) and checks DB integrity, route health, context thresholds (70% soft summary / 85% hard compaction keeping error lines) and package size; `--json` emits one JSON report.
 
 ## Run a task
 
@@ -66,6 +66,8 @@ learning-harness setup --preset modelscope --key-stdin --workspace ./ws < key.tx
 learning-harness run "在工作区创建 notes/todo.md，写入 3 条待办，然后读出来确认" --acceptance "{\"file_exists\": {\"path\": \"notes/todo.md\"}}" --task-type file_task
 learning-harness run "task" --json              # machine-readable result object
 learning-harness resume RUN_ID --answer "…"     # continue a run that is waiting for the user
+learning-harness ctl submit "task" [--acceptance JSON] [--timeout S]  # background task, returns task id as one JSON object
+learning-harness ctl status|list|cancel|wait|events TASK_ID; ctl stats  # real-task success ledger by type/channel/complexity + per-stage funnel + acceptance-overturn rate; ctl events TASK_ID --follow --after-seq N blocks for new events (push, no polling)  # control contract: single JSON stdout, exit 0 done/1 failed/2 usage/3 cancelled-interrupted/4 wait-timeout; cancel kills the process tree; orphans marked interrupted, never rerun; events are lh.event/1 redacted
 ```
 
 Useful flags: `--acceptance-file FILE`, `--task-type TYPE` (matches memory scope), `--no-learn`, `--no-memory`, `--skills DIR` (inject `*.md` as instructions), `--yolo` (skip approvals; isolated environments only), `--workspace DIR`.
@@ -152,7 +154,7 @@ learning-harness conventions import --file conventions.json  # dry-run; add --co
 - All tool paths resolve inside the authorized workspace; `..`, same-prefix sibling directories and symlink escapes are rejected.
 - Overwriting an existing file requires approval. When approval cannot be asked (non-interactive), the call is not executed.
 - Approval modes: `dangerous` (default; ask only for risky operations), `all`, `yolo`.
-- Tools: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `workspace.edit` (unique-match replace), `workspace.grep`, `workspace.find_files`, `shell.run` + `shell.run_bg`/`shell.poll` (background jobs), `web.fetch` (SSRF-gated), `web.search` (Tavily/Exa/Brave/Jina keyed → Bing → Exa keyless MCP → DuckDuckGo, 15s budget, per-run circuit breaker), `plan` (task progress), `calculator`, `current_time`, optional `freehand.delegate_task`, plus **MCP servers** via `[mcp_servers]` config (stdio; tools registered with `approval=always`); the harness itself is also an MCP server (`learning-harness mcp-server`).
+- Tools: `workspace.list_files`, `workspace.read_file`, `workspace.write_file`, `workspace.edit` (unique-match replace), `workspace.grep`, `workspace.find_files`, `shell.run` + `shell.run_bg`/`shell.poll` (background jobs), `web.fetch` (SSRF-gated), `web.search` (Keenable/Tavily/Exa/Brave/Jina keyed → Keenable keyless public → Bing → Exa keyless MCP → DuckDuckGo, 15s budget, per-run circuit breaker), `plan` (task progress), `calculator`, `current_time`, optional `freehand.delegate_task`, plus **MCP servers** via `[mcp_servers]` config (stdio; tools registered with `approval=always`); the harness itself is also an MCP server (`learning-harness mcp-server`).
 - Tool results and memories are wrapped as `<untrusted_data>` / `<untrusted_memory>`.
 - Budgets: `max_turns` 50, `max_tool_calls` 100, `run_timeout_s` 1800, `tool_timeout_s` 120; stall detection after repeated identical calls; at most one parse correction.
 - Crash recovery marks in-flight tool calls `uncertain` and never replays side effects.

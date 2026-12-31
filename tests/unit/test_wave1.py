@@ -39,13 +39,14 @@ def test_failover_rotates_on_rate_limit():
     assert fp.last_used == "b" and p1.calls == 1 and p2.calls == 1
 
 
-def test_failover_raises_auth_immediately():
+def test_failover_auth_error_switches_to_backup():
+    # 2026-12-30 闭环补强: 首选 Key 过期而备用完好时应换渠道,
+    # 旧行为直接报错让备用渠道形同虚设
     p1 = _StubProvider([errors.MODEL_AUTH_ERROR("401")])
     p2 = _StubProvider(["ok"])
     fp = FailoverChatProvider([_pc("a"), _pc("b")], provider_factory=lambda pc: {"a": p1, "b": p2}[pc.id])
-    with pytest.raises(errors.MODEL_AUTH_ERROR):
-        asyncio.run(fp.chat([]))
-    assert p2.calls == 0
+    out = asyncio.run(fp.chat([]))
+    assert out["content"] == "ok" and p2.calls == 1 and fp.last_used == "b"
 
 
 def test_failover_exhausts_and_raises_last():

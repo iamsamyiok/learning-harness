@@ -123,6 +123,7 @@ class SettingsIn(BaseModel):
     memory_embedding_base_url: str | None = None
     embedding_api_key: str | None = None
     # 联网搜索 Key(可选, 不填走无 Key 渠道; 只写 keys.env 不回显)
+    keenable_api_key: str | None = None
     tavily_api_key: str | None = None
     exa_api_key: str | None = None
     brave_api_key: str | None = None
@@ -486,7 +487,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                     raise HTTPException(
                         400, "这个文件夹建不了, 换一个你能正常使用的文件夹") from exc
                 cfg.workspace_root = root
-            for _field, _env in (("tavily_api_key", "TAVILY_API_KEY"),
+            for _field, _env in (("keenable_api_key", "KEENABLE_API_KEY"),
+                                 ("tavily_api_key", "TAVILY_API_KEY"),
                                  ("exa_api_key", "EXA_API_KEY"),
                                  ("brave_api_key", "BRAVE_API_KEY"),
                                  ("jina_api_key", "JINA_API_KEY"),
@@ -530,7 +532,8 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
                          or body.auto_check_update is not None
                          or body.dreaming_enabled is not None
                          or body.preview_full_width is not None
-                         or body.tavily_api_key or body.exa_api_key
+                         or body.keenable_api_key or body.tavily_api_key
+                         or body.exa_api_key
                          or body.brave_api_key or body.jina_api_key
                          or body.embedding_api_key)
         # 只改与模型无关的设置时不要求模型配置齐全(首次配置先选
@@ -1173,8 +1176,16 @@ def create_app(cfg: HarnessConfig | None = None, provider_factory=None,
         return _run_summary(h, run)
 
     @app.get("/api/runs/{rid}/events")
-    def run_events(rid: str):
-        return h.events.timeline(rid, limit=2000)
+    def run_events(rid: str, format: str = "raw"):
+        rows = h.events.timeline(rid, limit=2000)
+        if format == "normalized":
+            # lh.event/1 标准化事件流(脱敏+人话阶段), 供外部 Agent 消费;
+            # 默认 raw 保持旧契约不变。
+            from ..core.events import normalize_event
+            return [normalize_event(rid, r["event_type"], r["payload"],
+                                    seq=r["seq"], ts=r["created_at"])
+                    for r in rows]
+        return rows
 
     @app.get("/api/runs/{rid}/replay")
     def replay(rid: str):

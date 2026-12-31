@@ -1,0 +1,9 @@
+{
+  "file_exists": {
+    "path": "hello.md"
+  },
+  "file_contains": {
+    "path": "hello.md",
+    "text": "hello learning harness"
+  }
+}

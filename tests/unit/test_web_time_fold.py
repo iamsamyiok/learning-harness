@@ -24,6 +24,11 @@ def fake_dns(monkeypatch):
         SOCK_STREAM=socket.SOCK_STREAM)
     monkeypatch.setattr(web, "socket", fake)
 
+    monkeypatch.delenv("KEENABLE_API_KEY", raising=False)
+    monkeypatch.setattr(web, "_search_keenable_public",
+                        lambda q, n, t=8: (_ for _ in ()).throw(IOError("off")))
+    web._SEARCH_CACHE.clear()
+
 
 UI = (pathlib.Path(__file__).resolve().parents[2]
       / "src/learning_harness/ui/static/index.html").read_text(encoding="utf-8")

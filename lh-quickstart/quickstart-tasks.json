@@ -1,0 +1,47 @@
+[
+  {
+    "id": "first-verified-file",
+    "title": "第一个 verified 任务: 创建并确认一个文件",
+    "goal": "在工作区创建 hello.md，内容为一行文字 hello learning harness，然后读出来确认内容无误",
+    "task_type": "file_task",
+    "acceptance": {
+      "file_exists": {
+        "path": "hello.md"
+      },
+      "file_contains": {
+        "path": "hello.md",
+        "text": "hello learning harness"
+      }
+    }
+  },
+  {
+    "id": "todo-checklist",
+    "title": "第二个任务: 写一份带勾选框的清单",
+    "goal": "在工作区创建 todo.md，写一个三项的待办清单，每项一行、以「- [ ] 」开头，内容分别是：配置模型、跑通第一个任务、查看记忆",
+    "task_type": "file_task",
+    "acceptance": {
+      "file_contains": {
+        "path": "todo.md",
+        "text": "- [ ] 配置模型"
+      },
+      "file_contains_2": {
+        "path": "todo.md",
+        "text": "- [ ] 查看记忆"
+      }
+    }
+  },
+  {
+    "id": "count-and-report",
+    "title": "第三个任务: 数清文件并汇报(回复也要过验收)",
+    "goal": "数一下工作区里现在有几个文件，把数字写进 count.txt（一行，只写数字），并在回复里写明 count.txt 已创建",
+    "task_type": "file_task",
+    "acceptance": {
+      "file_exists": {
+        "path": "count.txt"
+      },
+      "output_contains": {
+        "text": "count.txt"
+      }
+    }
+  }
+]

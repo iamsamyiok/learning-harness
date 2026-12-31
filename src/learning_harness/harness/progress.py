@@ -150,8 +150,27 @@ def humanize_event(event_type: str, payload: dict | None) -> dict | None:
     if event_type == "graph.retrieved":
         n = len(p.get("expanded") or [])
         return _stage("retrieving", f"又关联到 {n} 条相关经验", done=True) if n else None
+    if event_type == "sensitive.warning":
+        return _stage("thinking",
+                      _clip(p.get("warning") or "这条任务含敏感内容, 注意渠道",
+                            160), done=True)
+    if event_type == "memory.counterexample_blocked":
+        return _stage("retrieving", "有一条旧经验被反例黑名单拦下了, 不会照它做",
+                      done=True)
+    if event_type == "channel.health":
+        return _stage("thinking",
+                      _clip(p.get("summary") or "渠道健康检查完成", 160),
+                      done=True)
+    if event_type == "action.salvaged":
+        return _stage("thinking", "模型回复格式有点乱, 已抢救出可执行的一步",
+                      waiting_for="模型回复")
     if event_type == "run.started":
-        return _stage("thinking", "开始了, 正在想第一步怎么做", waiting_for="模型回复")
+        est = p.get("budget_estimate") or {}
+        mult = est.get("multiplier") if isinstance(est, dict) else None
+        detail = (f"预算按任务大小放大 {mult} 倍" if mult and mult > 1
+                  else "")
+        return _stage("thinking", "开始了, 正在想第一步怎么做",
+                      waiting_for="模型回复", detail=detail)
     if event_type == "model.requested":
         turn = p.get("turn")
         attempt = p.get("attempt") or 1
@@ -163,6 +182,14 @@ def humanize_event(event_type: str, payload: dict | None) -> dict | None:
     if event_type == "model.waiting":
         secs = int((p.get("elapsed_ms") or 0) / 1000)
         return _stage("thinking", f"还在等模型回复, 已等 {secs} 秒(可以点停止)",
+                      waiting_for="模型回复")
+    if event_type == "model.failover":
+        why = {"MODEL_RATE_LIMIT": "被限速", "MODEL_QUOTA_EXHAUSTED": "额度用完",
+               "MODEL_TIMEOUT": "等太久没回", "MODEL_EMPTY_RESPONSE": "没给出回答",
+               "MODEL_AUTH_ERROR": "Key 被拒绝"}.get(p.get("code"), "暂时不可用")
+        return _stage("thinking",
+                      f"渠道 {p.get('from', '')} {why}, 已自动换到 "
+                      f"{p.get('to', '')} 继续(不用你操作)",
                       waiting_for="模型回复")
     if event_type == "model.retry_wait":
         wait = int(p.get("wait_s") or 0)

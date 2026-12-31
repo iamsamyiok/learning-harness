@@ -12,7 +12,7 @@ from ..tools.workspace import ToolError, resolve_in_workspace, safe_eval
 
 KINDS = ("file_exists", "file_not_exists", "file_contains", "file_not_contains",
          "output_contains", "output_not_contains", "output_regex", "deterministic_check",
-         "tool_used", "code_example_ran")
+         "tool_used", "code_example_ran", "command_passes")
 
 # 编程例子产物认这些扩展名(0.15.2: "实际例子编程计算"自动检查)
 CODE_EXTENSIONS = (".py", ".js", ".ts", ".mjs", ".cjs", ".java", ".c", ".cpp",
@@ -30,6 +30,7 @@ CRITERIA_HELP = {
     "deterministic_check": {"python_expr": "数值表达式, 如 2 + 2 == 4"},
     "tool_used": {"tool": "必须真实调用过的工具名", "min_calls": "最少调用次数(默认1)"},
     "code_example_ran": {"extensions": "可选: 认的代码文件扩展名列表, 默认常见编程语言"},
+    "command_passes": {"command": "派活方设定的验收命令(工作区内执行, 退出码0才通过)", "timeout_s": "可选超时秒(默认60)"},
 }
 
 
@@ -102,7 +103,7 @@ class AcceptanceCriteria:
                 "output_contains": ("text",), "output_not_contains": ("text",),
                 "output_regex": ("pattern",),
                 "deterministic_check": ("python_expr",),
-                "tool_used": ("tool",),
+                "tool_used": ("tool",), "command_passes": ("command",),
             }.get(_kind(key), ())
             for field in required:
                 value = parsed.get(field)
@@ -192,4 +193,21 @@ class AcceptanceCriteria:
             detail = (f"代码文件 {readable[0] if readable else '无'}; "
                       f"真实运行{'成功' if ran else '未成功/未运行'}")
             return ok, detail
+        if kind == "command_passes":
+            # Alma 式验收门(2026-12-30 借鉴): 派活方预设命令, 运行后执行,
+            # 退出码 0 才保留/verified, 不过即 unverified 退回重做。
+            # 复用 shell.run 本体(环境脱敏/cwd钉工作区/长驻拦截/超时杀组),
+            # 不新开 shell 通道; 命令来自派活方验收标准, 非模型自选。
+            import re as _re
+            from ..tools.shell import run as _shell_run
+            try:
+                timeout_s = max(1, min(int(spec.get("timeout_s", 60) or 60), 110))
+            except (TypeError, ValueError):
+                timeout_s = 60
+            out = _shell_run(workspace_root, {"command": str(spec.get("command", "")),
+                                              "timeout_s": timeout_s})
+            m = _re.search(r"\[shell exit code: (-?\d+)", out)
+            code = int(m.group(1)) if m else -1
+            tail = out.strip().splitlines()[-1][:120] if out.strip() else ""
+            return code == 0, f"验收命令退出码={code} {tail}"
         return False, "未知标准"

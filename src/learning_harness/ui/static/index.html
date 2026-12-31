@@ -207,7 +207,9 @@ display:flex;flex-direction:column}
       <h2 style="margin-top:28px">联网搜索（可选，不填也能用）</h2>
       <div class="sub">不填 Key 时走 Bing 等免费渠道查新闻、价格、最新信息。填一个免费 Key 联网更稳、更快，失败会自动换渠道。Key 只保存在你电脑上。</div>
       <div class="meta" id="webChannelsState"></div>
-      <label>Tavily Key（推荐：tavily.com 注册，每月 1000 次免费，不用绑卡）</label>
+      <label>Keenable Key（推荐：keenable.ai 注册，每月约 10 万次免费，不用绑卡）</label>
+      <input type="password" id="cfgKeenableKey" placeholder="把 Keenable Key 粘贴到这里（可不填）" autocomplete="off">
+      <label>Tavily Key（tavily.com 注册，每月 1000 次免费，不用绑卡）</label>
       <input type="password" id="cfgTavilyKey" placeholder="把 Tavily Key 粘贴到这里（可不填）" autocomplete="off">
       <label>Exa Key（exa.ai 注册，每月约 10 美元免费额度，不用绑卡）</label>
       <input type="password" id="cfgExaKey" placeholder="把 Exa Key 粘贴到这里（可不填）" autocomplete="off">
@@ -858,13 +860,14 @@ async function saveSettings(){
       api_key: $('cfgKey').value.trim() || null,
       memory_embedding: $('cfgEmbedding').value,
       embedding_api_key: $('cfgEmbKey').value.trim() || null,
+      keenable_api_key: $('cfgKeenableKey').value.trim() || null,
       tavily_api_key: $('cfgTavilyKey').value.trim() || null,
       exa_api_key: $('cfgExaKey').value.trim() || null,
       brave_api_key: $('cfgBraveKey').value.trim() || null,
       jina_api_key: $('cfgJinaKey').value.trim() || null,
       workspace_root: $('cfgWorkspace').value.trim() || null, language: $('cfgLang').value});
     $('cfgKey').value = ''; $('cfgEmbKey').value = '';
-    ['cfgTavilyKey','cfgExaKey','cfgBraveKey','cfgJinaKey'].forEach(id => $(id).value = '');
+    ['cfgKeenableKey','cfgTavilyKey','cfgExaKey','cfgBraveKey','cfgJinaKey'].forEach(id => $(id).value = '');
     if(out.workspace_effective) $('cfgWorkspaceState').textContent =
       '现在生效的工作文件夹：' + out.workspace_effective + '。在这个文件夹里它直接干活不用你确认（有备份能回滚）；文件夹外碰不了。';
     $('cfgState').textContent = out.has_api_key ? '✓ 保存好了，可以开始用了'
