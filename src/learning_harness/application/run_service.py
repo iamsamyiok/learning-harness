@@ -612,18 +612,17 @@ class Harness:
         # 无人值守硬门: 数据保护 + 回复数字一致性(全自动, 违规降 unverified)
         try:
             from ..harness.unattended import (check_data_protection,
-                                              check_reply_numbers)
+                                              check_reply_numbers,
+                                              collect_number_check_texts)
             _viol = check_data_protection(
                 _data_before, snapshot_data_files(workspace), goal)
             if _viol:
                 result = {**result, "data_protection_violations": _viol}
                 recorder("run.data_protection", {"violations": _viol})
-            _texts = []
-            for _art in result.get("artifacts") or []:
-                _fp = os.path.join(workspace, _art)
-                if os.path.isfile(_fp) and os.path.getsize(_fp) < 262144:
-                    _texts.append(open(_fp, encoding="utf-8",
-                                       errors="ignore").read())
+            # 产物 + 验收引用文件(shell 生成的 report.txt 不在
+            # artifacts 里, 漏掉会误判编数字并连带回滚记忆)
+            _texts = collect_number_check_texts(
+                workspace, result.get("artifacts"), acceptance)
             _bad = check_reply_numbers(str(result.get("reply") or ""),
                                        _texts, goal)
             if _bad:
